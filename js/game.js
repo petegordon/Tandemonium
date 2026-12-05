@@ -8116,7 +8116,7 @@ class Game {
     // #459 item 6: in a solo tutorial Y / △ is SKIP TUTORIAL (the on-screen button's glyph).
     if (y && !this._gpPrevY) {
       const skip = document.getElementById('btn-tutorial-skip');
-      if (this._tutorialActive && skip && skip.classList.contains('visible')) this._skipTutorial();
+      if (this._tutorialActive && skip && skip.classList.contains('visible')) this._skipTutorial('pad_y');
       else this.recorder.saveClip();
     }
     if (a && !this._gpPrevA && (this.input.motionEnabled || this.input.gyroConnected)) {
@@ -10533,33 +10533,67 @@ class Game {
       : tilt ? 'Steer: tilt your phone.'
       : pad ? `Steer: ${glyph('ls')} left stick.`
       : 'Steer: <b>A</b> and <b>D</b>.') + ' Scoop up the presents and dodge the pylons.';
+    // #896: a Steam player's intro closed as SKIP 0.1 s after SOLO opened it, so
+    // they never saw how to pedal. Nothing a person does that fast is a choice:
+    // for the first INTRO_GRACE_MS, SKIP TUTORIAL, B and Esc do nothing, and the
+    // sheet comes back if something closed it. START still works at once.
+    const INTRO_GRACE_MS = 600;
+    const openedAt = performance.now();
+    const settled = () => performance.now() - openedAt >= INTRO_GRACE_MS;
+    this._introSkipVia = null;
     return new Promise((resolve) => {
       let choice = null;
+      let reopens = 0;
       const onStart = () => { choice = 'start'; if (this._intro) this._intro.close(); };
-      const onSkip = () => { choice = 'skip'; if (this._intro) this._intro.close(); };
+      const onSkip = () => {
+        if (!settled()) return;
+        choice = 'skip';
+        if (this._intro) this._intro.close();
+      };
       start.addEventListener('click', onStart);
       skip.addEventListener('click', onSkip);
-      this._intro = openModal(sheet, this._overlayFocus, {
-        primary: start,
-        onClose: (reason) => {
-          start.removeEventListener('click', onStart);
-          skip.removeEventListener('click', onSkip);
-          this._intro = null;
-          // B / Esc = SKIP; closed by the game = cancel.
-          resolve(choice || (reason === 'api' ? 'cancel' : 'skip'));
-        },
-      });
-      this._overlayCooldownUntil = performance.now() + 300;
+      const show = () => {
+        this._intro = openModal(sheet, this._overlayFocus, {
+          primary: start,
+          onClose: (reason) => {
+            this._intro = null;
+            // B / Esc (or anything but the game) closed it before a person could
+            // have read it: show it again rather than skip (twice at most).
+            if (!choice && reason !== 'api' && !settled() && reopens < 2) {
+              reopens++;
+              show();
+              return;
+            }
+            start.removeEventListener('click', onStart);
+            skip.removeEventListener('click', onSkip);
+            // B / Esc = SKIP; closed by the game = cancel.
+            const result = choice || (reason === 'api' ? 'cancel' : 'skip');
+            if (result === 'skip') {
+              // tutorial_skip says how, so a skip like #896's names its trigger.
+              this._introSkipVia = { via: choice ? 'intro_button' : `intro_${reason}`, intro_ms: Math.round(performance.now() - openedAt), reopens };
+            }
+            resolve(result);
+          },
+        });
+        this._overlayCooldownUntil = performance.now() + 300;
+      };
+      show();
     });
   }
 
-  /** D6 (#400) · SKIP TUTORIAL: counts as done, back to the solo level list. */
-  _skipTutorial() {
+  /**
+   * D6 (#400) · SKIP TUTORIAL: counts as done, back to the solo level list.
+   * @param {string} [via] what skipped it, for tutorial_skip (#896): 'button'
+   *   (the ride's SKIP), 'pad_y', or the intro's own record (_introSkipVia).
+   */
+  _skipTutorial(via = 'button') {
     if (!this._tutorialActive) return;
     markTutorialDone(tutorialStore(), 'skip');
     const durationSec = this._tutorialStartTime ? (performance.now() - this._tutorialStartTime) / 1000 : 0;
+    const intro = via === 'intro' ? (this._introSkipVia || { via: 'intro' }) : { via };
+    this._introSkipVia = null;
     analytics.trackEvent('tutorial_skip', {
-      phase: this._tutTargetPhase, duration_sec: Math.round(durationSec)
+      phase: this._tutTargetPhase, duration_sec: Math.round(durationSec), ...intro
     });
     this._closeRideAnalytics('tutorial_skip');
     if (this.net) { this._endTutorialRide(); return; }   // co-op: back to the room
@@ -10650,7 +10684,7 @@ class Game {
     this._tutorialStartTime = performance.now();
     if (this.mode === 'solo' && !this.net) {
       const choice = await this._showTutorialIntro();
-      if (choice === 'skip') { this._skipTutorial(); return; }
+      if (choice === 'skip') { this._skipTutorial('intro'); return; }
       if (choice !== 'start') return;   // the game closed it (a return to the lobby)
     }
 
