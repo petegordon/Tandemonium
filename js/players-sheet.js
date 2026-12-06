@@ -21,6 +21,7 @@ import { PROMPT_LABELS, nextPrompt } from './controller-settings.js';
 import { playerLooks, ledRgb } from './player-look.js';
 import { findMe } from './player-led.js';
 import qrcode from '../shared/ui/third_party/qrcode-generator.js';
+import { ROSTER_LABELS } from './lobby/roster-labels.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 const TONES = ['captain', 'stoker', 'team-a', 'team-b'];
@@ -289,6 +290,7 @@ export class PlayersSheet {
     const sig = JSON.stringify([list.map((c) => [c.key, c.name, c.detail, !!c.assign]), note]);
     if (sig === this._availSig) return;
     this._availSig = sig;
+    this.availEl.labels = ROSTER_LABELS;   // ui 0.8: CONNECTED, not the kit's default AVAILABLE
     this.availEl.selectable = list.some((c) => !!c.assign);
     this.availEl.rows = list.map((c) => ({ key: c.key, name: c.name, shortName: c.name, state: 'connected', connection: c.connection, detail: c.detail, glyphFamily: c.glyphFamily || 'generic' }));
     // Nothing spare: one quiet line instead of the roster's "No controllers yet" (they are all seated).

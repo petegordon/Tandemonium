@@ -105,6 +105,7 @@ import { GyroTip, gyroOptionAvailable } from './gyro-tip.js';
 import { isPresentableEntry } from '../shared/manager.js';
 import { identityOf, identifyGamepadId, identifyHidDevice, KEYBOARD_IDENTITY } from '../shared/device-identity.js';
 import { prettyGamepadName, prettyHidName, hidDeviceIdentity, slotIdentityHidFirst, fixRosterRow, versusJoinSeat, lowestFreePlayerNumber } from './lobby/controller-labels.js';
+import { ROSTER_LABELS } from './lobby/roster-labels.js';
 import { isJoinPress } from './lobby/join-poll.js';
 import { RowFocusController as FocusController, scrollWithStick, scrollPage } from './row-focus.js';   // #517: nearest-row up/down + scroll-into-view over the kit's controller
 import { canQuitApp, requestAppQuit } from './app-quit.js';
@@ -7437,6 +7438,7 @@ export class Lobby {
       rows.push({ key: 'online', name: n + ' (online)', shortName: n, glyphFamily: 'generic', swapAB: false, state: 'seated', player: 2, seat: stokerSeat,
         person: pp ? { name: n, ...this._partnerSeatPic() } : null });
     }
+    strip.labels = ROSTER_LABELS;   // ui 0.8: "seats", not the kit's default "slots"
     strip.rows = rows;
     // #548 · WARDROBE for Player 1 and, once seated locally, Player 2. An online partner dresses on
     // their own screen (#672: the level screen's WARDROBE, on both sides); their look shows on their seat.
@@ -8123,6 +8125,7 @@ export class Lobby {
       const id = this._versusIdentity(c);
       rows.push({ key: c.key, name: id.name, shortName: id.shortName, glyphFamily: id.glyphFamily, swapAB: id.swapAB, state: 'connected', player: null, seat: null, connection: connection(c) });
     }
+    strip.labels = ROSTER_LABELS;   // ui 0.8: "seats", not the kit's default "slots"
     strip.rows = rows;
   }
 
