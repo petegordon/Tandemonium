@@ -13,7 +13,7 @@
 // full `value` (which may carry a session secret) instead of printing it.
 // A host that already has an SVG can set the `svg` property instead of value.
 //
-// Used by: the room invite (online multiplayer) and phone as remote controller
+// Used by: the room invite (online multiplayer) and phone as controller
 // (docs/UI-KIT-TV-COMPONENTS.md §13; decided: lives in the lab).
 
 import { UfElement, prop, esc } from '../uf-element.js';

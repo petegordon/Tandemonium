@@ -6,8 +6,8 @@
 //   import { withP2P } from './p2p.js';
 //   class GameNet extends withP2P(RoomTransport) { … }
 //
-// Once both seats are on the relay this layer tries a direct PeerJS connection
-// (ids carry the room's P2P key, which the relay gives only to the two seat
+// Once both players are on the relay this layer tries a direct PeerJS connection
+// (ids carry the room's P2P key, which the relay gives only to the two players
 // holders). When it opens, traffic moves to it and the relay stays as a hot
 // standby; when it drops, traffic falls back to the relay and the upgrade is
 // tried again later. It also opens the unordered fast lane and samples WebRTC
@@ -68,8 +68,8 @@ export const withP2P = (Base) => class P2PRoomTransport extends Base {
     if (this._iceServers && Date.now() < (this._iceServersUntil || 0)) return this._iceServers;
     this._iceServers = null;
     try {
-      // Only a connection holding a seat in this room gets TURN credentials (the relay checks).
-      // The proof is the room's P2P key, which the relay sent this seat when the partner arrived.
+      // Only a player in this room gets TURN credentials (the relay checks).
+      // The proof is the room's P2P key, which the relay sent this player when the partner arrived.
       if (!this.p2pKey) return this._defaultIceServers();
       const q = '?room=' + encodeURIComponent(this.roomCode || '') + '&role=' + encodeURIComponent(this.role || '') + '&key=' + encodeURIComponent(this.p2pKey);
       if (!this.options.turnCredentialsUrl) return this._defaultIceServers();   // no TURN: STUN only
@@ -256,7 +256,7 @@ export const withP2P = (Base) => class P2PRoomTransport extends Base {
       this.peer = null;
     }
 
-    // Peer ids carry the room's P2P key (the relay gives it only to the two seat holders), so
+    // Peer ids carry the room's P2P key (the relay gives it only to the two players), so
     // nobody who just knows the room code can find, or pose as, either peer. No key (an older
     // relay): stay on the relay.
     if (!this.p2pKey) return;

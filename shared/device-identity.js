@@ -3,10 +3,10 @@
 // ============================================================
 //
 // One place that turns a DEVICES entry, a Gamepad-API id string or a WebHID
-// device into the three things every seat, chip and button prompt needs:
+// device into the three things every player card, chip and button prompt needs:
 //
 //   name         full name ("Sony DualSense", "GameSir Super Nova (DS4 mode)")
-//   shortName    what a seat or roster row shows ("DualSense", "Super Nova")
+//   shortName    what a player card or roster row shows ("DualSense", "Super Nova")
 //   glyphFamily  which button prompts to draw: 'playstation' | 'xbox' |
 //                'nintendo' | 'steam' | 'generic' | 'keyboard'
 //   swapAB       Nintendo-order confirm/back (entry.quirks.swapAB)

@@ -550,7 +550,7 @@ export class PlayStationDriver extends ControllerDriver {
 
   /**
    * Combined player feedback — LEDs + lightbar in a single output report.
-   * Preferred by ControllerManager on slot claim/release because sequential
+   * Preferred by ControllerManager when a slot is bound or unbound because sequential
    * sendReport calls for LED then lightbar can interleave oddly over BT;
    * a single packet with both valid_flags set is more reliable.
    */

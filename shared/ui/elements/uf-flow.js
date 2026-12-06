@@ -10,10 +10,10 @@
 //
 //   <uf-flow id="lobby" current="mode">
 //     <uf-step id="mode">…</uf-step>
-//     <uf-step id="seats">… <uf-button data-flow-back>← Back</uf-button></uf-step>
+//     <uf-step id="players">… <uf-button data-flow-back>← Back</uf-button></uf-step>
 //   </uf-flow>
 //
-//   flow.go('seats')           push onto history, activate
+//   flow.go('players')          push onto history, activate
 //   flow.back()                → true if it went somewhere
 //   flow.current               id of the active step (reflected attribute)
 //   flow.addEventListener('uf-flow:change', e => e.detail /* {from, to, back} */)

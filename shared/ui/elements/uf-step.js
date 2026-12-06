@@ -3,7 +3,7 @@
 // <uf-step> — one screen of a flow: optional prompt above and hint below the authored content.
 // ============================================================
 //
-// Decorates, never replaces: the children you write (buttons, seat grids,
+// Decorates, never replaces: the children you write (buttons, player grids,
 // inputs with ids the app looks up) stay exactly where they are. The element
 // only prepends a prompt and appends a hint when those props are set, and
 // hides itself unless `active` — which a parent <uf-flow> manages.

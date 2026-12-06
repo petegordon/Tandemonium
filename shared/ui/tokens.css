@@ -46,7 +46,7 @@
   --uf-color-versus-soft:   rgba(160,64,255,.18);
   --uf-color-versus-line:   rgba(160,64,255,.65);
 
-  /* colour · seats & teams (game values; the lab's lobby adopts them) */
+  /* colour · positions & teams (game values; the lab's lobby adopts them) */
   --uf-color-captain:       #7ae09a;
   --uf-color-stoker:        #ff9e6b;
   --uf-color-team-a:        #4c7dff;                 /* game --versus-team-a · P1/P3 lightbar blue */
