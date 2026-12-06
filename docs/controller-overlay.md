@@ -8,7 +8,7 @@ remembered across launches.
 
 The tiles read the **same ControllerManager slots the game steers from**, so
 what a tile shows is exactly what the game is receiving. That is the point: a
-stuck stick, a pad the manager claimed for the wrong seat, gyro drift, a
+stuck stick, a pad the manager bound to the wrong player, gyro drift, a
 Bluetooth pad that stopped reporting — all visible at a glance, without leaving
 the ride or opening a test page.
 
@@ -25,7 +25,7 @@ in-game glue is `js/controller-overlay-hud.js`.
 | Solo, online captain, online stoker | One tile, **lower-right** (your own pad — always slot P1). |
 | Local co-op | **P1 lower-right** (the same corner as solo), **P2 lower-left**, in the player colours (green / coral). |
 | Versus (split screen) | **Team A's riders in the lower-left of the left half, Team B's riders in the lower-right of the right half.** Captain outermost, stoker beside it, tinted in the team colour. |
-| Lobby | Every claimed slot, lower-right, P1 outermost — the "which pad is which" identify view (#241). |
+| Lobby | Every PlayerControllerSlot, lower-right, P1 outermost — the "which pad is which" identify view (#241). |
 
 ### Under Steam
 

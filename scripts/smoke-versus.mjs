@@ -55,7 +55,7 @@ async function join(pads, model, index) {
 
 const roster = (page) => page.evaluate(() => {
   const l = window._game.lobby;
-  const seats = (team) => Array.from(document.querySelectorAll(`#versus-team-${team} > uf-seat`))
+  const seats = (team) => Array.from(document.querySelectorAll(`#versus-team-${team} > uf-player-controller`))
     .filter((s) => s.state === 'joined').map((s) => ({ badge: s.badge, who: s.who }));
   const strip = document.getElementById('versus-roster');
   return {

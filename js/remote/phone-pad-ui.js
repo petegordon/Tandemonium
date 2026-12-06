@@ -46,7 +46,7 @@ const CSS = `
 const NOTE_MS = 4000;
 
 /**
- * Wire the mode-screen button to a phone remote for `input` (Player 1).
+ * Wire the mode-screen button to a phone controller for `input` (Player 1).
  * @param {import('../input-manager.js').InputManager} input
  * @param {{onDrop?: () => void, onReturn?: () => void, onPause?: () => void, onTakeover?: () => void}} [hooks]
  * @returns {PhonePadHost}

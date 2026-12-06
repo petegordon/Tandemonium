@@ -840,7 +840,7 @@ export class Lobby {
   }
 
   /**
-   * The room's two <uf-seat>s (#173): which seat is yours, who is in the
+   * The room's two <uf-player-controller>s (#173): which seat is yours, who is in the
    * other one, and whether they are here. Seats are keyed by role; 'self' /
    * 'partner' resolve through this._roomRole.
    * @param {'self'|'partner'} which
@@ -3504,7 +3504,7 @@ export class Lobby {
     const p = this._barPills;
     this._modeColumns[0].push(p.help, p.leaderboard, p.achievements, p.profile);
     this._modeColumns[2].push(p.players, p.music, p.settings, p.quit);   // #517: Quit on the far right
-    // The bike chooser's ‹ › join the D-pad focus too: a phone remote or a TV
+    // The bike chooser's ‹ › join the D-pad focus too: a phone controller or a TV
     // remote has no L1 / R1, so ← from RIDE TOGETHER lands on › and OK changes
     // the bike. Hidden off the first page, where the focus skips them.
     this._modeColumns[0].push(...['bike-prev', 'bike-next'].map((id) => $(id)).filter(Boolean));
@@ -3635,7 +3635,7 @@ export class Lobby {
     const devices = navigator.hid ? await navigator.hid.getDevices().catch(() => []) : [];
     const pads = Array.from(navigator.getGamepads?.() || []).filter(Boolean);
     return gyroOptionAvailable({
-      active: !!(this.motionActive || this.input?.gyroConnected || this.input?._remoteTilt),
+      active: !!(this.motionActive || this.input?.gyroConnected || this.input?._phoneTilt),
       phones: this.phonePool?.joinedEntries().length || 0,
       hidGyro: devices.some((d) => ControllerRegistry.getEntry(d.vendorId, d.productId)?.capabilities?.gyro),
       padGyro: pads.some((p) => ControllerRegistry.identifyFromGamepadId(p.id)?.hasGyro),
@@ -3833,7 +3833,7 @@ export class Lobby {
 
   /** The settings key of the controller a player holds, or null (keyboard, phone, nothing). */
   _padSettingsKey(p) {
-    if (!p || p.type === 'keyboard' || !p.input || p.input.remoteOnly) return null;
+    if (!p || p.type === 'keyboard' || !p.input || p.input.phoneOnly) return null;
     if (p.n === 1 && !(p.input.gamepadConnected || p.input.steamInputHandle != null)) return null;
     try { return settingsKeyFor(this._lookKeyFor(p)); } catch (e) { return null; }
   }
@@ -3850,7 +3850,7 @@ export class Lobby {
   seatIdentity(p) {
     if (!p || p.type === 'keyboard') return null;
     if (p.n === 1) return this._p1Identity();
-    if (p.input && p.input.remoteOnly) return null;
+    if (p.input && p.input.phoneOnly) return null;
     try { return this._versusIdentity({ ...p, kind: undefined }); } catch (e) { return null; }
   }
 
@@ -7307,12 +7307,11 @@ export class Lobby {
       this.controllerManager.claimFirstAvailable('P1', pads);
     }
 
-    // While this screen is open, the join monitor is the ONLY claimer.
-    // Without this, ingestFrame's activity-claim would grab a joiner's
-    // first button press into the first empty slot — P1's — hijacking a
-    // keyboard-driven P1. Cleared in _leaveVersus and on START RIDE
-    // (game._onVersusReady side).
-    if (this.controllerManager) this.controllerManager.autoClaimSuspended = true;
+    // While this screen is open, the join monitor is the ONLY one binding
+    // PlayerControllerSlots. Without this, a joiner's first button press would
+    // bind the first free slot — P1's — hijacking a keyboard-driven P1. A press
+    // binds a slot again from _leaveVersus and on START RIDE (game._onVersusReady).
+    if (this.controllerManager) this.controllerManager.bindPlayerControllerSlotOnPress = false;
 
     // Seed the WebHID device cache (same pattern as the co-op monitor) so
     // hid candidates can be labeled before their first report arrives.
@@ -7410,14 +7409,14 @@ export class Lobby {
     // #672 · online, each seat shows its goose (the partner's in _refreshHostNext).
     cap.hint = online ? this._roomSeatHint(cap.dev || '', getP1Look(), false) : '';
     const rows = [];
-    if (p1) rows.push({ key: 'p1', name: p1.name, shortName: p1.shortName, glyphFamily: p1.glyphFamily, swapAB: p1.swapAB, state: 'seated', player: 1, person: this.seatPerson(1), seat: { team: 'coop', role: 'captain', label: 'Captain', tone: 'captain' } });
+    if (p1) rows.push({ key: 'p1', name: p1.name, shortName: p1.shortName, glyphFamily: p1.glyphFamily, swapAB: p1.swapAB, slotted: true, player: 1, person: this.seatPerson(1), position: { team: 'coop', role: 'captain', label: 'Captain', tone: 'captain' } });
     let p2Listed = false;
     for (const c of candidates) {
       const id = this._versusIdentity(c);
       const isP2 = !!p2Slot && c.slotId === p2Slot;
       if (isP2) p2Listed = true;
       rows.push({ key: c.key, name: id.name, shortName: id.shortName, glyphFamily: id.glyphFamily, swapAB: id.swapAB,
-        state: isP2 ? 'seated' : 'connected', player: isP2 ? 2 : null, seat: isP2 ? stokerSeat : null, person: isP2 ? this.seatPerson(2) : null });
+        slotted: isP2, player: isP2 ? 2 : null, position: isP2 ? stokerSeat : null, person: isP2 ? this.seatPerson(2) : null });
     }
     if (p2Im && !p2Listed) {
       // A seated pad drops out of the join candidates; name and glyph come from
@@ -7430,12 +7429,12 @@ export class Lobby {
       const n = own || (this._localP2Type === 'keyboard' ? 'Keyboard' : (pid ? pid.shortName : 'Player 2'));
       rows.push({ key: 'p2', name: own || (pid ? pid.name : n), shortName: n, person: p2,
         glyphFamily: this._localP2Type === 'keyboard' ? 'keyboard' : (pid ? pid.glyphFamily : 'generic'),
-        swapAB: pid ? !!pid.swapAB : false, state: 'seated', player: 2, seat: stokerSeat });
+        swapAB: pid ? !!pid.swapAB : false, slotted: true, player: 2, position: stokerSeat });
     }
     if (online) {
       const n = this._roomPartnerName || 'Partner';
       const pp = this._partnerPerson;   // #708 · their picture + badge before "(online)"
-      rows.push({ key: 'online', name: n + ' (online)', shortName: n, glyphFamily: 'generic', swapAB: false, state: 'seated', player: 2, seat: stokerSeat,
+      rows.push({ key: 'online', name: n + ' (online)', shortName: n, glyphFamily: 'generic', swapAB: false, slotted: true, player: 2, position: stokerSeat,
         person: pp ? { name: n, ...this._partnerSeatPic() } : null });
     }
     strip.labels = ROSTER_LABELS;   // ui 0.8: "seats", not the kit's default "slots"
@@ -7490,7 +7489,7 @@ export class Lobby {
       // (or co-op) can claim them again.
       this.controllerManager?.releaseSlotToPool(p.slotId);
     }
-    if (this.controllerManager) this.controllerManager.autoClaimSuspended = false;
+    if (this.controllerManager) this.controllerManager.bindPlayerControllerSlotOnPress = true;
     this._versusPlayers = [];
     this._versusCandidates = [];
     this._versusLastCardsKey = null;
@@ -7705,8 +7704,8 @@ export class Lobby {
       // card whose poll reads a press on either source (#581), a seated pad's
       // frozen entry is no second card, and a Steam twin is never a card.
       const now = performance.now();
-      for (const u of mgr.units()) {
-        if (u.slot) continue;   // seated: listed through its slot below
+      for (const u of mgr.controllers()) {
+        if (mgr.playerControllerSlotOf(u)) continue;   // in a PlayerControllerSlot: listed through its slot below
         const gp = u.padIndex != null ? pads[u.padIndex] : null;
         if (u.entry) {
           if (ownedDevices.has(u.entry.device)) continue;
@@ -7757,13 +7756,13 @@ export class Lobby {
   }
 
   /**
-   * #581 · the game is releasing a slot (it held a Steam Controller's XInput
-   * twin, or its Steam Controller was switched off): whoever the lobby seated on
-   * it gets up. Player 1 stays bound to slot P1 and falls back to the keyboard
+   * #581 · a PlayerControllerSlot was unbound (it held a Steam Controller's
+   * XInput twin, or its Steam Controller was switched off): whoever the lobby
+   * seated with it gets up. Player 1 stays bound to slot P1 and falls back to the keyboard
    * until a pad claims it again.
    */
-  _dropSeat(slotId, why = 'released') {
-    this._diag(`[seat] ${slotId} ${why}: released`, 'drop-seat:' + slotId);
+  _dropPlayerOfSlot(slotId, why = 'released') {
+    this._diag(`[seat] ${slotId} ${why}: released`, 'drop-seat:' + slotId);   // log text and key kept (diag-log readers)
     const im = this._localP2InputManager;
     if (im && im._slot && im._slot.id === slotId) this._leaveLocalP2('Steam XInput twin');
     const p = (this._versusPlayers || []).find((x) => x.slotId === slotId && x.input !== this.input);
@@ -8005,7 +8004,7 @@ export class Lobby {
 
   /**
    * Re-render the versus seats when membership/teams/candidates change
-   * (dirty-checked). #428: two kit <uf-team>s of <uf-seat>s — seated players,
+   * (dirty-checked). #428: two kit <uf-team>s of <uf-player-controller>s — seated players,
    * then joinable controllers offered for the open seats ("press ✕ to join",
    * clickable; their own A press also joins via the monitor's edge poll),
    * then open seats — and a <uf-controller-roster> strip under them listing
@@ -8041,23 +8040,23 @@ export class Lobby {
       const seats = [];
       for (const p of this._versusPlayers.filter(pl => pl.team === team)) {
         const id = this._versusIdentity(p);
-        const seat = document.createElement('uf-seat');
-        Object.assign(seat, { seat: `Player ${p.n}`, tone, state: 'joined', badge: `P${p.n}` }, p.type === 'bot' ? { who: id.shortName } : this._seatWho(p.n, id.shortName));
+        const seat = document.createElement('uf-player-controller');
+        Object.assign(seat, { position: `Player ${p.n}`, tone, state: 'joined', badge: `P${p.n}` }, p.type === 'bot' ? { who: id.shortName } : this._seatWho(p.n, id.shortName));
         seats.push(seat);
       }
       for (const c of joinFor[team]) {
         const id = this._versusIdentity(c);
-        const seat = document.createElement('uf-seat');
-        Object.assign(seat, { seat: team === 'A' ? 'Join team blue' : 'Join team red', tone, who: id.shortName, state: 'candidate', hint: `press ${glyph(id)} to join` });
+        const seat = document.createElement('uf-player-controller');
+        Object.assign(seat, { position: team === 'A' ? 'Join team blue' : 'Join team red', tone, who: id.shortName, state: 'candidate', hint: `press ${glyph(id)} to join` });
         seat.addEventListener('click', () => this._versusJoinCandidate(c));
         seats.push(seat);
       }
       while (seats.length < 2) {
-        const seat = document.createElement('uf-seat');
-        Object.assign(seat, { seat: 'Open seat', tone, who: 'Open', state: 'open', hint: 'press <uf-controller-glyph size="sm" button="confirm"></uf-controller-glyph> on any controller' });
+        const seat = document.createElement('uf-player-controller');
+        Object.assign(seat, { position: 'Open seat', tone, who: 'Open', state: 'open', hint: 'press <uf-controller-glyph size="sm" button="confirm"></uf-controller-glyph> on any controller' });
         seats.push(seat);
       }
-      box.querySelectorAll(':scope > uf-seat').forEach((el) => el.remove());
+      box.querySelectorAll(':scope > uf-player-controller').forEach((el) => el.remove());
       box.append(...seats);
     }
     this._renderVersusControllers(candidates);
@@ -8072,14 +8071,14 @@ export class Lobby {
    */
   /** #562 · a seat gave its phone back: it is a free controller again. */
   _releasePhone(input) {
-    const e = this.phonePool && input && input.remoteOnly ? this.phonePool.entryForInput(input) : null;
+    const e = this.phonePool && input && input.phoneOnly ? this.phonePool.entryForInput(input) : null;
     if (e) e.release();
   }
 
   _versusIdentity(x) {
     if (x.type === 'keyboard') return KEYBOARD_IDENTITY;
     // #562 · a phone (a candidate, or a seat riding with one): generic prompts.
-    const phone = x.kind === 'phone' ? x.entry : (x.input && x.input.remoteOnly && this.phonePool ? this.phonePool.entryForInput(x.input) : null);
+    const phone = x.kind === 'phone' ? x.entry : (x.input && x.input.phoneOnly && this.phonePool ? this.phonePool.entryForInput(x.input) : null);
     if (phone) return identityOf(null, phone.identity.name);
     if (x.type === 'bot') return identityOf(null, 'Bot');
     if (x.kind === 'gamepad' && x.gp) return identifyGamepadId(x.gp.id);
@@ -8117,13 +8116,13 @@ export class Lobby {
       const id = this._versusIdentity(p);
       rows.push({
         key: 'p' + p.n, name: id.name, shortName: id.shortName, glyphFamily: id.glyphFamily, swapAB: id.swapAB,
-        state: 'seated', player: p.n, connection: connection(p), person: p.type === 'bot' ? null : this.seatPerson(p.n),
-        seat: { team: p.team === 'A' ? 'a' : 'b', role: 'player', label: `P${p.n}`, tone: p.team === 'A' ? 'team-a' : 'team-b' },
+        slotted: true, player: p.n, connection: connection(p), person: p.type === 'bot' ? null : this.seatPerson(p.n),
+        position: { team: p.team === 'A' ? 'a' : 'b', role: 'player', label: `P${p.n}`, tone: p.team === 'A' ? 'team-a' : 'team-b' },
       });
     }
     for (const c of candidates) {
       const id = this._versusIdentity(c);
-      rows.push({ key: c.key, name: id.name, shortName: id.shortName, glyphFamily: id.glyphFamily, swapAB: id.swapAB, state: 'connected', player: null, seat: null, connection: connection(c) });
+      rows.push({ key: c.key, name: id.name, shortName: id.shortName, glyphFamily: id.glyphFamily, swapAB: id.swapAB, slotted: false, player: null, position: null, connection: connection(c) });
     }
     strip.labels = ROSTER_LABELS;   // ui 0.8: "seats", not the kit's default "slots"
     strip.rows = rows;

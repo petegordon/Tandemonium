@@ -25,3 +25,12 @@
 | 18 | Desktop/Electron & TV Mode | Large-screen build, gamepad-first UX | `desktop/index.html`, `electron/main.js` |
 | 19 | CI/CD & Deployment | GitHub Actions, Pages, Workers deploy, Steam upload | `.github/workflows/*` |
 | 20 | Test & Diagnostic Pages | Controller testing, relay testing, chromakey testing | `test/*.html`, `controller/*.html` |
+
+## Players, controllers and seats
+
+The controller lab's model (`docs/CONTROLLERS-AND-PLAYERS.md` in the lab, lab #176) is the vocabulary for who plays with what:
+
+- A **controller** is Available or Unavailable. A **PlayerControllerSlot** binds one controller to one player; it exists from bind to unbind. A **player** has zero or more slots. `shared/manager.js` keeps all three (`mgr.playerControllerSlots`, `mgr.on('player-controller-slot-unbound', …)`, `bindPlayerControllerSlotOnPress`, `unbindPlayerControllerSlotAfterUnavailableMs`).
+- A **seat** is Tandemonium's own word for a place on the bike: Captain (front) and Stoker (back), and P1–P4 in versus. The lab knows nothing about it; the game passes its words to the UI kit (`js/lobby/roster-labels.js`, `<uf-player-controller position="Captain · front seat">`).
+- A phone is a controller: **Phone as controller** is the feature (buttons, headings), a **phone controller** is the thing (status, lists). Players are asked to **connect** a controller; "pair" is only for Bluetooth or Steam Puck radio pairing.
+- Names on the wire and in storage keep their older words (the pad relay's `seat`, `pair`, `pad-N`; the `/remote/` page; the room relay's stored `seats`), with a comment where they meet a new name.

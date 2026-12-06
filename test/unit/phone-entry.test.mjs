@@ -23,7 +23,7 @@ function fakeSeat(n, opts) {
   };
   return h;
 }
-const fakeInput = () => ({ remotePresent: false });
+const fakeInput = () => ({ phonePresent: false });
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 function pool(extra = {}) {
@@ -54,12 +54,12 @@ test('entry: its seat is the relay seat of its number; presence drives the seat 
   const e = new PhoneEntry(3, { makeInput: fakeInput, makeSeat: fakeSeat, onArrive: () => arrived++ });
   assert.equal(e.host.n, 3, 'Phone 3 is seat 3 of the shared room');
   assert.equal(e.identity.name, 'Phone 3');
-  assert.equal(e.input.remotePresent, false);
+  assert.equal(e.input.phonePresent, false);
   e.host.connect();
   assert.equal(e.present, true);
-  assert.equal(e.input.remotePresent, true);
+  assert.equal(e.input.phonePresent, true);
   e.host.drop();
-  assert.equal(e.input.remotePresent, false);
+  assert.equal(e.input.phonePresent, false);
   e.host.back();
   assert.equal(arrived, 1);
 });

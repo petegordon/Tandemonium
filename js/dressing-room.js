@@ -155,7 +155,7 @@ export class DressingRoom {
     const el = document.createElement('div');
     el.className = 'dr-card';
     el.dataset.n = String(p.n);
-    const type = p.input && p.input.remoteOnly ? 'phone' : p.type;
+    const type = p.input && p.input.phoneOnly ? 'phone' : p.type;
     const c = { n: p.n, player: p, type, el, state: editing ? 'editing' : 'ready', focus: null, manual: null, nudgeTimer: 0 };
     el.addEventListener('click', (e) => {
       const b = e.target instanceof Element ? e.target.closest('button[data-act], button[data-pick]') : null;
@@ -268,7 +268,7 @@ export class DressingRoom {
     // The camera hint only where a pad drives the card and there is a 3D preview to look around.
     const stickHint = c.el.querySelector('.dr-stick-hint');
     if (stickHint) stickHint.hidden = !(c.type === 'gamepad' && this._preview);
-    // The same P# badge as the seat cards (uf-seat badge), then the player's name (#617).
+    // The same P# badge as the seat cards (uf-player-controller badge), then the player's name (#617).
     c.el.querySelector('.dr-who').innerHTML = this._whoHtml(c);
     this._renderAccount(c, false);
     c.el.querySelector('.dr-summary').textContent = this._summary(look);

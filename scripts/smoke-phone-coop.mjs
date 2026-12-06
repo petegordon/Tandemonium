@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// smoke:phone-coop · the phone remote next to a gamepad (docs/test-script.md
+// smoke:phone-coop · the phone controller next to a gamepad (docs/test-script.md
 // PR-06, MC-15).
 //
 //   PR-06  with a pad as P1, B and Start on the pad close the QR panel (a pad
@@ -121,7 +121,7 @@ try {
   await openPanel();
   await clickId(game, 'btn-ppp-stop');
   await game.waitForFunction(() => window.__phonePad.status !== 'connected', { timeout: 30000 }).catch(() => {});
-  const g = await game.evaluate(() => ({ status: window.__phonePad.status, panel: document.getElementById('phone-pad-panel').classList.contains('open'), remoteMenu: !!window._game.input._remoteMenu, remoteTilt: !!window._game.input._remoteTilt }));
+  const g = await game.evaluate(() => ({ status: window.__phonePad.status, panel: document.getElementById('phone-pad-panel').classList.contains('open'), remoteMenu: !!window._game.input._phoneMenu, remoteTilt: !!window._game.input._phoneTilt }));
   check(g.status !== 'connected' && !g.panel && !g.remoteMenu && !g.remoteTilt, 'PR-06: "Stop using phone" closes the panel and the game stops reading the phone', g);
   // The phone page hears that the game left.
   await phone.waitForFunction(() => !window.__pad.hostHere, { timeout: 10000 }).catch(() => {});

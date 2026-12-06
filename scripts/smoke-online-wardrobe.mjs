@@ -109,7 +109,7 @@ const seat = (page, id) => page.evaluate((i) => {
   if (!e) return null;
   const tag = e.querySelector('.room-look__dressing');
   const led = e.querySelector('.room-look__led');
-  return { state: e.state, who: e.who, text: (e.querySelector('.uf-seat__dev') || {}).textContent || '', look: !!e.querySelector('.room-look'), dressing: !!tag, led: led ? led.title : null };
+  return { state: e.state, who: e.who, text: (e.querySelector('.uf-player-controller__dev') || {}).textContent || '', look: !!e.querySelector('.room-look'), dressing: !!tag, led: led ? led.title : null };
 }, id);
 const partnerLook = (page) => page.evaluate(() => { const l = window._game.lobby._partnerLook; return l ? { outfit: l.outfit, colours: l.colours, body: l.body, led: l.led } : null; });
 

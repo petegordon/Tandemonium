@@ -38,8 +38,8 @@ test('rides with a back-seat bot count toward Regulars and 5K Together, per bot'
 });
 
 test('a phone seat is a phone; a plain controller seat is not', () => {
-  assert.ok(isPhoneInput({ remoteOnly: true }));
-  assert.ok(isPhoneInput({ _remoteTilt: true }));
+  assert.ok(isPhoneInput({ phoneOnly: true }));
+  assert.ok(isPhoneInput({ _phoneTilt: true }));
   assert.ok(!isPhoneInput({ gamepadConnected: true }));
   assert.ok(!isPhoneInput(null));
 });

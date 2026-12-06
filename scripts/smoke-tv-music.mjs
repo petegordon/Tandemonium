@@ -2,7 +2,7 @@
 // smoke:tv-music · #567: the lobby music starts on a TV.
 //
 //   TVM-01  ?tv=1, first visit, autoplay needs user activation (Chromium's strict policy): the boot try is refused
-//           and the Music toggle says so; a synthetic click (what the phone remote and a pad's A send) is no
+//           and the Music toggle says so; a synthetic click (what the phone controller and a pad's A send) is no
 //           activation and plays nothing; the first remote key (a real keydown) lifts the veil and the music plays
 //   TVM-02  ?tv=1, returning visit (no veil), same policy: the first remote key starts the music
 //   TVM-03  a TV browser that refuses <audio>.play() but lets Web Audio play (the Google TV browser: effects, no
@@ -51,11 +51,11 @@ const strict = await startHarness({ port: 9041, autoplay: 'document-user-activat
   let m = await music(page);
   strict.check(!m.mode && m.blocked === 'NotAllowedError' && m.veil && !m.activated, 'TVM-01: before any key the boot try is refused (NotAllowedError) and the veil waits', m);
   strict.check(m.toggleBlocked, 'TVM-01: the Music toggle shows it is waiting (music-blocked)', m);
-  // the phone remote / pad path: a synthetic click, no user activation
+  // the phone controller / pad path: a synthetic click, no user activation
   await peek(page, `document.getElementById('lobby').click()`);
   await sleep(800);
   m = await music(page);
-  strict.check(!m.mode && !m.activated && m.blocked === 'NotAllowedError' && m.toggleBlocked, 'TVM-01: a synthetic click (phone remote, pad A) is no activation: still no music', m);
+  strict.check(!m.mode && !m.activated && m.blocked === 'NotAllowedError' && m.toggleBlocked, 'TVM-01: a synthetic click (phone controller, pad A) is no activation: still no music', m);
   // the TV remote's OK: a real keydown
   await page.keyboard.press('Enter');
   const ok = await until(page, `window._game._musicEl.playing`, 20000);

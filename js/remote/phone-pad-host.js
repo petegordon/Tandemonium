@@ -1,18 +1,18 @@
 // @ts-check
 // ============================================================
-// PhonePadHost — the game's end of a phone remote (#421)
+// PhonePadHost — the game's end of a phone controller (#421)
 // ============================================================
 //
 // Opens a pad room on the pad relay (worker/pad-relay.js), registers the
 // pairing secret for a seat, and turns the phone's input frames into calls on
-// that seat's InputManager: feedRemoteTilt() for steering, setRemotePedals()
+// that seat's InputManager: feedPhoneTilt() for steering, setPhonePedals()
 // for the pedal halves. The tilt pipeline itself (calibration, drift, curve)
 // is the InputManager's, so a remote phone steers exactly like a phone
 // playing the game.
 //
 // Phase 2: the game tells us whether it's in menus or riding (setMode); in
 // menu mode the phone's held buttons become a gamepad on the seat's
-// InputManager (setRemoteNav). The phone's own layout never changes. A phone
+// InputManager (setPhoneNav). The phone's own layout never changes. A phone
 // that said hello (v2+, #454) is told the mode only so it can send less in
 // menus (on change plus a heartbeat); one that didn't is sent nothing new.
 //
@@ -331,7 +331,7 @@ export class PadSeat {
     if (mode === this.mode) return;
     this.mode = mode;
     this._navLatched = this._last ? this._last.nav : 0;
-    if (this._phoneHere) this.input.setRemoteNav(mode === 'menu', 0);
+    if (this._phoneHere) this.input.setPhoneNav(mode === 'menu', 0);
     // #454: only a phone that said hello is told (it sends less in menus).
     if (this.phoneVersion >= 2) this.sendToPad({ type: 'mode', mode });
   }
@@ -392,15 +392,15 @@ export class PadSeat {
     this._heldReleased = false;
     if (!this._phoneHere) this._arrive();
 
-    if (f.tilt != null) this.input.feedRemoteTilt(f.tilt);
+    if (f.tilt != null) this.input.feedPhoneTilt(f.tilt);
     const tapsL = prev ? counterDelta(prev.tapsL, f.tapsL) : 0;
     const tapsR = prev ? counterDelta(prev.tapsR, f.tapsR) : 0;
-    this.input.setRemotePedals(f.left, f.right, tapsL, tapsR);
+    this.input.setPhonePedals(f.left, f.right, tapsL, tapsR);
 
     // Menu mode: the held buttons are a gamepad for the menus.
     this._navLatched &= f.nav;
     const nav = f.nav & ~this._navLatched;
-    this.input.setRemoteNav(this.mode === 'menu', nav & MENU_NAV_MASK);
+    this.input.setPhoneNav(this.mode === 'menu', nav & MENU_NAV_MASK);
     const pressed = nav & ~(prev ? prev.nav & ~this._navLatched : 0);
     if (pressed & NAV.recenter) {
       if (this.onRecenter) this.onRecenter();
@@ -429,8 +429,8 @@ export class PadSeat {
       this._heldReleased = true;
       // Buttons still held when frames resume are not a fresh press.
       this._navLatched = this._last ? this._last.nav : 0;
-      this.input.setRemotePedals(false, false);
-      this.input.setRemoteNav(this.mode === 'menu', 0);
+      this.input.setPhonePedals(false, false);
+      this.input.setPhoneNav(this.mode === 'menu', 0);
     }
     // Our own relay socket is down: the phone's frames can't reach us, which
     // says nothing about the phone. Wait for the reconnect, up to a point.
@@ -453,7 +453,7 @@ export class PadSeat {
     this._lastAt = performance.now();   // frames must follow within STALE_MS
     this._setStatus('connected');
     this._greet();
-    this.input.setRemoteNav(this.mode === 'menu', 0);
+    this.input.setPhoneNav(this.mode === 'menu', 0);
     if (this._dropped) { this._dropped = false; if (this.onReturn) this.onReturn(); }
   }
 
@@ -485,7 +485,7 @@ export class PadSeat {
 
   _release() {
     this._last = null;
-    if (this.input && this.input.detachRemote) this.input.detachRemote();
+    if (this.input && this.input.detachPhone) this.input.detachPhone();
   }
 
   /** @param {PadStatus} s */

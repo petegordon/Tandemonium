@@ -11,7 +11,7 @@ function phone(extra = {}) {
     motionEnabled: true, rawGamma: 0, motionOffset: null, _calibrating: false, _warmupCount: 0, _calibBuf: [],
     _driftEma: null, _driftRate: 0.015, _driftWindowK: 0.005,
     _smoothedLean: 0, _prevLeanRaw: 0, motionLean: 0, motionLeanVisual: 0,
-    bikeSpeed: 0, bikeMaxSpeed: 12, _lastApplyTiltTime: 0, _remoteTilt: false,
+    bikeSpeed: 0, bikeMaxSpeed: 12, _lastApplyTiltTime: 0, _phoneTilt: false,
   }, extra);
   Object.defineProperty(im, 'gyroConnected', { value: !!extra.__gyro, configurable: true });
   return im;
@@ -69,7 +69,7 @@ test('ride start re-centres phone tilt (local or remote) and not controller gyro
   feed(local, Array(10).fill(-2));
   assert.equal(local.motionOffset, -2);
 
-  const remote = phone({ motionOffset: 15, motionEnabled: false, _remoteTilt: true });
+  const remote = phone({ motionOffset: 15, motionEnabled: false, _phoneTilt: true });
   assert.equal(remote.recenterTiltForRide(), true);
 
   const gyro = phone({ motionOffset: 3, __gyro: true });

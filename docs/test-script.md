@@ -47,7 +47,7 @@ other column.
 
 Controllers to keep on the bench: keyboard, Xbox (USB), DualSense (USB **and** BT),
 DualShock 4, Switch Pro, Steam Controller 2026 via Puck (two bodies), GameSir
-Super Nova, a phone for the phone remote.
+Super Nova, a phone for Phone as controller.
 
 ---
 
@@ -215,7 +215,7 @@ real-hardware rows stay manual.
 | MC-12h | MC-12 on a real Puck with two controllers | M | — |
 | MC-13 | Mixed families (DualSense + Switch Pro): each seat's prompts use its own glyphs | A | `smoke:local-coop` |
 | MC-14 | Menu focus: P1's pad moves focus one step per press; no double moves. P2's pad does not drive menus (decided 2026-10-25) | A | `smoke:local-coop` |
-| MC-15 | The first page's phone remote next to a pad as P1 drives the P1 seat. It is seat 1 of the same pad room the other phones join (#562) and shows no Play choice (controller only); a phone as Player 2 joins from the co-op screen instead: MC-16 | A | `smoke:phone-coop`, `smoke:phone-pad` |
+| MC-15 | The first page's phone controller next to a pad as P1 drives the P1 seat. It is seat 1 of the same pad room the other phones join (#562) and shows no Play choice (controller only); a phone as Player 2 joins from the co-op screen instead: MC-16 | A | `smoke:phone-coop`, `smoke:phone-pad` |
 | MC-16 | Co-op with a phone as Player 2 (#562, #563): the host step shows one "Scan to join" QR (no online room QR, no room opened yet, a code button instead). Two phones scan the SAME QR, pick Control the TV (the bigger button) and get seats 2 and 3 of one pad room while the QR stays put; each says "watch the TV". OK seats a phone as Player 2; the QR then goes and the unused seat closes. It pedals and steers Player 2 only, and a drop pauses and shows its own seat's code | A | `smoke:phone-multi`, `test/unit/phone-entry` |
 | MC-17 | Versus with two phones (#562): the panel's QR is controller only (no question on the phone). Two phones scan the same QR and join; OK takes a seat (own player numbers), D-pad switches team, BACK leaves and OK rejoins, each pedals its own seat in the race | A | `smoke:phone-multi` |
 | MC-18 | Play on this phone (#563): a phone on the host step's QR picks Play; only then the TV opens the RIDE TOGETHER room (its code shows, to type elsewhere too) and the phone lands on the game's join link with that code; its phone seat goes back on offer | A | `smoke:phone-multi`, `test/unit/phone-pad` |
@@ -279,7 +279,7 @@ Two devices on different networks for the M rows.
 | OC-14 | Co-op Tourist: both see the same world | A | `smoke:tourist` |
 | OC-15 | Steam build ↔ web build in the same room | M | `test/unit/room-edition` |
 
-## 7. Phone remote
+## 7. Phone as controller
 
 | ID | Check | Tag | Covered by |
 |---|---|---|---|
@@ -356,7 +356,7 @@ Two devices on different networks for the M rows.
 | TV-03 | TV (1080p) first page: dimmed geese-from-behind art fills the stage, the right panel fades into it, the bike chooser sits low with its top level with RIDE TOGETHER, and its arrows read L1 / R1 (LB / RB …) at TV size with a pad (#553) | A | `smoke:tv-sizes` |
 | TV-04 | A TV's built-in browser (Android TV / webOS / Tizen / Fire TV, no touch, 960×540) gets the TV lobby laid out 1920 wide, Phone as controller (Pair hidden: no WebHID on a TV), Auto at Low; on a first visit the boot veil says Press any button to start and a remote key lifts it; the perf readout's display line names the device; a phone is still a phone | A | `smoke:tv-sizes` |
 | TV-04h | Same on a real TV browser: TV lobby, Phone as controller pairs, no Pair link, Low tier, perf readout shows the TV model | M | — |
-| LY-18 | Bike chooser by D-pad (TV layout): ← from RIDE TOGETHER / SOLO RIDE lands on ›, OK changes the bike, → returns; with only a phone remote the chooser shows ‹ › instead of L1 / R1 | A | `smoke:tv-nav` |
+| LY-18 | Bike chooser by D-pad (TV layout): ← from RIDE TOGETHER / SOLO RIDE lands on ›, OK changes the bike, → returns; with only a phone controller the chooser shows ‹ › instead of L1 / R1 | A | `smoke:tv-nav` |
 
 ## 12. Data and backend
 
