@@ -67,7 +67,7 @@ export function installPhonePadUI(input, hooks = {}) {
       <div class="ppp-status" id="ppp-status"></div>
       <div class="ppp-row">
         <uf-button variant="accent" id="btn-ppp-done">DONE</uf-button>
-        <uf-button variant="ghost" size="sm" id="btn-ppp-stop">Stop using phone</uf-button>
+        <uf-button variant="ghost" size="sm" id="btn-ppp-stop" title="Disconnect phone" aria-label="Disconnect phone">Disconnect</uf-button>
       </div>
     </div>`;
   document.body.appendChild(panel);

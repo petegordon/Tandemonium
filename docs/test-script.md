@@ -288,7 +288,7 @@ Two devices on different networks for the M rows.
 | PR-03 | Phone menu pad drives lobby focus | A | `smoke:phone-pad` |
 | PR-04 | Phone pedal and lean drive a ride | A | `smoke:phone-pad` |
 | PR-05 | Phone drop mid-ride: lean eases to centre over ~300 ms (no snap); reconnect, and the phone drives again | A | `smoke:phone-pad` |
-| PR-06 | With a pad, B / Start close the QR panel (the menu stays put); "Stop using phone" lets the phone go (game stops reading it, the phone is told) | A | `smoke:phone-coop` |
+| PR-06 | With a pad, B / Start close the QR panel (the menu stays put); "Disconnect" (title "Disconnect phone") lets the phone go (game stops reading it, the phone is told) | A | `smoke:phone-coop` |
 | PR-07 | Old Steam build pairs with the newest `/remote/` page; an older phone pairs with this game (`hello {v}`) | A | `smoke:phone-pad`, `test/unit/phone-pad` |
 | PR-08 | Google TV: PR-01, PR-05, PR-06 (deferred from #454) | M | — |
 
