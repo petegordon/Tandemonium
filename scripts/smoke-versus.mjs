@@ -61,7 +61,7 @@ const roster = (page) => page.evaluate(() => {
   return {
     players: l._versusPlayers.map((p) => ({ n: p.n, team: p.team, type: p.type, slotId: p.slotId })),
     seatsA: seats('a'), seatsB: seats('b'),
-    rows: (strip && strip.rows ? strip.rows : []).filter((r) => r.state === 'seated').map((r) => ({ player: r.player, glyph: r.glyphFamily, short: r.shortName })),
+    rows: (strip && strip.rows ? strip.rows : []).filter((r) => r.slotted && r.position).map((r) => ({ player: r.player, glyph: r.glyphFamily, short: r.shortName })),
     kbShown: document.getElementById('btn-versus-join-kb').style.display !== 'none',
     canContinue: !document.getElementById('btn-versus-continue').disabled,
     p1Slot: window.__controllerManager.getSlot('P1').state,
