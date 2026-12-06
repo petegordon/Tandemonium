@@ -1291,7 +1291,7 @@ export class Lobby {
         this._onLocalJoinClick('gamepad', state.gpIndex, state.hidDevice || null, { slotId: state.slotId });
       });
     }
-    // "CONNECT A CONTROLLER": the missing pairing path. A pad that Chromium's
+    // "CONNECT A CONTROLLER": the missing connect path (a WebHID grant, not radio pairing). A pad that Chromium's
     // Gamepad API can't see (a Steam Controller Puck; a DualSense over BT in
     // 0x31 mode) only reaches the game once WebHID has been GRANTED for it,
     // and the only requestDevice() in the game was the P1 gyro toggle — so a
@@ -1310,13 +1310,13 @@ export class Lobby {
           const device = await this.controllerManager.connectHidForSlot('P2', { prompt: true });
           if (hintEl) {
             hintEl.textContent = device
-              ? `Paired ${device.productName || 'controller'}`
+              ? `Connected ${device.productName || 'controller'}`
               : 'No new controller found — turn it on, then try again';
           }
           console.log('[local] P2 HID connect →', device ? (device.productName || 'device') : 'nothing new');
         } catch (err) {
           console.warn('[local] P2 HID connect failed:', err);
-          if (hintEl) hintEl.textContent = 'Pairing failed — try again';
+          if (hintEl) hintEl.textContent = 'Couldn’t connect — try again';
         } finally {
           btnConnectHid.disabled = false;
         }
@@ -3508,7 +3508,7 @@ export class Lobby {
     // remote has no L1 / R1, so ← from RIDE TOGETHER lands on › and OK changes
     // the bike. Hidden off the first page, where the focus skips them.
     this._modeColumns[0].push(...['bike-prev', 'bike-next'].map((id) => $(id)).filter(Boolean));
-    // Explicit links (the nearest-by-geometry pick from RIDE TOGETHER is "Pair it").
+    // Explicit links (the nearest-by-geometry pick from RIDE TOGETHER is "Connect it").
     // Only in the TV layout: on a phone-width screen the chooser sits above the buttons.
     const linkChooser = () => {
       const tv = this._tvQuery.matches;
@@ -7278,12 +7278,12 @@ export class Lobby {
       try {
         const device = await this.controllerManager.connectHidForSlot(null, { prompt: true });
         say(device
-          ? `Paired ${device.productName || 'controller'} — press a button on it`
+          ? `Connected ${device.productName || 'controller'} — press a button on it`
           : 'No new controller found — turn it on, then try again');
         console.log(`[${tag}] HID pair →`, device ? (device.productName || 'device') : 'nothing new');
       } catch (err) {
         console.warn(`[${tag}] HID pair failed:`, err);
-        say('Pairing failed — try again');
+        say('Couldn’t connect — try again');
       } finally {
         btn.removeAttribute('disabled');
       }
