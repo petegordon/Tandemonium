@@ -40,16 +40,35 @@ const CSS = `
   background: var(--uf-color-surface, #1a1a2e); color: var(--uf-color-fg, #fff);
   border: 1px solid var(--uf-color-line-soft, rgba(255,255,255,.16)); display: none; }
 #phone-pad-note.on { display: block; }
+/* #909 · a short screen (a phone held sideways): the panel fits, the QR shrinks, the card scrolls if it must. */
+@media (max-height: 520px) {
+  #phone-pad-panel .ppp-card { max-height: calc(100vh - 16px); overflow-y: auto; padding: 12px 18px; gap: 8px; }
+  #phone-pad-panel h2 { font-size: 16px; }
+  #phone-pad-panel .ppp-qr { padding: 6px; }
+  #phone-pad-panel .ppp-qr svg { width: min(150px, 34vh); height: min(150px, 34vh); }
+  #phone-pad-panel .ppp-status { font-size: 13px; min-height: 0; }
+}
 `;
 
 /** How long the "another phone took over" note stays up. */
 const NOTE_MS = 4000;
 
 /**
+ * #909 · how long Player 1's phone may be away before the panel asks for a phone or a
+ * controller (a controller's press then takes Player 1, see game.js _takePlayerOne).
+ * Until then nothing changes: the phone's slot is kept and a press binds the next place.
+ */
+export const PHONE_ONE_PROMPT_MS = 10000;
+
+/** #909 · what the panel says once that time is up. */
+export const PHONE_ONE_PROMPT_TEXT = 'Player 1’s phone disconnected. Connect your phone again, or press a button on a controller to play as Player 1.';
+
+/**
  * Wire the mode-screen button to a phone controller for `input` (Player 1).
  * @param {import('../input-manager.js').InputManager} input
  * @param {{onDrop?: () => void, onReturn?: () => void, onPause?: () => void, onTakeover?: () => void,
- *   onStatus?: (s: string) => void, openInstead?: () => boolean}} [hooks]
+ *   onStatus?: (s: string) => void, openInstead?: () => boolean, onPrompt?: (on: boolean) => void}} [hooks]
+ *   onPrompt: #909 · the phone has been away PHONE_ONE_PROMPT_MS (true), or that ended (false).
  *   onStatus: the phone controller's status, after the panel's own handling.
  *   openInstead: #908 · asked when the button is pressed; true when the game opened something
  *   else instead (Player 1 already has a controller: a phone joins as the next player).
@@ -94,6 +113,25 @@ export function installPhonePadUI(input, hooks = {}) {
 
   const titleEl = /** @type {HTMLElement} */ (panel.querySelector('#ppp-title'));
   let dropped = false;
+  // #909 · the phone-or-controller prompt: a timer from the drop, then the prompt itself.
+  let promptTimer = 0;
+  let prompt = false;
+  const endPrompt = () => {
+    clearTimeout(promptTimer); promptTimer = 0;
+    if (!prompt) return;
+    prompt = false;
+    panel.classList.remove('prompt');
+    hooks.onPrompt?.(false);
+  };
+  const showPrompt = () => {
+    promptTimer = 0;
+    if (!dropped || prompt) return;
+    prompt = true;
+    panel.classList.add('prompt');
+    open();
+    statusEl.textContent = PHONE_ONE_PROMPT_TEXT;
+    hooks.onPrompt?.(true);
+  };
   const host = new PhonePadHost({
     input,
     number: 1,
@@ -103,15 +141,22 @@ export function installPhonePadUI(input, hooks = {}) {
       titleEl.textContent = '📱 PHONE DISCONNECTED';
       open();
       statusEl.textContent = 'Open the controller page on your phone again (it reconnects by itself), or scan the code.';
+      clearTimeout(promptTimer);
+      promptTimer = window.setTimeout(showPrompt, PHONE_ONE_PROMPT_MS);
       hooks.onDrop?.();
     },
     onReturn: () => {
       dropped = false;
+      endPrompt();
       titleEl.textContent = '📱 PHONE AS CONTROLLER';
       hooks.onReturn?.();
     },
     onStatus: (s) => {
       hooks.onStatus?.(s);   // #908 · the game's phone controller follows the phone
+      if (s === 'idle') {   // #909 · let go (Disconnect, or a controller took Player 1)
+        endPrompt();
+        if (dropped) { dropped = false; titleEl.textContent = '📱 PHONE AS CONTROLLER'; }
+      }
       if (dropped && s !== 'connected') return;   // keep the disconnected message
       statusEl.textContent = STATUS_TEXT[s] || '';
       statusEl.classList.toggle('ok', s === 'connected');
@@ -158,7 +203,8 @@ export function installPhonePadUI(input, hooks = {}) {
     const link = await host.open();
     if (!link) return;   // stopped while opening
     drawLink(link);
-    if (!dropped) statusEl.textContent = STATUS_TEXT[host.status] || '';
+    if (prompt) statusEl.textContent = PHONE_ONE_PROMPT_TEXT;
+    else if (!dropped) statusEl.textContent = STATUS_TEXT[host.status] || '';
     watchPadClose();
   };
   const close = () => { panel.classList.remove('open'); host.panelOpen = false; };
@@ -175,7 +221,7 @@ export function installPhonePadUI(input, hooks = {}) {
       const gp = input.gamepadConnected ? input.getGamepadState() : null;
       const bIdx = /** @type {any} */ (input)._gpSwapAB ? 0 : 1;
       const down = !!gp && !!(gp.buttons[bIdx]?.pressed || gp.buttons[9]?.pressed);
-      if (down && !held) close();
+      if (down && !held && !prompt) close();   // #909 · the prompt: a press is Player 1's controller, not a close
       held = down;
     }, 50);
   };
@@ -197,11 +243,14 @@ export function installPhonePadUI(input, hooks = {}) {
   });
   panel.addEventListener('click', (e) => { if (e.target === panel) close(); });
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && panel.classList.contains('open')) close();
+    // #909 · a keyboard key does not dismiss the phone-or-controller prompt (DONE still does).
+    if (e.key === 'Escape' && panel.classList.contains('open') && !prompt) close();
   });
 
   /** @type {any} */ (window).__phonePad = host;   // smoke-test hook
   /** #908 · close the panel (the game shows the join QR in its place). */
   /** @type {any} */ (host).closePanel = close;
+  /** #909 · the phone-or-controller prompt is up (smoke-test hook too). */
+  Object.defineProperty(host, 'promptShown', { get: () => prompt && panel.classList.contains('open') });
   return host;
 }

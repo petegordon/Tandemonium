@@ -115,7 +115,7 @@ import { getDisplayTest, setDisplayTest, clearDisplayTest, resolveDisplayTest, r
 import { migrateQualityPref, getQualityPref, setQualityPref, getLearnedAuto, saveLearnedAutoTier, resolveQualityTier, setCurrentTier, tierBelow, autoFloorTier, tierRank, autoStepUpTarget, AutoTierWatcher, clipsOffAtBoot, keepDrawingBuffer, renderPixelRatio } from './quality.js';
 import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 import { ControllerManager } from '../shared/manager.js';
-import { slotHasController, slotIsPhone, slotIn, bindControllerIn } from './controller-places.js';
+import { slotHasController, slotIsPhone, slotIn, bindIn, bindControllerIn } from './controller-places.js';
 import { TeamRig, TEAM_COLORS } from './versus/team-rig.js';
 import { VersusHud } from './versus/versus-hud.js';
 import { VersusPedalHud } from './versus/versus-pedal-hud.js';
@@ -370,6 +370,8 @@ class Game {
     this.phonePad = installPhonePadUI(this.input, {
       // #908 · Player 1's phone is a lab phone controller bound in place P1 (below).
       onStatus: (s) => this._phoneOneStatus(s),
+      // #909 · away PHONE_ONE_PROMPT_MS: a controller's press now takes Player 1.
+      onPrompt: (on) => { this._phoneOnePrompt = on ? { seen: new Map(), taken: null } : null; },
       // #908 · Player 1 already has a controller: a phone that scans joins as the next player.
       openInstead: () => {
         if (!this._p1HasOtherController()) return false;
@@ -404,6 +406,10 @@ class Game {
     });
     // #908 · a controller took place P1 while Player 1's phone QR was up and no phone had
     // scanned it yet: that QR would now share Player 1, so the join QR takes its place.
+    // #909 · the prompt is up and every team is full: the refused press is a controller for Player 1.
+    this.controllerManager.on('controller-refused', ({ controller }) => {
+      if (this._phoneOnePrompt && !this._phoneOnePrompt.taken && controller && controller.kind !== 'phone') this._takePlayerOne(controller);
+    });
     this.controllerManager.on('player-controller-slot-bound', ({ slot }) => {
       const pp = this.phonePad;
       if (slot.id !== 'P1' || slotIsPhone(slot) || !pp || !pp.panelOpen || pp.connected || pp.status === 'idle') return;
@@ -2933,6 +2939,67 @@ class Game {
     } else if (this._phoneOne) {
       mgr.setPhoneControllerAvailable(this._phoneOne, false);
     }
+  }
+
+  /**
+   * #909 · Player 1's phone has been away PHONE_ONE_PROMPT_MS and the panel asks for a phone
+   * or a controller. A fresh button press on any controller (one Available, or one in another
+   * place: Player 2's moves up) takes Player 1. The first look at a controller only notes what
+   * it holds, so a button already held is not a press. The keyboard never takes Player 1.
+   * Once taken, the panel closes when that controller's buttons are let go (so the press does
+   * not also act on the menu or the pause menu underneath).
+   * @param {any[]} pads
+   */
+  _pollPhoneOnePrompt(pads) {
+    const st = this._phoneOnePrompt;
+    const mgr = this.controllerManager;
+    const held = (c) => {
+      const gp = c.frame(pads);
+      const on = new Set();
+      (gp && gp.buttons || []).forEach((b, i) => { if (b && b.pressed) on.add(i); });
+      return on;
+    };
+    if (st.taken) {
+      if (held(st.taken).size) return;
+      this._phoneOnePrompt = null;
+      this.phonePad.closePanel?.();
+      return;
+    }
+    for (const c of mgr.controllers()) {
+      if (c.kind === 'phone' || !c.available) continue;
+      const now = held(c);
+      const before = st.seen.get(c);
+      st.seen.set(c, now);
+      if (!before) continue;   // the first look never counts
+      for (const i of now) if (!before.has(i)) { this._takePlayerOne(c); return; }
+    }
+  }
+
+  /**
+   * #909 · a controller takes Player 1 from the phone that went away: the phone's kept slot is
+   * unbound, the controller's own slot (Player 2's, say) is unbound so the gap closes, and the
+   * controller is bound in place P1. The phone is then let go (its page says the game stopped
+   * using it; scanning again joins it as the next player, #908). Whoever the lobby seated with
+   * the place it left gets up.
+   * @param {any} c  the controller
+   */
+  _takePlayerOne(c) {
+    const mgr = this.controllerManager;
+    const st = this._phoneOnePrompt;
+    if (!st || st.taken || !c) return;
+    const from = mgr.playerControllerSlotOf(c);
+    const fromId = from ? from.id : null;
+    if (fromId === 'P1') return;
+    if (from) mgr.unbindPlayerControllerSlot(from, { reason: 'game', cooldown: false });
+    const p1 = slotIn(mgr, 'P1');
+    if (p1 && slotIsPhone(p1)) mgr.unbindPlayerControllerSlot(p1, { reason: 'game', cooldown: false });
+    const slot = bindIn(mgr, 'P1', (p) => mgr.bindPlayerControllerSlot(p, c, { how: 'press' }));
+    console.log(`[phone] a controller took Player 1 from the phone that went away${fromId ? ` (moved up from ${fromId})` : ''}: ${slot ? 'bound in P1' : 'bind refused'}`);
+    if (!slot) return;
+    st.taken = c;
+    if (fromId && this.state === 'lobby' && this.lobby && this.lobby._dropPlayerOfSlot) this.lobby._dropPlayerOfSlot(fromId, 'moved up to Player 1');
+    this.phonePad.close();   // status 'idle': the phone controller goes, the prompt ends
+    this._phoneOnePrompt = st;   // keep waiting for the press to be let go before the panel closes
   }
 
   /** #908 · place P1 holds a controller that is not a phone (here, or kept while it is away). */
@@ -8719,6 +8786,7 @@ class Game {
     // unbinds the slot of a controller that stopped reporting, below.
     this._slotsUnboundThisFrame.length = 0;
     mgr.ingestFrame(pads, performance.now());
+    if (this._phoneOnePrompt) this._pollPhoneOnePrompt(pads);   // #909
     if (this.state === 'lobby') {
       for (const slot of mgr.playerControllerSlots) {
         const c = slot.controller;
