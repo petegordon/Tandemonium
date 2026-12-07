@@ -1853,6 +1853,9 @@ export class ControllerManager {
 
   /** Attach a pool entry to a slot (called when a slot is bound, and when reconciling). */
   _attachEntryToPlayerControllerSlot(slot, entry) {
+    // A phone controller's place holds the phone itself: never a WebHID entry (every path
+    // that attaches one comes through here).
+    if (slot._phone) return;
     if (slot._hidEntry === entry) return;
     if (slot._hidEntry) this._detachEntryFromPlayerControllerSlot(slot);
     this._hidEntriesWithoutSlot.delete(entry.device);
@@ -2767,7 +2770,9 @@ export class ControllerManager {
         was.delete(u);
         this._emitEvent('controller-availability-changed', { controller: u, available: false, unavailableBecause: u.unavailableBecause });
       }
-      this._availabilityDeferred = this._places.some((s) => s._pcs
+      // A phone's kept slot takes no returning device (the game says when the phone is back),
+      // so it defers nothing.
+      this._availabilityDeferred = this._places.some((s) => s._pcs && !s._phone
         && (s.state === 'bound-gone' || (s._pcs._controller && s._pcs._controller._unavailableBecause === 'disconnected')));
       if (this._availabilityDeferred) return;
     } else if (!this._availabilityDeferred) return;
@@ -3095,7 +3100,7 @@ export class ControllerManager {
    * this slot. Matches by vid:pid parsed from gamepad.id.
    */
   _attachMatchingPoolEntry(slot, pads) {
-    if (slot._hidEntry) return;
+    if (slot._hidEntry || slot._phone) return;
     // The pad's own unit knows its WebHID source (vid:pid, name, or press match).
     if (slot.gamepadIndex != null) {
       const info = this._padInfo.get(slot.gamepadIndex);
@@ -3172,7 +3177,7 @@ export class ControllerManager {
     if (!device) return null;
     const entry = await this.poolDevice(device);
     // If the calling slot is currently bound, attach immediately.
-    if (entry && slot && slot.state === 'bound' && !slot._hidEntry) {
+    if (entry && slot && slot.state === 'bound' && !slot._hidEntry && !slot._phone) {
       const vp = ControllerRegistry.parseGamepadVendorProduct(slot.controllerLabel);
       if (!vp || (vp.vendorId === device.vendorId && vp.productId === device.productId)) {
         this._attachEntryToPlayerControllerSlot(slot, entry);
