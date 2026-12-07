@@ -67,8 +67,12 @@ export const PHONE_ONE_PROMPT_TEXT = 'Player 1’s phone disconnected. Connect y
  * Wire the mode-screen button to a phone controller for `input` (Player 1).
  * @param {import('../input-manager.js').InputManager} input
  * @param {{onDrop?: () => void, onReturn?: () => void, onPause?: () => void, onTakeover?: () => void,
- *   onStatus?: (s: string) => void, openInstead?: () => boolean, onPrompt?: (on: boolean) => void}} [hooks]
- *   onPrompt: #909 · the phone has been away PHONE_ONE_PROMPT_MS (true), or that ended (false).
+ *   onStatus?: (s: string) => void, openInstead?: () => boolean, onPrompt?: (on: boolean) => void,
+ *   promptAfterDisconnect?: () => boolean}} [hooks]
+ *   onPrompt: #909 · the phone has been away PHONE_ONE_PROMPT_MS, or was let go while another
+ *   controller waits to take Player 1 (true), or that ended (false).
+ *   promptAfterDisconnect: #909 · asked after Disconnect: true when the prompt should show
+ *   (a controller is in another place and may move up to Player 1).
  *   onStatus: the phone controller's status, after the panel's own handling.
  *   openInstead: #908 · asked when the button is pressed; true when the game opened something
  *   else instead (Player 1 already has a controller: a phone joins as the next player).
@@ -123,9 +127,10 @@ export function installPhonePadUI(input, hooks = {}) {
     panel.classList.remove('prompt');
     hooks.onPrompt?.(false);
   };
-  const showPrompt = () => {
+  /** @param {boolean} [now]  #909 · right after Disconnect (no phone away, no timer) */
+  const showPrompt = (now = false) => {
     promptTimer = 0;
-    if (!dropped || prompt) return;
+    if ((!dropped && !now) || prompt) return;
     prompt = true;
     panel.classList.add('prompt');
     open();
@@ -157,7 +162,8 @@ export function installPhonePadUI(input, hooks = {}) {
         endPrompt();
         if (dropped) { dropped = false; titleEl.textContent = '📱 PHONE AS CONTROLLER'; }
       }
-      if (dropped && s !== 'connected') return;   // keep the disconnected message
+      if (s === 'connected') endPrompt();   // #909 · a phone is Player 1 again
+      if ((dropped || prompt) && s !== 'connected') return;   // keep the disconnected message / the prompt
       statusEl.textContent = STATUS_TEXT[s] || '';
       statusEl.classList.toggle('ok', s === 'connected');
       if (btn) {
@@ -239,6 +245,14 @@ export function installPhonePadUI(input, hooks = {}) {
     titleEl.textContent = '📱 PHONE AS CONTROLLER';
     const qrEl = /** @type {HTMLElement} */ (panel.querySelector('#ppp-qr'));
     qrEl.dataset.link = '';
+    // #909 · Player 1 is free now, but a controller waits in another place (it pressed while the
+    // phone was Player 1): the same prompt, with a fresh code for a phone, and that controller's
+    // press moves it up to Player 1.
+    if (hooks.promptAfterDisconnect && hooks.promptAfterDisconnect()) {
+      titleEl.textContent = '📱 PHONE DISCONNECTED';
+      showPrompt(true);
+      return;
+    }
     close();
   });
   panel.addEventListener('click', (e) => { if (e.target === panel) close(); });
