@@ -3354,7 +3354,9 @@ export class Lobby {
       // device into its pool and attaches it to P1's slot; slot events
       // (hid-bound) will flip motion UI state via the subscriber in
       // _runDesktopGamepadDetection.
-      if (this.controllerManager) {
+      // #909 review: Player 1's phone shows a menu pad (gamepadConnected), but its place takes no
+      // WebHID device: nothing to connect for it.
+      if (this.controllerManager && !this.input.phoneSlot) {
         this._publishHeldHidDevices();
         this.controllerManager.connectHidDevice({ playerControllerSlot: 'P1' }).catch((err) => {
           console.warn('Gyro connect failed:', err);
