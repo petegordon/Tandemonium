@@ -240,10 +240,24 @@ try {
     check(up.prompt && /press a button on a controller to play as Player 1/.test(up.status) && up.qr, `MC-15c ${tag}: the prompt by 11 s, with the phone's QR`, up);
     return st;
   };
+  /**
+   * A pad connects the way a real one does: the button that woke it is already held when the
+   * page first sees it (plugged and held in one task, so no frame sees it idle), then let go.
+   */
+  const wakePad = async (pg, model, button = 'A', ms = 200) => {
+    const i = await pg.evaluate((m, b) => { const n = window.__fakePads.plug(m); window.__fakePads.hold(n, b, true); return n; }, model, button);
+    await sleep(ms);
+    await pg.evaluate((n, b) => window.__fakePads.hold(n, b, false), i, button);
+    return i;
+  };
   /** A pad's press takes Player 1: that pad is P1, the phone's slot is gone, P2 is free. */
   const pressTakesP1 = async (pg, pp, pad, tag) => {
     await sleep(400);
     await pp.tap(pad, 'A');
+    return tookP1(pg, tag);
+  };
+  /** After the press: that pad is P1, the phone's slot is gone, P2 is free, the prompt went. */
+  const tookP1 = async (pg, tag) => {
     await pg.waitForFunction(() => window.__controllerManager.playerControllerSlots.some((x) => x.id === 'P1' && x.controller && x.controller.kind !== 'phone'), { timeout: 8000 }).catch(() => {});
     await sleep(800);
     const r = await pg.evaluate(() => ({ phones: window.__controllerManager.phoneControllers().length, phone: window.__phonePad.status, prompt: !!window.__phonePad.promptShown,
@@ -322,6 +336,21 @@ try {
     const after = await pg.evaluate(() => ({ status: window.__phonePad.status, phones: window.__controllerManager.phoneControllers().length }));
     check(after.status !== 'connected' && after.phones === 0 && JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:gamepad']), "#909 review: a phone scanning that old QR later is not Player 1 (it drives nobody, so it is not taken)", after);
     await late.close();
+    await pg.close();
+  }
+
+  console.log('MC-15c host step, Player 2 empty: a pad that wakes with its press takes Player 1');
+  {
+    const { pg, ph } = await pairedGame({ viewport: { width: 1280, height: 720 } });
+    await clickId(pg, 'btn-together'); await sleep(500); await clickId(pg, 'btn-captain');
+    await pg.waitForFunction(() => document.getElementById('lobby-flow').current === 'lobby-host', { timeout: 15000 }).catch(() => {});
+    await sleep(800);
+    const t0 = await dropPhone(pg, ph);
+    await promptTiming(pg, t0, 'host step, P2 empty');
+    await wakePad(pg, 'dualsense');
+    await tookP1(pg, 'host step, P2 empty (the waking press)');
+    const seat = await pg.evaluate(() => ({ seated: !!window._game.lobby._localSeatedOnHost, p2: !!window._game.lobby._localP2InputManager }));
+    check(!seat.seated && !seat.p2, 'MC-15c host step, P2 empty: the waking press seated nobody as Player 2', seat);
     await pg.close();
   }
 

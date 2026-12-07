@@ -7172,6 +7172,8 @@ export class Lobby {
       `hid=${hidDevice ? (hidDevice.productName || 'device') : '-'} slot=${opts.slotId || '-'}`, 'join-fired');
     // Guard: if the monitor hasn't seen a P2 path, bail.
     if (sourceType !== 'gamepad' && sourceType !== 'keyboard') return;
+    // #909 review · Player 1's phone-or-controller prompt is up: a press takes Player 1, it seats nobody.
+    if (this.seatHold && this.seatHold()) { this._diag('[local] JOIN held: the phone-or-controller prompt is up', 'join-held'); return; }
     // The stoker seat is taken: by the online partner, or by a local Player 2.
     if (this.net && this.net.connected) return;
     if (this._localSeatedOnHost && this._localP2InputManager) return;
@@ -7848,6 +7850,8 @@ export class Lobby {
    * no slot involved).
    */
   _versusJoinCandidate(c) {
+    // #909 review · Player 1's phone-or-controller prompt is up: a press takes Player 1, it seats nobody.
+    if (this.seatHold && this.seatHold()) return;
     const mgr = this.controllerManager;
     const p1 = this._versusPlayers[0];
     const seatsLeft = this._versusPlayers.length < 4;

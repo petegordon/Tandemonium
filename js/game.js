@@ -418,6 +418,15 @@ class Game {
     // shows "Player 1" while driving nobody. When its panel was up, the join QR takes its place.
     this.controllerManager.on('player-controller-slot-bound', ({ slot }) => {
       const pp = this.phonePad;
+      // #909 review · the prompt is up and a controller's press bound it in another place (a pad
+      // that woke with that press, say; its first look is not a press to the poll): that press
+      // takes Player 1. After this event, so the lab has finished the bind.
+      const st0 = this._phoneOnePrompt;
+      if (slot.id !== 'P1' && st0 && !st0.taken && !this._takingP1 && !slotIsPhone(slot) && slot.controller) {
+        const c = slot.controller;
+        queueMicrotask(() => this._takePlayerOne(c));
+        return;
+      }
       if (slot.id !== 'P1' || slotIsPhone(slot) || !pp || this._takingP1 || pp.connected || pp.status === 'idle') return;
       if (pp.phoneControllerOneOpen) { pp.setPhoneControllerOneOffer(false); return; }   // #848 · the shared QR's Player 1
       // #909 · the prompt after Disconnect (P1 free): a fresh press bound P1 itself. That ends it.
@@ -974,6 +983,9 @@ class Game {
     // RIDE TOGETHER room; the lobby opens it then (and says whether it may).
     this.phonePad.onOpenRoom = () => this.lobby.openRoomForPhone();
     this.lobby.padRoom = this.phonePad;
+    // #909 review · while the phone-or-controller prompt is up the join screens seat nobody: a
+    // press is a controller taking Player 1, not a new Player 2.
+    this.lobby.seatHold = () => !!this._phoneOnePrompt;
     // housetandem-web #37 · time in game on the House Tandem account (signed in only; a ride counts
     // as active, the lobby after 3 minutes without input doesn't), and the lifetime stats' last delta
     // when the page goes away.
