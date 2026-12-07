@@ -59,7 +59,7 @@ const snap = (page) => page.evaluate(() => {
     streaming: !!(s.hidDevice && s.hidActiveSince > 0), accelOk: !!entryOf(s)?._accelVerified,
     btnA: !!(entryOf(s)?.synthetic?.buttons?.[0]?.pressed),
   }));
-  const pool = [...m._hidPool.values()].map((e) => ({ hid: key(e.device), driver: e.driver?.entry?.name || null, streaming: e.hidActiveSince > 0 }));
+  const pool = m.hidEntriesWithoutPlayerControllerSlot().map((e) => ({ hid: key(e.device), driver: e.driver?.entry?.name || null, streaming: e.hidActiveSince > 0 }));
   const id = g.lobby._p1Identity();
   return { slots, pool, p1: id ? { name: id.name, glyph: id.glyphFamily } : null, gyroP1: g.input.gyroConnected };
 });
@@ -424,7 +424,7 @@ console.log('MC-19 DualSense behind a frozen Gamepad twin: a press seats it as P
     const m = window.__controllerManager;
     const p1 = m.playerControllerSlots.find((s) => s.id === 'P1');
     if (p1) m.unbindPlayerControllerSlot(p1, { reason: 'left' });
-    return m.opts.reclaimCooldownMs || 0;
+    return m.opts.rebindCooldownMs || 0;
   });
   await sleep(cooldown + 600);
   let s = await snap(page);
@@ -456,7 +456,7 @@ console.log('MC-20 Steam Controller switched off: its seat is freed, and it come
 }
 
 // ── Pad + granted HID both present at boot: the controller is held once ──
-// (Was a KNOWN bug: autoPoolApprovedHid and the lobby's connectHidForSlot raced
+// (Was a KNOWN bug: autoPoolApprovedHid and the lobby's connectHidDevice raced
 // in core poolDevice and pooled it twice. Fixed in controller-core 0.6.1.)
 console.log('pad + granted HID at boot');
 {
@@ -473,7 +473,7 @@ console.log('pad + granted HID at boot');
     // Held = pool entries + seats for this one unit. One controller, one holder.
     const held = await page.evaluate(() => {
       const m = window.__controllerManager;
-      return [...m._hidPool.values()].filter((e) => e.device.__fakeKey === 'ds').length
+      return m.hidEntriesWithoutPlayerControllerSlot().filter((e) => e.device.__fakeKey === 'ds').length
         + m.playerControllerSlots.filter((s) => s.hidDevice && s.hidDevice.__fakeKey === 'ds').length;
     });
     if (held > 1) dup++;

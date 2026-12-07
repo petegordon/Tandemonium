@@ -24,7 +24,7 @@ function world({ slots, units }) {
     entry: { driver: new SteamControllerDriver(), device: { key: 'sc' + i } },
     available: true, twinPadIndex: u.twinPadIndex ?? null, steamSlot: u.steamSlot ?? null,
   }));
-  setControllerManager({ unitForDevice: (d) => built.find((u) => u.entry.device === d) || null, allControllers: () => built });
+  setControllerManager({ controllerForHidDevice: (d) => built.find((u) => u.entry.device === d) || null, allControllers: () => built });
   return built.map((u) => u.entry);
 }
 const xpad = (index, played = []) => ({

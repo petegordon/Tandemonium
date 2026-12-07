@@ -102,7 +102,7 @@ import * as analytics from './analytics.js';
 import { SteamJoin } from './steam-join.js';
 import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 import { GyroTip, gyroOptionAvailable } from './gyro-tip.js';
-import { isPresentableEntry } from '../shared/manager.js';
+import { isHidEntryAvailable } from '../shared/manager.js';
 import { identityOf, identifyGamepadId, identifyHidDevice, KEYBOARD_IDENTITY } from '../shared/device-identity.js';
 import { slotIn, slotHasController, placeNumber, backToOneTeam, bindGamepadIn, bindHidDeviceIn, bindFirstAvailableGamepadIn, leavePlace } from './controller-places.js';
 import { prettyGamepadName, prettyHidName, hidDeviceIdentity, slotIdentityHidFirst, fixRosterRow, versusJoinSeat, lowestFreePlayerNumber } from './lobby/controller-labels.js';
@@ -637,17 +637,17 @@ export class Lobby {
         // the controller has gyro, BEFORE HID is attached. Show the toggle
         // (in OFF state) so the user has a clickable affordance to grant
         // WebHID permission; _toggleMotion's first-click path calls
-        // manager.connectHidForSlot('P1') which in Electron auto-approves
+        // manager.connectHidDevice() for place P1, which in Electron auto-approves
         // invisibly and in a browser shows the HID picker.
         const info = slot.controllerLabel
           ? ControllerRegistry.identifyFromGamepadId(slot.controllerLabel)
           : null;
         if (info?.hasGyro) {
           // Gyro on by default (#428): bind an already-granted device now, no
-          // gesture needed (connectHidForSlot with prompt:false only pools what
+          // gesture needed (connectHidDevice with prompt:false only pools what
           // getDevices returns). 'hid-bound' below then switches motion on.
-          if (!slot.hidDevice && navigator.hid && this.controllerManager.connectHidForSlot) {
-            this.controllerManager.connectHidForSlot('P1', { prompt: false }).catch(() => {});
+          if (!slot.hidDevice && navigator.hid && this.controllerManager.connectHidDevice) {
+            this.controllerManager.connectHidDevice({ prompt: false, playerControllerSlot: 'P1' }).catch(() => {});
           }
           this._showMotionToggle();
           // Reflect HID state in the active class: green when bound, off
@@ -1336,7 +1336,7 @@ export class Lobby {
         if (hintEl) hintEl.textContent = 'Searching for a controller…';
         this._publishHeldHidDevices();
         try {
-          const device = await this.controllerManager.connectHidForSlot('P2', { prompt: true });
+          const device = await this.controllerManager.connectHidDevice({ prompt: true, playerControllerSlot: 'P2' });
           if (hintEl) {
             hintEl.textContent = device
               ? `Connected ${device.productName || 'controller'}`
@@ -3354,7 +3354,7 @@ export class Lobby {
       // _runDesktopGamepadDetection.
       if (this.controllerManager) {
         this._publishHeldHidDevices();
-        this.controllerManager.connectHidForSlot('P1').catch((err) => {
+        this.controllerManager.connectHidDevice({ playerControllerSlot: 'P1' }).catch((err) => {
           console.warn('Gyro connect failed:', err);
         });
       }
@@ -3733,12 +3733,12 @@ export class Lobby {
   _p1Identity() {
     const mgr = this.controllerManager;
     const slot = mgr ? slotIn(mgr, 'P1') : null;
-    const claimed = !!(slotHasController(slot) && mgr.slotIdentity);
+    const claimed = !!(slotHasController(slot) && mgr.playerControllerSlotIdentity);
     // #458: a WebHID binding's vid:pid names the pad (a Puck-paired Steam
     // Controller was "direct USB-C"); core's label-first lookup is the fallback.
     const hidId = claimed ? (slot.driver && slot.driver.entry ? identityOf(slot.driver.entry) : hidDeviceIdentity(slot.hidDevice)) : null;
     if (hidId) return hidId;
-    return claimed ? slotIdentityHidFirst(slot, (s) => mgr.slotIdentity(s)) : null;
+    return claimed ? slotIdentityHidFirst(slot, (s) => mgr.playerControllerSlotIdentity(s)) : null;
   }
 
   /**
@@ -6600,14 +6600,9 @@ export class Lobby {
         // different handle object for the same physical device.
         if (!gp && state.hidDevice && this.controllerManager) {
           const want = state.hidDevice;
-          let entry = this.controllerManager._hidPool.get(want);
+          let entry = this.controllerManager.hidEntryWithoutPlayerControllerSlot(want);
           if (!entry) {
-            for (const e of this.controllerManager._hidPool.values()) {
-              if (e.device === want) { entry = e; break; }
-            }
-          }
-          if (!entry) {
-            for (const e of this.controllerManager._hidPool.values()) {
+            for (const e of this.controllerManager.hidEntriesWithoutPlayerControllerSlot()) {
               if (e.device.vendorId === want.vendorId && e.device.productId === want.productId) { entry = e; break; }
             }
           }
@@ -6831,13 +6826,13 @@ export class Lobby {
     if (mgr) {
       // 1. A seat the manager already claimed for it (HID-activity claims land
       //    in the next empty slot even in the lobby). Idle Puck receiver
-      //    siblings are not controllers (see isPresentableEntry).
+      //    siblings are not controllers (see isHidEntryAvailable).
       for (const s of mgr.playerControllerSlots) {
         if (s === p1Slot) continue;
         if (s.gamepadIndex != null && s.gamepadIndex === p1GpIndex) continue;
         // The slot's WebHID source (the controller's entry), when it has one.
         const hid = (s.hidDevice && s.controller && s.controller.entry) || null;
-        if (hid && !isPresentableEntry(hid)) continue;
+        if (hid && !isHidEntryAvailable(hid)) continue;
         if (this._isP1HidEntry(hid, p1Slot)) continue;
         const reg = hid ? ControllerRegistry.getEntry(hid.device.vendorId, hid.device.productId) : null;
         const raw = hid ? (hid.device.productName || (reg && reg.name) || 'Controller') : (s.controllerLabel || 'Controller');
@@ -6856,7 +6851,7 @@ export class Lobby {
         };
       }
       // 2. A live, unclaimed WebHID pad still in the pool.
-      const pooled = mgr.presentablePoolEntries().find((e) => !this._isP1HidEntry(e, p1Slot));
+      const pooled = mgr.availableHidEntriesWithoutPlayerControllerSlot().find((e) => !this._isP1HidEntry(e, p1Slot));
       if (pooled) {
         const d = pooled.device;
         const reg = ControllerRegistry.getEntry(d.vendorId, d.productId);
@@ -6891,8 +6886,8 @@ export class Lobby {
           // one as P2 seats a phantom whose fusion never integrates (no gyro,
           // and the seat labelled as a second Steam Controller). Same filter
           // the controller lists use.
-          const pooled = mgr._hidPool ? mgr._hidPool.get(d) : null;
-          if (pooled && !isPresentableEntry(pooled)) continue;
+          const pooled = mgr.hidEntryWithoutPlayerControllerSlot(d);
+          if (pooled && !isHidEntryAvailable(pooled)) continue;
         }
         const name = prettyHidName(d, entry.name);
         return {
@@ -6901,7 +6896,7 @@ export class Lobby {
           hasKeyboard: keyboardAvailable,
           gpIndex: null,
           hidDevice: d,
-          hidLive: this._hidLiveness(mgr && mgr._hidPool ? mgr._hidPool.get(d) : null),
+          hidLive: this._hidLiveness(mgr ? mgr.hidEntryWithoutPlayerControllerSlot(d) : null),
           via: 'approved-hid',
           gpName: name,
           gpRawId: d.productName || '',
@@ -6976,7 +6971,7 @@ export class Lobby {
    * seated), so a requestDevice() meant to pair a second controller doesn't
    * hand back the one we have. The manager answers what it holds; main runs
    * the core's pickNewHidDevice over it. No-op outside Electron. Call
-   * immediately before any connectHidForSlot() that may prompt.
+   * immediately before any connectHidDevice() that may prompt.
    */
   _publishHeldHidDevices() {
     const api = (typeof window !== 'undefined' && window.electronApp) || null;
@@ -7254,8 +7249,8 @@ export class Lobby {
       // carries no name and the card read "Player 2").
       const p2Slot = this._localP2InputManager && this._localP2InputManager._slot;
       const mgr = this.controllerManager;
-      const slotName = (sourceType !== 'keyboard' && slotHasController(p2Slot) && mgr && mgr.slotIdentity)
-        ? slotIdentityHidFirst(p2Slot, (sl) => mgr.slotIdentity(sl)).shortName : null;
+      const slotName = (sourceType !== 'keyboard' && slotHasController(p2Slot) && mgr && mgr.playerControllerSlotIdentity)
+        ? slotIdentityHidFirst(p2Slot, (sl) => mgr.playerControllerSlotIdentity(sl)).shortName : null;
       this._localP2Name = opts.name || slotName || (sourceType === 'keyboard' ? 'Keyboard' : 'Player 2');
       this._localP2NameBeforeAccount = null;
       // #612: a controller that remembers its player (Steam: by serial) sits down signed in.
@@ -7321,7 +7316,7 @@ export class Lobby {
       say('Pick the controller in the browser prompt…');
       this._publishHeldHidDevices();
       try {
-        const device = await this.controllerManager.connectHidForSlot(null, { prompt: true });
+        const device = await this.controllerManager.connectHidDevice({ prompt: true });
         say(device
           ? `Connected ${device.productName || 'controller'} — press a button on it`
           : 'No new controller found — turn it on, then try again');
@@ -7423,7 +7418,7 @@ export class Lobby {
   /** CONNECTED controllers that could be Player 2: everything but what Player 1 holds. */
   _detectLocalJoinCandidates() {
     const pads = (navigator.getGamepads ? navigator.getGamepads() : []) || [];
-    const owned = { devices: new Set(), indices: new Set(), slotIds: new Set(['P1']) };
+    const owned = { devices: new Set(), indices: new Set(), placeIds: new Set(['P1']) };
     if (this.input) {
       if (this.input.gamepadIndex !== null) owned.indices.add(this.input.gamepadIndex);
       if (this.input._slot?.hidDevice) owned.devices.add(this.input._slot.hidDevice);
@@ -7447,7 +7442,7 @@ export class Lobby {
     const online = !!(this.net && this.net.connected && this._roomRole === 'captain');
     const p2Im = this._localSeatedOnHost ? this._localP2InputManager : null;
     const p2Slot = p2Im ? p2Im.slotId : null;
-    const stokerSeat = { team: 'coop', role: 'stoker', label: 'Stoker', tone: 'stoker' };
+    const stokerSeat = { team: 'coop', role: 'stoker', label: 'Stoker', tone: 'second' };
     const key = (p1 ? p1.shortName : '') + '§' + candidates.map(c => c.key).join('|') +
       '§' + (online ? 'online:' + (this._roomPartnerName || '') + ',' + (this._partnerPersonKey || '') : '') + (p2Im ? 'p2:' + (p2Slot || this._localP2Type) : '') +
       '§' + this._personKey(1) + '§' + (p2Im ? this._personKey(2) : '') + '§' + (online ? playerLooks.version : '');
@@ -7457,7 +7452,7 @@ export class Lobby {
     // #672 · online, each seat shows its goose (the partner's in _refreshHostNext).
     cap.hint = online ? this._roomSeatHint(cap.dev || '', getP1Look(), false) : '';
     const rows = [];
-    if (p1) rows.push({ key: 'p1', name: p1.name, shortName: p1.shortName, glyphFamily: p1.glyphFamily, swapAB: p1.swapAB, slotted: true, player: 1, person: this.seatPerson(1), position: { team: 'coop', role: 'captain', label: 'Captain', tone: 'captain' } });
+    if (p1) rows.push({ key: 'p1', name: p1.name, shortName: p1.shortName, glyphFamily: p1.glyphFamily, swapAB: p1.swapAB, slotted: true, player: 1, person: this.seatPerson(1), position: { team: 'coop', role: 'captain', label: 'Captain', tone: 'first' } });
     let p2Listed = false;
     for (const c of candidates) {
       const id = this._versusIdentity(c);
@@ -7471,7 +7466,7 @@ export class Lobby {
       // its own slot so a Switch Pro shows Nintendo prompts, not generic (#472).
       const mgr = this.controllerManager;
       const p2SlotObj = slotHasController(p2Im._slot) ? p2Im._slot : null;
-      const pid = this._localP2Type !== 'keyboard' && p2SlotObj && mgr ? slotIdentityHidFirst(p2SlotObj, (s) => mgr.slotIdentity(s)) : null;
+      const pid = this._localP2Type !== 'keyboard' && p2SlotObj && mgr ? slotIdentityHidFirst(p2SlotObj, (s) => mgr.playerControllerSlotIdentity(s)) : null;
       const p2 = this.seatPerson(2);
       const own = p2 ? this._localP2NameBeforeAccount : this._localP2Name;   // the seat's own name, not the account's
       const n = own || (this._localP2Type === 'keyboard' ? 'Keyboard' : (pid ? pid.shortName : 'Player 2'));
@@ -7714,12 +7709,12 @@ export class Lobby {
     const p1 = this._versusPlayers[0];
     const canConvertP1 = !!(p1 && p1.type === 'keyboard');
     if (this._versusPlayers.length >= 4 && !canConvertP1) return [];
-    const owned = { devices: new Set(), indices: new Set(), slotIds: new Set() };
+    const owned = { devices: new Set(), indices: new Set(), placeIds: new Set() };
     for (const p of this._versusPlayers) {
       if (p.type !== 'gamepad' || !p.input) continue;
       const slot = p.input._slot;
       if (slot?.hidDevice) owned.devices.add(slot.hidDevice);
-      if (p.input.slotId) owned.slotIds.add(p.input.slotId);
+      if (p.input.slotId) owned.placeIds.add(p.input.slotId);
       if (p.input.gamepadIndex !== null) owned.indices.add(p.input.gamepadIndex);
     }
     return this._detectJoinCandidates(pads, owned);
@@ -7732,7 +7727,7 @@ export class Lobby {
    * the versus step (owners = its players) and the RIDE TOGETHER host step
    * (owner = Player 1). Each candidate carries `pollGp` for a join press.
    * @param {Gamepad[]} pads
-   * @param {{ devices: Set<any>, indices: Set<number>, slotIds: Set<string> }} owned
+   * @param {{ devices: Set<any>, indices: Set<number>, placeIds: Set<string> }} owned
    */
   _detectJoinCandidates(pads, owned) {
     const out = [];
@@ -7745,7 +7740,7 @@ export class Lobby {
     }
     const ownedDevices = owned.devices;
     const ownedIndices = owned.indices;
-    const ownedSlotIds = owned.slotIds;
+    const ownedSlotIds = owned.placeIds;
     if (mgr) {
       // One candidate per physical controller (controller-core units, #607):
       // a pad's WebHID source, its live or frozen Gamepad entry and Steam's
@@ -8310,8 +8305,8 @@ export class Lobby {
       if (p1 && (p1.entry || p1.glyphFamily !== 'generic')) return p1;
     }
     const mgr = this.controllerManager;
-    if (x.slotId && mgr && mgr.slotIdentity) {
-      const id = slotIdentityHidFirst(slotIn(mgr, x.slotId), (s) => mgr.slotIdentity(s));
+    if (x.slotId && mgr && mgr.playerControllerSlotIdentity) {
+      const id = slotIdentityHidFirst(slotIn(mgr, x.slotId), (s) => mgr.playerControllerSlotIdentity(s));
       if (id.entry || id.glyphFamily !== 'generic') return id;
     }
     const pads = (navigator.getGamepads && navigator.getGamepads()) || [];

@@ -186,7 +186,7 @@ const SOURCE_LABEL = { hid: 'WebHID', steam: 'Steam', pad: 'Pad', none: '' };
  *
  * @param {Object|null} slot        ControllerManager slot (may be empty/null)
  */
-export function slotIdentity(slot, pad = null, pads = null) {
+export function overlaySlotIdentity(slot, pad = null, pads = null) {
   const label = (slot && slot.controllerLabel) || '';
   const hid = liveHidEntry(slot);
   const device = hid ? hid.device : null;
@@ -211,11 +211,11 @@ export function slotIdentity(slot, pad = null, pads = null) {
   return { key, source: label ? 'pad' : 'none', name: device ? (device.productName || shortLabel(label)) : shortLabel(label), profile: null };
 }
 
-/** Short human name for a slot's pad (see slotIdentity). */
+/** Short human name for a slot's pad (see overlaySlotIdentity). */
 export function controllerDisplayName(slotOrLabel) {
   if (!slotOrLabel) return '';
-  if (typeof slotOrLabel === 'string') return slotIdentity({ controllerLabel: slotOrLabel }).name;
-  return slotIdentity(slotOrLabel).name;
+  if (typeof slotOrLabel === 'string') return overlaySlotIdentity({ controllerLabel: slotOrLabel }).name;
+  return overlaySlotIdentity(slotOrLabel).name;
 }
 
 export class ControllerOverlayHud {
@@ -542,7 +542,7 @@ class Tile {
     this._initFails = 0;
     this._retryAt = 0;
     this._unsub = null;
-    this._identityKey = null;  // slotIdentity().key the title + profile were derived from
+    this._identityKey = null;  // overlaySlotIdentity().key the title + profile were derived from
     this._size = { width: 0, height: 0 };
     this._disposed = false;
 
@@ -610,7 +610,7 @@ class Tile {
 
   _profileFor(pad = null, pads = null) {
     const viz = this.hud._viz;
-    const id = slotIdentity(this.slot, pad, pads);
+    const id = overlaySlotIdentity(this.slot, pad, pads);
     let type = id.profile || viz.detectControllerType((this.slot && this.slot.controllerLabel) || '');
     if (!viz.PROFILES[type]) type = 'dualsense';
     return type;
@@ -706,7 +706,7 @@ class Tile {
     // re-claim with a different pad, a HID binding or the XInput-slot map
     // arriving after the claim.
     const realPad = (slot && slot.gamepadIndex != null) ? (pads[slot.gamepadIndex] || null) : null;
-    const id = slotIdentity(slot, realPad, pads);
+    const id = overlaySlotIdentity(slot, realPad, pads);
     if (id.key !== this._identityKey) {
       this._identityKey = id.key;
       const src = SOURCE_LABEL[id.source] || '';

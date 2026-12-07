@@ -645,7 +645,7 @@ gyroToggle.addEventListener('change', () => {
   gyroEnabled = gyroToggle.checked;
   if (gyroToggle.checked && !im.gyroConnected) {
     gyroStatus.textContent = 'connecting\u2026';
-    controllerManager.connectHidForSlot('P1').then((device) => {
+    controllerManager.connectHidDevice({ playerControllerSlot: 'P1' }).then((device) => {
       if (device && im.gyroConnected) {
         gyroStatus.textContent = 'calibrating\u2026';
         gyroRecal.classList.add('visible');

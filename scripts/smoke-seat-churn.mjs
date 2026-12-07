@@ -68,7 +68,7 @@ const state = () => page.evaluate(() => {
   if (!window._game || !window._game.lobby || !window.__controllerManager) return { gl: { reloaded: true, lostGame: 0, live: 0 } };
   const m = window.__controllerManager, l = window._game.lobby, im = l._localP2InputManager;
   const p1 = m.playerControllerSlots.find((s) => s.id === 'P1');
-  const streaming = [...m._hidPool.values()].filter((e) => e.hidActiveSince > 0).length + m.playerControllerSlots.filter((s) => s.hidDevice && s.hidActiveSince > 0).length;
+  const streaming = m.hidEntriesWithoutPlayerControllerSlot().filter((e) => e.hidActiveSince > 0).length + m.playerControllerSlots.filter((s) => s.hidDevice && s.hidActiveSince > 0).length;
   return {
     p1: p1 && !(p1.controller && p1.controller.unavailableBecause === 'disconnected') && p1.hidDevice && p1.hidDevice.__fakeKey,
     seated: !!(im && l._localSeatedOnHost),
