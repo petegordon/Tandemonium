@@ -64,7 +64,7 @@ const roster = (page) => page.evaluate(() => {
     rows: (strip && strip.rows ? strip.rows : []).filter((r) => r.slotted && r.position).map((r) => ({ player: r.player, glyph: r.glyphFamily, short: r.shortName })),
     kbShown: document.getElementById('btn-versus-join-kb').style.display !== 'none',
     canContinue: !document.getElementById('btn-versus-continue').disabled,
-    p1Slot: window.__controllerManager.getSlot('P1').state,
+    p1Slot: window.__controllerManager.playerControllerSlots.some((s) => s.id === 'P1') ? 'claimed' : 'empty',
   };
 });
 

@@ -57,7 +57,7 @@ try {
     before: (p) => installFakeGamepads(p, { atBoot: ['xbox'] }),
   });
   const pads = fakePads(game);
-  await game.waitForFunction(() => !!window.__phonePad && window.__controllerManager?.getSlot('P1').state === 'claimed', { timeout: 30000 });
+  await game.waitForFunction(() => !!window.__phonePad && !!window.__controllerManager?.playerControllerSlots.some((s) => s.id === 'P1'), { timeout: 30000 });
   check(true, 'a pad is P1 at boot');
   const panelOpen = () => game.evaluate(() => document.getElementById('phone-pad-panel').classList.contains('open'));
   const openPanel = async () => {

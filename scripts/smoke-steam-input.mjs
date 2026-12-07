@@ -32,8 +32,8 @@ console.log('IN-19 two Steam Controllers');
   });
   const pads = fakePads(page);
   const seat = () => page.evaluate(() => ({
-    p1: window.__controllerManager.getSlot('P1').state,
-    p1Index: window.__controllerManager.getSlot('P1').gamepadIndex,
+    p1: window.__controllerManager.playerControllerSlots.some((s) => s.id === 'P1') ? 'claimed' : 'empty',
+    p1Index: window.__controllerManager.playerControllerSlots.find((s) => s.id === 'P1')?.gamepadIndex ?? null,
     focus: document.querySelector('.gamepad-focus')?.id || '',
   }));
   await page.waitForFunction(() => !!document.getElementById('btn-solo'), { timeout: 15000 });
@@ -73,7 +73,7 @@ for (const [type, label, wantLean] of [['14', 'Steam Controller (Steam only)', t
   const r = await page.waitForFunction(() => {
     const im = window._game.input;
     im.pollGamepad();
-    return im._slot && im._slot.state === 'claimed' ? { lean: im.getGamepadLean(), steamGyro: im.stickIsSteamGyro } : null;
+    return im._slot && im._slot.exists ? { lean: im.getGamepadLean(), steamGyro: im.stickIsSteamGyro } : null;
   }, { timeout: 8000, polling: 100 }).then((x) => x.jsonValue()).catch(() => null);
   await pads.stick(0, 'LX', 0);
   if (wantLean) check(!!r && r.steamGyro && Math.abs(r.lean) > 0.1, `IN-21 ${label}: Stick steering Off keeps its gyro lean`, r);

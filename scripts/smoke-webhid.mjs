@@ -46,12 +46,18 @@ const snap = (page) => page.evaluate(() => {
   const m = window.__controllerManager;
   const g = window._game;
   const key = (d) => (d ? d.__fakeKey : null);
-  const slots = m.slots.map((s) => ({
-    id: s.id, state: s.state, pad: s.gamepadIndex, hid: key(s.hidDevice),
+  // One row per place P1–P4: the PlayerControllerSlot there now, or an empty row. `state` is
+  // this smoke's own word: 'empty' (no slot), 'orphan' (slot kept, controller disconnected),
+  // 'claimed' (slot with a controller that is here).
+  const blank = (id) => ({ id, state: 'empty', pad: null, hid: null, driver: null, conn: null, family: null, gyroOffset: null, streaming: false, accelOk: false, btnA: false });
+  const bound = new Map(m.playerControllerSlots.map((s) => [s.id, s]));
+  const entryOf = (s) => (s.hidDevice && s.controller && s.controller.entry) || null;
+  const slots = ['P1', 'P2', 'P3', 'P4'].map((id) => bound.get(id)).map((s, i) => (!s ? blank('P' + (i + 1)) : {
+    id: s.id, state: (s.controller && s.controller.unavailableBecause === 'disconnected') ? 'orphan' : 'claimed', pad: s.gamepadIndex, hid: key(s.hidDevice),
     driver: s.driver?.entry?.name || null, conn: s.driver?.connectionType || null,
     family: s.driver?._detectedImuFamily || null, gyroOffset: s.driver?._detectedImuOffset?.gyroOffset ?? null,
-    streaming: !!(s._hidEntry && s._hidEntry.hidActiveSince > 0), accelOk: !!s._hidEntry?._accelVerified,
-    btnA: !!(s._hidEntry?.synthetic?.buttons?.[0]?.pressed),
+    streaming: !!(s.hidDevice && s.hidActiveSince > 0), accelOk: !!entryOf(s)?._accelVerified,
+    btnA: !!(entryOf(s)?.synthetic?.buttons?.[0]?.pressed),
   }));
   const pool = [...m._hidPool.values()].map((e) => ({ hid: key(e.device), driver: e.driver?.entry?.name || null, streaming: e.hidActiveSince > 0 }));
   const id = g.lobby._p1Identity();
@@ -292,7 +298,7 @@ console.log('MC-16 co-op: Steam Controller stoker stands up and sits back down')
     const im = l._localP2InputManager;
     return { seated: !!(im && l._localSeatedOnHost), p2Slot: im && im._slot ? im._slot.id : null,
       p2Hid: im && im._slot && im._slot.hidDevice ? im._slot.hidDevice.__fakeKey : null,
-      p2State: im && im._slot ? im._slot.state : null };
+      p2State: im && im._slot && im._slot.exists ? 'claimed' : null };
   });
   const coopUntil = async (pred, ms = WAIT_MS) => { let c; for (const t0 = Date.now(); ;) { c = await coop(); if (pred(c) || Date.now() - t0 > ms) return c; await sleep(200); } };
   const hold = async (key, bit, pred) => {
@@ -386,7 +392,7 @@ console.log('MC-18 quick taps under Steam: no XInput twin is ever left holding a
     if (first) { pad(true); await wait(70); pad(false); await wait(40); hid(true); await wait(70); hid(false); }
     else { hid(true); await wait(70); hid(false); await wait(90); pad(true); await wait(70); pad(false); }
   }, key, FACE_A.steam.offset, FACE_A.steam.mask, padIdx, padFirst);
-  const twinSlots = () => page.evaluate((a, b) => window.__controllerManager.slots.filter((s) => s.state === 'claimed' && (s.gamepadIndex === a || s.gamepadIndex === b) && !s._hidEntry).map((s) => s.id), twin1, twin2);
+  const twinSlots = () => page.evaluate((a, b) => window.__controllerManager.playerControllerSlots.filter((s) => (s.gamepadIndex === a || s.gamepadIndex === b) && !s.hidDevice).map((s) => s.id), twin1, twin2);
   for (let i = 0; i < 4; i++) { await tap('body-1', twin1, false); await sleep(250); }       // P1 taps; twin lags
   for (let i = 0; i < 3; i++) { await tap('body-2', twin2, false); await sleep(250); }       // body 2 taps; twin lags
   await tap('body-2', twin2, true); await sleep(250);                                        // twin first, hardware after
@@ -416,7 +422,8 @@ console.log('MC-19 DualSense behind a frozen Gamepad twin: a press seats it as P
   // TV had it, and wait out the manager's re-claim cooldown.
   const cooldown = await page.evaluate(() => {
     const m = window.__controllerManager;
-    if (m.getSlot('P1').state === 'claimed') m.releaseSlotToPool('P1');
+    const p1 = m.playerControllerSlots.find((s) => s.id === 'P1');
+    if (p1) m.unbindPlayerControllerSlot(p1, { reason: 'left' });
     return m.opts.reclaimCooldownMs || 0;
   });
   await sleep(cooldown + 600);
@@ -467,7 +474,7 @@ console.log('pad + granted HID at boot');
     const held = await page.evaluate(() => {
       const m = window.__controllerManager;
       return [...m._hidPool.values()].filter((e) => e.device.__fakeKey === 'ds').length
-        + m.slots.filter((s) => s.hidDevice && s.hidDevice.__fakeKey === 'ds').length;
+        + m.playerControllerSlots.filter((s) => s.hidDevice && s.hidDevice.__fakeKey === 'ds').length;
     });
     if (held > 1) dup++;
     // A press must not seat it a second time.

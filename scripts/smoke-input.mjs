@@ -123,7 +123,7 @@ console.log('IN-05 Xbox pad');
 {
   const page = await h.gamePage({ storage: STORAGE, before: (p) => installFakeGamepads(p, { atBoot: ['xbox'] }) });
   const pads = fakePads(page);
-  check(await until(page, () => window.__controllerManager?.getSlot('P1').state === 'claimed'), 'IN-05 the Xbox pad is P1');
+  check(await until(page, () => !!window.__controllerManager?.playerControllerSlots.some((s) => s.id === 'P1')), 'IN-05 the Xbox pad is P1');
   // Menus: D-pad moves the focus, A picks, B backs.
   await until(page, () => !!document.querySelector('.gamepad-focus'));
   const f0 = await page.evaluate(() => document.querySelector('.gamepad-focus')?.id || '');
@@ -225,7 +225,7 @@ for (const [model, want] of Object.entries(FAMILY)) {
   // here shares): clear it so each pad's first ride gets the card.
   const fresh = (p) => p.evaluateOnNewDocument(() => { try { for (const k of Object.keys(localStorage)) if (k.startsWith('tandemonium_coach_seen_')) localStorage.removeItem(k); } catch {} });
   const page = await h.gamePage({ storage: STORAGE, before: async (p) => { await fresh(p); await installFakeGamepads(p, { atBoot: [model] }); } });
-  await until(page, () => window.__controllerManager?.getSlot('P1').state === 'claimed');
+  await until(page, () => !!window.__controllerManager?.playerControllerSlots.some((s) => s.id === 'P1'));
   // The level list's prompts (the system bar's Back glyph) draw P1's family;
   // mode select itself shows no glyph.
   await clickId(page, 'btn-solo');
