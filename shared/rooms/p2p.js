@@ -27,6 +27,8 @@
 // pre-agreed id (negotiated: no signaling needed). It's only used once the
 // partner has proved it speaks it (any message received on it), so a peer on
 // an older build keeps getting everything on the main channel.
+import { WIRE_ROLE_FIRST, WIRE_ROLE_SECOND, partnerWireRole } from './wire-roles.js';
+
 const FAST_CHANNEL_ID = 1000;       // clear of PeerJS's auto-assigned ids
 const FAST_CHANNEL_MAX_BUFFERED = 16 * 1024; // bytes queued before we fall back
 
@@ -219,7 +221,7 @@ export const withP2P = (Base) => class P2PRoomTransport extends Base {
   _reconnectWithoutRelay() {
       // Fallback to PeerJS-only reconnection
       this._ensureBrokerConnection();
-      if (this.role === 'stoker' && this.roomCode) {
+      if (this.role === WIRE_ROLE_SECOND && this.roomCode) {
         if (this.peer && !this.peer.destroyed) {
           this.conn = this.peer.connect(this.roomCode, { reliable: true, serialization: 'binary' });
           this._setupConnection();
@@ -230,7 +232,7 @@ export const withP2P = (Base) => class P2PRoomTransport extends Base {
             }
           }, 5000);
         }
-      } else if (this.role === 'captain') {
+      } else if (this.role === WIRE_ROLE_FIRST) {
         this._reconnectTimeout = setTimeout(() => {
           if (!this.connected) this._handleDisconnect();
         }, 5000);
@@ -261,7 +263,7 @@ export const withP2P = (Base) => class P2PRoomTransport extends Base {
     // relay): stay on the relay.
     if (!this.p2pKey) return;
     const peerId = this.roomCode + '-' + this.p2pKey + '-' + this.role;
-    const partnerPeerId = this.roomCode + '-' + this.p2pKey + '-' + (this.role === 'captain' ? 'stoker' : 'captain');
+    const partnerPeerId = this.roomCode + '-' + this.p2pKey + '-' + partnerWireRole(this.role);
 
     this._fetchIceServers().then(iceServers => {
       // Destroyed while the TURN fetch was in flight: a Peer made now would never be destroyed,
@@ -276,12 +278,12 @@ export const withP2P = (Base) => class P2PRoomTransport extends Base {
       });
 
       this.peer.on('open', () => {
-        if (this.role === 'stoker') {
-          // Stoker initiates data channel to captain
+        if (this.role === WIRE_ROLE_SECOND) {
+          // The second player opens the data channel to the first
           this.conn = this.peer.connect(partnerPeerId, { reliable: true, serialization: 'binary' });
           this._setupP2PUpgradeConnection();
         }
-        // Captain waits for incoming connection
+        // The first player waits for the incoming connection
       });
 
       this.peer.on('connection', (conn) => {

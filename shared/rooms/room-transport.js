@@ -20,9 +20,10 @@
 // heartbeat's message type, the room-code prefix, the device id, whether
 // camera/mic are allowed, and where a partner's audio plays.
 //
-// A room has two players. Each has a role, named 'captain' or 'stoker' on the
-// wire (the relay and the PeerJS ids use those words); 'stoker' is the side
-// that dials. The other player is "the partner".
+// A room has two players, first and second. Each has a role, a wire string
+// from wire-roles.js (the relay and the PeerJS ids use those exact strings, kept
+// byte-identical); the second player is the side that dials. The other player
+// is "the partner".
 //
 // Words (lab #176, docs/CONTROLLERS-AND-PLAYERS.md): this transport carries
 // players, and knows nothing about controllers. It no longer says "seat": that
@@ -63,7 +64,7 @@ export class RoomTransport {
     /** @type {RoomTransportOptions} */
     this.options = options;
     this._hb = options.heartbeatType ?? 0x04;
-    this.role = null; // this player's role in the room: 'captain' | 'stoker'
+    this.role = null; // this player's role in the room: WIRE_ROLE_FIRST | WIRE_ROLE_SECOND (wire-roles.js)
     this.roomCode = null;
     this.connected = false;
     this.transport = 'none'; // 'p2p' | 'relay' | 'none'

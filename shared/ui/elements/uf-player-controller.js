@@ -9,13 +9,17 @@
 // lab's lobby app and the game's versus / co-op lobbies can both drive it from
 // state without touching its internals.
 //
-//   <uf-player-controller position="Captain" who="P1" dev="DualSense" state="ready" tone="team-a" badge="P1"></uf-player-controller>
-//   <uf-player-controller position="Stoker" state="open" hint="press <uf-controller-glyph button=confirm></uf-controller-glyph> on any controller"></uf-player-controller>
-//   <uf-player-controller position="Stoker" state="candidate" who="Switch Pro" hint="press <uf-controller-glyph button=confirm family=nintendo></uf-controller-glyph> to join"></uf-player-controller>
-//   <uf-player-controller position="Stoker" state="locked" who="LOCKED" dev="solo"></uf-player-controller>
+//   <uf-player-controller position="First" who="P1" dev="DualSense" state="ready" tone="team-a" badge="P1"></uf-player-controller>
+//   <uf-player-controller position="Second" state="open" hint="press <uf-controller-glyph button=confirm></uf-controller-glyph> on any controller"></uf-player-controller>
+//   <uf-player-controller position="Second" state="candidate" who="Switch Pro" hint="press <uf-controller-glyph button=confirm family=nintendo></uf-controller-glyph> to join"></uf-player-controller>
+//   <uf-player-controller position="Second" state="locked" who="LOCKED" dev="solo"></uf-player-controller>
 //
-// `position` is the game's own word for the place this player fills (Captain,
-// Stoker, Player 3, Team A…): the kit prints it and never reads it. `who` is
+// `position` is the game's own word for the place this player fills (First,
+// Second, Player 3, Team A…): the kit prints it and never reads it. `order`
+// is the player's order in its lab team (0 first; -1, the default, when the
+// page doesn't say): the lab's own fact behind the game's word. It is
+// reflected (`order="1"`) for page CSS and tests; <uf-team team> sets both
+// from a lab Team and the game's `labels.places`. `who` is
 // the player (or, before there is one, the controller on offer); `dev` is the
 // controller line. `hint` is authored HTML (so it can hold a
 // <uf-controller-glyph>) and replaces `dev` when set.
@@ -58,15 +62,17 @@ export class UfPlayerController extends UfElement {
   /** @override */ static tag = 'uf-player-controller';
 
   /** @override */ static props = {
-    position: prop.string('Captain'),   // "role" would shadow HTMLElement.role (ARIA)
+    position: prop.string('First'),   // "role" would shadow HTMLElement.role (ARIA)
     who: prop.string('OPEN'),
     dev: prop.string(''),
     hint: prop.string(''),
     state: prop.enum(/** @type {const} */ (['open', 'candidate', 'joined', 'ready', 'locked']), 'open'),
-    tone: prop.enum(/** @type {const} */ (['captain', 'stoker', 'team-a', 'team-b']), 'captain'),
+    // 'captain' / 'stoker': deprecated tone names (kit ≤ 0.8), the same colours as 'first' / 'second'.
+    tone: prop.enum(/** @type {const} */ (['first', 'second', 'team-a', 'team-b', 'captain', 'stoker']), 'first'),
     badge: prop.string(''),
     pic: prop.string(''),      // the player's picture: `who` then shows as a <uf-person>
     source: prop.string(''),   // where their sign-in came from: 'discord' | 'steam'
+    order: prop.number(-1),    // the player's order in its lab team (0 first); -1 = not said
   };
 
   /**
@@ -84,13 +90,13 @@ export class UfPlayerController extends UfElement {
 
   /** @override */ static styles = `
     ${HOST} {
-      --_tone: var(--uf-color-captain);
+      --_tone: var(--uf-color-first);
       position: relative; box-sizing: border-box; min-height: calc(var(--uf-size-lg) * 3.6); border-radius: var(--uf-radius-md); padding: var(--uf-space-2) var(--uf-space-3);
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-align: center;
       background: var(--uf-color-surface-3); border: 1.5px solid var(--uf-color-line-soft); color: var(--uf-color-fg);
       font-family: var(--uf-font-ui); transition: border-color var(--uf-motion-base), box-shadow var(--uf-motion-base), opacity var(--uf-motion-base);
     }
-    ${HOST}[tone="stoker"] { --_tone: var(--uf-color-stoker); }
+    ${HOST}[tone="second"], ${HOST}[tone="stoker"] { --_tone: var(--uf-color-second); }
     ${HOST}[tone="team-a"] { --_tone: var(--uf-color-team-a); }
     ${HOST}[tone="team-b"] { --_tone: var(--uf-color-team-b); }
     ${HOST}[state="joined"], ${HOST}[state="ready"] { border-color: var(--_tone); }
@@ -117,7 +123,7 @@ export class UfPlayerController extends UfElement {
     @media (prefers-reduced-motion: reduce) { ${HOST} { animation: none !important; } }
   `;
 
-  /** The game's word for the place this player fills (Captain, Player 3…). @returns {string} */
+  /** The game's word for the place this player fills (First, Player 3…). @returns {string} */
   get position() { return this.get('position'); }
   /** @param {string} v */ set position(v) { this.set('position', v); }
 
@@ -137,8 +143,8 @@ export class UfPlayerController extends UfElement {
   /** @returns {'open' | 'candidate' | 'joined' | 'ready' | 'locked'} */ get state() { return this.get('state'); }
   /** @param {'open' | 'candidate' | 'joined' | 'ready' | 'locked'} v */ set state(v) { this.set('state', v); }
 
-  /** @returns {'captain' | 'stoker' | 'team-a' | 'team-b'} */ get tone() { return this.get('tone'); }
-  /** @param {'captain' | 'stoker' | 'team-a' | 'team-b'} v */ set tone(v) { this.set('tone', v); }
+  /** @returns {'first' | 'second' | 'team-a' | 'team-b' | 'captain' | 'stoker'} */ get tone() { return this.get('tone'); }
+  /** @param {'first' | 'second' | 'team-a' | 'team-b' | 'captain' | 'stoker'} v */ set tone(v) { this.set('tone', v); }
 
   /** @returns {string} */ get badge() { return this.get('badge'); }
   /** @param {string} v */ set badge(v) { this.set('badge', v); }
@@ -148,6 +154,10 @@ export class UfPlayerController extends UfElement {
 
   /** 'discord' | 'steam' | '' @returns {string} */ get source() { return this.get('source'); }
   /** @param {string} v */ set source(v) { this.set('source', v); }
+
+  /** The player's order in its lab team (0 first), or -1. The game's word for it is `position`. @returns {number} */
+  get order() { return this.get('order'); }
+  /** @param {number} v */ set order(v) { this.set('order', v); }
 
   /** @override @param {string} attr @param {string|null} old @param {string|null} val */
   attributeChangedCallback(attr, old, val) {
@@ -198,7 +208,7 @@ UfPlayerController.define();
  */
 export class UfSeat extends UfPlayerController {
   /** @override */ static tag = 'uf-seat';
-  /** @override */ static props = { ...UfPlayerController.props, position: prop.string('Captain', { attribute: 'seat' }) };
+  /** @override */ static props = { ...UfPlayerController.props, position: prop.string('First', { attribute: 'seat' }) };
   /** @override */ static attributeAliases = { position: 'position' };
   /** @override */ static legacyClassPrefix = 'uf-seat';
 }

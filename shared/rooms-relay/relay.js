@@ -11,8 +11,8 @@
 //   RELAY_NAME         the word in the health line ("<name> Relay OK")
 // and, as before: RELAY_SECRET, TURN_KEY_ID, TURN_KEY_API_TOKEN, ANALYTICS, RELAY_IP_LIMITER.
 //
-// Who may be in a room (2026-11-17): a room has two players, one in each role (captain,
-// stoker). A role's place in the room belongs to the first connection that enters in it —
+// Who may be in a room (2026-11-17): a room has two players, first and second, one in
+// each role (wire-roles.js: the wire strings stay as deployed). A role's place in the room belongs to the first connection that enters in it —
 // known by its account (a valid relay token) or, for a guest, the device it dialled from.
 // While that player is connected, and for ROOM_PLAYER_HOLD_MS after it leaves, only that
 // account or device may enter in that role again (its own reconnects and re-dials replace
@@ -25,16 +25,23 @@
 //
 // Words (lab #176, docs/CONTROLLERS-AND-PLAYERS.md). The relay knows players and their
 // roles; it knows nothing about controllers. What 0.1 called a "seat" is a player's place
-// in the room in one role, and its record is a RoomPlayer. Nothing on the wire or in
-// storage changed with the words: the stored record keeps its 0.1 names (key 'seats',
-// field 'releasedAt') and is mapped where it is read and written, in
+// in the room in one role, and its record is a RoomPlayer. The stored record keeps its 0.1
+// names (key 'seats', field 'releasedAt') and is mapped where it is read and written, in
 // roomPlayersFromStorage() and roomPlayersToStorage() below.
+//
+// Wire version 2 (0.3): the role strings are the ones in wire-roles.js. A room's stored
+// record lives as long as the room (ROOM_TTL_MS after its last use). An entry stored under
+// a wire-version-1 role is not read: roomPlayersFromStorage() and _touch() keep only the
+// two wire roles (and p2p), so it is dropped at the next write. At worst a player who was
+// in a room before the deploy is not held for ROOM_PLAYER_HOLD_MS and its name is not
+// shown in "waiting"; nothing fails.
 //
 // Each socket has a frame size limit and a message budget. Only the relay itself speaks in
 // text control frames ('partner-ready', 'waiting', 'disconnect'), so a player's text frame is
 // forwarded only in the one form players ever used: {type:'relay', data:[bytes]}.
 
 import { guestKey, readToken, signPairProof, ROOM_PLAYER_HOLD_MS } from './room-proof.js';
+import { WIRE_ROLE_FIRST, WIRE_ROLE_SECOND, WIRE_ROLES, isWireRole, partnerWireRole } from './wire-roles.js';
 
 const ROOM_TTL_MS = 30 * 60 * 1000; // 30 minutes
 /** A relay token's signature is what matters; one that expired during a long ride still names its account. */
@@ -72,13 +79,15 @@ export function cleanDevice(raw) {
  * STORAGE → JS, the one place the stored names are read. The Durable Object's record keeps
  * its 0.1 names, because rooms written by a deployed relay must stay readable: the storage
  * key is 'seats' (see Room._readRoomPlayers) and each role's record has `releasedAt`.
- * In JS that field is `leftAt`. Everything else (the roles, `p2p`) passes as it is.
- * @param {object|null|undefined} stored  { captain?: {…, releasedAt}, stoker?: {…, releasedAt}, p2p? }
- * @returns {{captain?: RoomPlayer, stoker?: RoomPlayer, p2p?: string}}
+ * In JS that field is `leftAt`. The two wire roles and `p2p` pass as they are; any other key
+ * (a wire-version-1 role) is dropped.
+ * @param {object|null|undefined} stored  { first?: {…, releasedAt}, second?: {…, releasedAt}, p2p? }
+ * @returns {{first?: RoomPlayer, second?: RoomPlayer, p2p?: string}}
  */
 export function roomPlayersFromStorage(stored) {
     const roomPlayers = {};
     for (const [key, value] of Object.entries(stored || {})) {
+        if (key !== 'p2p' && !isWireRole(key)) continue;
         if (value && typeof value === 'object') {
             const { releasedAt, ...rest } = value;
             roomPlayers[key] = { ...rest, leftAt: releasedAt ?? null };
@@ -90,7 +99,7 @@ export function roomPlayersFromStorage(stored) {
 /**
  * JS → STORAGE, the one place the stored names are written: `leftAt` goes back to
  * `releasedAt`. The opposite of roomPlayersFromStorage().
- * @param {{captain?: RoomPlayer, stoker?: RoomPlayer, p2p?: string}} roomPlayers
+ * @param {{first?: RoomPlayer, second?: RoomPlayer, p2p?: string}} roomPlayers
  */
 export function roomPlayersToStorage(roomPlayers) {
     const stored = {};
@@ -128,7 +137,7 @@ export function decideRoomPlayerEntry(roomPlayer, connected, who, now) {
  * stored shape (`releasedAt`). Removed with the next major version (lab #176).
  */
 export function seatDecision(seat, open, who, now) {
-    return decideRoomPlayerEntry(seat ? roomPlayersFromStorage({ seat }).seat : null, open, who, now);
+    return decideRoomPlayerEntry(seat ? roomPlayersFromStorage({ [WIRE_ROLE_FIRST]: seat })[WIRE_ROLE_FIRST] : null, open, who, now);
 }
 
 const DEFAULT_ROOM_CODE = /^[A-Z0-9-]{4,16}$/;
@@ -188,7 +197,7 @@ export class Room {
     constructor(state, env) {
         this.state = state;
         this.env = env;
-        this._meta = undefined;      // #694 · { createdAt, lastUsedAt, seen: { captain?: {at, name}, stoker?: {at, name} } } | null
+        this._meta = undefined;      // #694 · { createdAt, lastUsedAt, seen: { first?: {at, name}, second?: {at, name} } } | null
         /** @type {WeakMap<object, {t: number, at: number}>} */
         this._buckets = new WeakMap();
         this._alarmAt = 0;
@@ -218,14 +227,15 @@ export class Room {
     async _touch(role, name) {
         const now = Date.now();
         const prev = await this._readMeta();
-        const seen = { ...((prev && prev.seen) || {}) };
+        // Only the two wire roles: an entry under a wire-version-1 role is dropped here.
+        const seen = Object.fromEntries(WIRE_ROLES.filter((r) => prev && prev.seen && prev.seen[r]).map((r) => [r, prev.seen[r]]));
         if (role) seen[role] = { at: now, name: name || (seen[role] && seen[role].name) || null };
         this._meta = { createdAt: (prev && prev.createdAt) || now, lastUsedAt: now, seen };
         try { await this.state.storage.put('meta', this._meta); } catch (e) { /* the record is a nicety */ }
     }
 
     /**
-     * The player in each role, and the room's P2P key: { captain?: RoomPlayer, stoker?: …, p2p? }.
+     * The player in each role, and the room's P2P key: { first?: RoomPlayer, second?: …, p2p? }.
      * Stored under the key 'seats' (its 0.1 name, kept: see roomPlayersFromStorage).
      */
     async _readRoomPlayers() {
@@ -253,8 +263,8 @@ export class Room {
         const role = url.searchParams.get('role');
         const key = url.searchParams.get('key') || '';
         const roomPlayers = await this._readRoomPlayers();
-        const roomPlayer = (role === 'captain' || role === 'stoker') ? roomPlayers[role] : null;
-        const partner = role === 'captain' ? 'stoker' : 'captain';
+        const roomPlayer = isWireRole(role) ? roomPlayers[role] : null;
+        const partner = partnerWireRole(role);
         if (!roomPlayer || !roomPlayers.p2p || !sameText(key, roomPlayers.p2p) || !this._roleConnected(role) || !this._roleConnected(partner)) {
             return new Response(JSON.stringify({ error: 'Not in this room' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
         }
@@ -273,7 +283,7 @@ export class Room {
         const url = new URL(request.url);
         if (url.pathname === '/turn-credentials') return this._turn(url);
         const role = url.searchParams.get('role');
-        if (!role || !['captain', 'stoker'].includes(role)) {
+        if (!role || !isWireRole(role)) {
             return new Response('Invalid role', { status: 400 });
         }
         const room = url.searchParams.get('room') || this.state.id.toString();
@@ -304,7 +314,7 @@ export class Room {
         // Read before the stale sockets close: from there to acceptWebSocket must not await, or a
         // replaced socket's close sees no socket in the role and tells the partner "disconnect" (#620).
         const prior = await this._readMeta();
-        const partnerRoleForMeta = role === 'captain' ? 'stoker' : 'captain';
+        const partnerRoleForMeta = partnerWireRole(role);
         const partnerSeen = prior && prior.seen && prior.seen[partnerRoleForMeta];
 
         const pair = new WebSocketPair();
@@ -345,7 +355,7 @@ export class Room {
         await this.state.storage.setAlarm(this._alarmAt + ROOM_TTL_MS);
 
         // Notify both sides when partner is already connected
-        const partnerRole = role === 'captain' ? 'stoker' : 'captain';
+        const partnerRole = partnerWireRole(role);
         const partnerSockets = this.state.getWebSockets(partnerRole);
         const partnerReady = [];
         for (const sock of partnerSockets) {
@@ -355,15 +365,15 @@ export class Room {
         if (partnerReady.length > 0) {
             // Both players here: a pair proof for their score posts, the P2P key, and each
             // side's guest key (a guest partner's pair record is found by it, never by device id).
-            const cap = roomPlayers.captain || {};
-            const sto = roomPlayers.stoker || {};
+            const first = roomPlayers[WIRE_ROLE_FIRST] || {};
+            const second = roomPlayers[WIRE_ROLE_SECOND] || {};
             const proof = this.env.RELAY_SECRET
-                ? await signPairProof(this.env.RELAY_SECRET, room, { u: cap.sub, l: cap.lid, g: cap.gk }, { u: sto.sub, l: sto.lid, g: sto.gk })
+                ? await signPairProof(this.env.RELAY_SECRET, room, { u: first.sub, l: first.lid, g: first.gk }, { u: second.sub, l: second.lid, g: second.gk })
                 : null;
-            const extra = (r) => ({ pair: proof, p2p: roomPlayers.p2p, partnerGuest: (r === 'captain' ? cap : sto).gk || null });
+            const extra = (r) => ({ pair: proof, p2p: roomPlayers.p2p, partnerGuest: (r === WIRE_ROLE_FIRST ? first : second).gk || null });
             // Tell the new joiner their partner is here
             // #694: with the name each gave the relay (null when none), so both screens can say
-            // "Sam (your Stoker) joined" at once instead of waiting for the profile message.
+            // "Sam joined" at once instead of waiting for the profile message.
             const joinMsg = JSON.stringify({ type: 'partner-ready', role: partnerRole, name: (partnerSeen && partnerSeen.name) || null, ...extra(partnerRole) });
             try { server.send(joinMsg); } catch (e) { /* just connected, shouldn't fail */ }
 
@@ -398,7 +408,7 @@ export class Room {
         // Relay to the other player
         const tags = this.state.getTags(ws);
         const senderRole = tags[0];
-        const targetRole = senderRole === 'captain' ? 'stoker' : 'captain';
+        const targetRole = partnerWireRole(senderRole);
 
         for (const sock of this.state.getWebSockets(targetRole)) {
             try { sock.send(frame); } catch (e) { /* closed */ }
@@ -415,7 +425,7 @@ export class Room {
     async webSocketClose(ws) {
         const tags = this.state.getTags(ws);
         const senderRole = tags[0];
-        const targetRole = senderRole === 'captain' ? 'stoker' : 'captain';
+        const targetRole = partnerWireRole(senderRole);
 
         // Another socket is already open in this role (a re-dial replaced this one): the player is
         // still here, so don't tell the partner they left. That notice made the partner re-dial

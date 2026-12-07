@@ -3,14 +3,14 @@
 // <uf-player-card> — who a player is: avatar, name, a line, a few stats.
 // ============================================================
 //
-//   <uf-player-card name="Pete" avatar="https://…/p.png" subtitle="Captain · front seat" tone="captain"
+//   <uf-player-card name="Pete" avatar="https://…/p.png" subtitle="First · front seat" tone="first"
 //                   badge="P1" state="here"></uf-player-card>
 //   card.stats = [{ value: '42', label: 'Rides' }, { value: '9', label: 'Golds' }];
-//   <uf-player-card name="Waiting for partner…" state="waiting" tone="stoker"></uf-player-card>
+//   <uf-player-card name="Waiting for partner…" state="waiting" tone="second"></uf-player-card>
 //
 // No avatar → initials on the tone colour. state: here · waiting (dashed,
 // muted) · away. Children are kept and shown under the stats (e.g. a few
-// <uf-achievement size="sm"> recently earned). Position words (Captain…) are the
+// <uf-achievement size="sm"> recently earned). Position words (First, Team blue…) are the
 // app's: pass them in `subtitle` / `badge`.
 //
 // Replaces: the room step's video slots (video sharing is off since #400) and
@@ -28,15 +28,16 @@ export class UfPlayerCard extends UfElement {
     avatar: prop.string(''),
     subtitle: prop.string(''),
     badge: prop.string(''),
-    tone: prop.enum(/** @type {const} */ (['captain', 'stoker', 'team-a', 'team-b', 'accent']), 'captain'),
+    // 'captain' / 'stoker': deprecated tone names (kit ≤ 0.8), the same colours as 'first' / 'second'.
+    tone: prop.enum(/** @type {const} */ (['first', 'second', 'team-a', 'team-b', 'accent', 'captain', 'stoker']), 'first'),
     state: prop.enum(/** @type {const} */ (['here', 'waiting', 'away']), 'here'),
   };
 
   /** @override */ static styles = `
-    uf-player-card { --_tone: var(--uf-color-captain); position: relative; display: grid; gap: var(--uf-space-3); align-content: start; min-width: 0;
+    uf-player-card { --_tone: var(--uf-color-first); position: relative; display: grid; gap: var(--uf-space-3); align-content: start; min-width: 0;
       padding: var(--uf-space-4); border-radius: var(--uf-radius-lg); border: 2px solid color-mix(in srgb, var(--_tone) 55%, transparent);
       background: color-mix(in srgb, var(--_tone) 7%, var(--uf-color-surface-3)); font-family: var(--uf-font-ui); color: var(--uf-color-fg); }
-    uf-player-card[tone="stoker"] { --_tone: var(--uf-color-stoker); } uf-player-card[tone="team-a"] { --_tone: var(--uf-color-team-a); }
+    uf-player-card[tone="second"], uf-player-card[tone="stoker"] { --_tone: var(--uf-color-second); } uf-player-card[tone="team-a"] { --_tone: var(--uf-color-team-a); }
     uf-player-card[tone="team-b"] { --_tone: var(--uf-color-team-b); } uf-player-card[tone="accent"] { --_tone: var(--uf-color-accent); }
     uf-player-card[state="waiting"] { border-style: dashed; background: transparent; }
     uf-player-card[state="away"] { opacity: .55; }
@@ -67,8 +68,8 @@ export class UfPlayerCard extends UfElement {
   /** @param {string} v */ set subtitle(v) { this.set('subtitle', v); }
   /** @returns {string} */ get badge() { return this.get('badge'); }
   /** @param {string} v */ set badge(v) { this.set('badge', v); }
-  /** @returns {'captain' | 'stoker' | 'team-a' | 'team-b' | 'accent'} */ get tone() { return this.get('tone'); }
-  /** @param {'captain' | 'stoker' | 'team-a' | 'team-b' | 'accent'} v */ set tone(v) { this.set('tone', v); }
+  /** @returns {'first' | 'second' | 'team-a' | 'team-b' | 'accent' | 'captain' | 'stoker'} */ get tone() { return this.get('tone'); }
+  /** @param {'first' | 'second' | 'team-a' | 'team-b' | 'accent' | 'captain' | 'stoker'} v */ set tone(v) { this.set('tone', v); }
   /** @returns {'here' | 'waiting' | 'away'} */ get state() { return this.get('state'); }
   /** @param {'here' | 'waiting' | 'away'} v */ set state(v) { this.set('state', v); }
 
