@@ -103,7 +103,7 @@ export class PhoneEntry {
    * @param {(entry: PhoneEntry) => void} [deps.onLink]    its link changed
    * @param {(entry: PhoneEntry) => void} [deps.onPause]   Pause on the phone while riding
    * @param {(entry: PhoneEntry) => void} [deps.onHandOff] it asked to play on itself, or that failed (#563)
-   * @param {any} [deps.manager]  #908 · the ControllerManager its phone controller belongs to
+   * @param {any} [deps.manager]  the ControllerManager its phone controller belongs to (#908)
    */
   constructor(n, { makeInput, makePhoneController, onArrive, onDrop, onReturn, onLink, onPause, onHandOff, manager }) {
     this.n = n;
@@ -201,7 +201,7 @@ export class PhoneEntry {
   /**
    * A seat takes this phone: its InputManager becomes the seat's input.
    * @param {string} [label]  what the phone shows now (e.g. "Player 3")
-   * @param {string|string[]} [places]  #908 · the seat's place ('P2'), or the places it may take
+   * @param {string|string[]} [places]  the seat's place ('P2'), or the places it may take (#908)
    *   in order (the first free one): its phone controller is bound there, so the place is taken
    *   like any controller's (a press goes elsewhere)
    * @returns {any} the InputManager
@@ -265,6 +265,7 @@ export class PhonePool {
    * @param {(entry: PhoneEntry) => void} [deps.onDrop]   a SEATED phone went away
    * @param {(entry: PhoneEntry) => void} [deps.onReturn]
    * @param {(entry: PhoneEntry) => void} [deps.onPause]
+   * @param {any} [deps.manager]  the ControllerManager each joined phone is a phone controller in (#908)
    */
   constructor(deps) {
     this.deps = deps;

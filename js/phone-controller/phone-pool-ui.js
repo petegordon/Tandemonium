@@ -75,7 +75,7 @@ const CSS = `
  * @param {(entry: import('./phone-entry.js').PhoneEntry) => void} [deps.onPause]
  * @param {(pool: PhonePool) => void} [deps.onChange]
  * @param {() => boolean} [deps.p1Free]  #848 · nobody is on Player 1 yet, so the QR may seat a phone there
- * @param {any} [deps.manager]  #908 · the ControllerManager: each joined phone is a phone controller in it
+ * @param {any} [deps.manager]  the ControllerManager: each joined phone is a phone controller in it (#908)
  * @param {string[]} [buttonIds]
  * @returns {{ pool: PhonePool, open: (opts?: {next?: boolean}) => void, close: () => void, readonly panelOpen: boolean }}
  */

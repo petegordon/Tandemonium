@@ -127,7 +127,7 @@ export function installPhonePadUI(input, hooks = {}) {
     panel.classList.remove('prompt');
     hooks.onPrompt?.(false);
   };
-  /** @param {boolean} [now]  #909 · right after Disconnect (no phone away, no timer) */
+  /** @param {boolean} [now]  right after Disconnect (no phone away, no timer) (#909) */
   const showPrompt = (now = false) => {
     promptTimer = 0;
     if ((!dropped && !now) || prompt) return;
