@@ -411,12 +411,17 @@ class Game {
     this.controllerManager.on('controller-refused', ({ controller }) => {
       if (this._phoneOnePrompt && !this._phoneOnePrompt.taken && controller && controller.kind !== 'phone') this._takePlayerOne(controller);
     });
+    // #909 review: whenever a controller takes P1 while Player 1's phone controller is offered
+    // and no phone is on it (its panel open or not), that offer is withdrawn, so a phone never
+    // shows "Player 1" while driving nobody. When its panel was up, the join QR takes its place.
     this.controllerManager.on('player-controller-slot-bound', ({ slot }) => {
       const pp = this.phonePad;
-      if (slot.id !== 'P1' || slotIsPhone(slot) || !pp || !pp.panelOpen || pp.connected || pp.status === 'idle') return;
+      if (slot.id !== 'P1' || slotIsPhone(slot) || !pp || this._takingP1 || pp.connected || pp.status === 'idle') return;
+      if (pp.phoneControllerOneOpen) { pp.setPhoneControllerOneOffer(false); return; }   // #848 · the shared QR's Player 1
+      const wasOpen = pp.panelOpen;
       pp.closePanel?.();
       pp.close();
-      this.phonePool?.open({ next: true });
+      if (wasOpen) this.phonePool?.open({ next: true });
     });
 
     // Controller overlay — live 3D tiles of each rider's pad (C, or the quick
@@ -2930,9 +2935,16 @@ class Game {
       if (!this._phoneOne) this._phoneOne = mgr.addPhoneController({ name: 'Phone 1' });
       else mgr.setPhoneControllerAvailable(this._phoneOne, true);
       if (!mgr.playerControllerSlotOf(this._phoneOne) && !bindControllerIn(mgr, 'P1', this._phoneOne, { how: 'qr' })) {
-        // Place P1 was taken in the moment between the QR and the scan: the phone is an
-        // Available controller that drives nobody (Player 1 keeps their controller).
-        console.warn('[phone] Player 1 has a controller: phone 1 is connected but not on Player 1');
+        // Place P1 was taken in the moment between the QR and the scan. The phone must not show
+        // "Player 1" while driving nobody: it is let go (its page says the game stopped using it)
+        // and the join QR is shown, so scanning again joins it as the next player (#908).
+        console.warn('[phone] Player 1 has a controller: phone 1 let go, the join QR offered');
+        setTimeout(() => {
+          if (!this.phonePad.connected || slotIsPhone(slotIn(mgr, 'P1'))) return;
+          this.phonePad.closePanel?.();
+          this.phonePad.close();
+          this.phonePool?.open({ next: true });
+        }, 0);
       }
     } else if (s === 'idle') {
       if (this._phoneOne) mgr.removePhoneController(this._phoneOne);
