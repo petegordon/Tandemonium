@@ -1,6 +1,7 @@
 {
   // The web game on Cloudflare. Build: node scripts/build-site.mjs --env staging|production.
-  // worker/site-worker.js runs only for media files (real partial answers for iPhones).
+  // worker/site-worker.js runs only for media files (real partial answers for iPhones)
+  // and for /remote, the phone controller page's former address, which it redirects to /phone/.
   "name": "tandemonium-site",
   "account_id": "87260c174f34fc18e96f2f47344e8d26",
   "main": "worker/site-worker.js",
@@ -12,7 +13,7 @@
     "directory": "./public",
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
-    "run_worker_first": ["/*.mp4", "/*.webm", "/*.mov", "/*.m4v", "/*.mp3", "/*.m4a", "/*.ogg", "/*.wav"]
+    "run_worker_first": ["/remote", "/remote/*", "/*.mp4", "/*.webm", "/*.mov", "/*.m4v", "/*.mp3", "/*.m4a", "/*.ogg", "/*.wav"]
   },
   "env": {
     "staging": {
@@ -24,7 +25,7 @@
         "directory": "./public",
         "binding": "ASSETS",
         "html_handling": "auto-trailing-slash",
-        "run_worker_first": ["/*.mp4", "/*.webm", "/*.mov", "/*.m4v", "/*.mp3", "/*.m4a", "/*.ogg", "/*.wav"]
+        "run_worker_first": ["/remote", "/remote/*", "/*.mp4", "/*.webm", "/*.mov", "/*.m4v", "/*.mp3", "/*.m4a", "/*.ogg", "/*.wav"]
       }
     }
   }

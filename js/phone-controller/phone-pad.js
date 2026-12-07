@@ -3,7 +3,7 @@
 // phone-pad — the phone's end of a phone controller (#421)
 // ============================================================
 //
-// Runs on remote/index.html in the phone's normal browser (inside Discord the
+// Runs on phone/index.html in the phone's normal browser (inside Discord the
 // Activity can't read motion sensors, so the phone page is how motion steering
 // works there). Sends the raw tilt angle (tilt-math.js, the same one the game
 // computes when it runs on a phone) and the two pedal halves as 8-byte frames
@@ -21,8 +21,7 @@
 // No text inputs on this page: iOS "Shake to Undo" pops up after typing, and
 // here shaking is steering.
 //
-// #454, only with a game that answers our hello (v2+; an older game gets
-// exactly what it always got):
+// #454, once the game has answered our hello:
 //   - {type:'mode'} 'menu': send on a change plus a slow heartbeat instead
 //     of 30 Hz (anything held still streams at 30 Hz).
 //   - {type:'rekey', k}: the game gives this phone its own key and then
@@ -30,13 +29,14 @@
 //     joined with as a fallback (in case the game never got our ack), and a
 //     dial that fails tries the other one.
 //
-// #562 · a shared "Scan to join" link lists several seats (?seats=2,3,4).
-// Its secret opens only the FREE ones (the game moves a seat to its own
-// secret once a phone takes it), so a dial that never opens tries the next
-// seat. The seat that opens is ours from then on (a reload reconnects there).
+// #562 · a shared "Scan to join" link lists several phone controllers
+// (?phoneControllers=2,3,4). Its secret opens only the FREE ones (the game
+// moves one to its own secret once a phone takes it), so a dial that never
+// opens tries the next number. The one that opens is ours from then on (a
+// reload reconnects there).
 //
 // #563 · a link with ?play=1 asks first: "Control the TV" (the controller,
-// as above) or "Play on this phone": we still join a seat, then ask the game
+// as above) or "Play on this phone": we still join as a phone controller, then ask the game
 // {type:'open-room'}; it replies {type:'room', code, url} and we go to the
 // game's join link, or {type:'room', error} and we offer Control the TV.
 // ============================================================
@@ -45,13 +45,13 @@ import { orientationToRawTilt, gravityToRawTilt } from '../tilt-math.js';
 import {
   parsePadLink, padSocketUrl, encodeFrame, NAV, DEFAULT_PAD_RELAY, relayOverrideAllowed,
   PAD_PROTOCOL, peerVersion, shouldSendFrame, MENU_TILT_STEP, padKeysOnBoot, padKeysAfterRekey,
-  playJoinUrl,
+  playJoinUrl, phoneControllerRole,
 } from './pad-protocol.js';
 
 /** #563 · how long "Play on this phone" waits for the TV's room. */
 const PLAY_WAIT_MS = 20000;
-/** #562 · the next seat of a shared link is tried this soon after a refusal. */
-const NEXT_SEAT_MS = 150;
+/** #562 · the next phone controller of a shared link is tried this soon after a refusal. */
+const NEXT_PHONE_CONTROLLER_MS = 150;
 
 const SEND_MS = 33;          // ~30 Hz
 const PING_MS = 5000;
@@ -80,16 +80,16 @@ const state = {
   lastCue: '',
   audio: /** @type {AudioContext|null} */ (null),
   // #454
-  hostVersion: 1,        // 1 until the game answers our hello
-  mode: 'ride',          // what the game last said; only used with hostVersion >= 2
+  hostVersion: 1,        // 1 until the game answers our hello (then its version)
+  mode: 'ride',          // what the game last said; only used once the game said hello
   keys: /** @type {string[]} */ ([]),   // secrets to try, newest first
   keyIdx: 0,
   storeKey: '',
   framesSent: 0,         // (smoke-test aid)
-  // #562 · a shared link: the seats to try, which one we're on, its secret
-  seatList: /** @type {number[]} */ ([]),
-  sharedSeats: /** @type {number[]} */ ([]),
-  seatIdx: 0,
+  // #562 · a shared link: the phone controllers to try, which one we're on, its secret
+  phoneControllerList: /** @type {number[]} */ ([]),
+  sharedPhoneControllers: /** @type {number[]} */ ([]),
+  listIdx: 0,
   joinSecret: /** @type {string|null} */ (null),
   everOpened: false,
   started: false,
@@ -101,8 +101,11 @@ const state = {
   playUrl: /** @type {string|null} */ (null),   // (smoke-test aid)
 };
 
-/** sessionStorage key for this tab's secrets on one seat. */
-const storeKeyFor = (code, seat) => 'tandemonium_pad_' + code + '_' + seat;
+/**
+ * sessionStorage key for this tab's secrets as one phone controller (its
+ * number). Stored data outlives a deploy, so the key is spelled as it always was.
+ */
+const storeKeyFor = (code, phoneController) => 'tandemonium_pad_' + code + '_' + phoneController;
 
 function saveKeys() {
   try {
@@ -116,27 +119,27 @@ function saveKeys() {
 function boot() {
   const parsed = parsePadLink(location.href);
   if (!parsed) return showScreen('bad-link');
-  const shared = parsed.seats.length > 1;
-  state.seatList = parsed.seats;
-  state.seatIdx = 0;
-  // #562: a shared link starts on the seat this tab already holds a key for, if any.
+  const shared = parsed.phoneControllers.length > 1;
+  state.phoneControllerList = parsed.phoneControllers;
+  state.listIdx = 0;
+  // #562: a shared link starts on the phone controller this tab already holds a key for, if any.
   const read = (k) => { try { return sessionStorage.getItem(k); } catch { return null; } };
   if (shared) {
-    const i = parsed.seats.findIndex((s) => read(storeKeyFor(parsed.code, s)));
-    if (i > 0) state.seatIdx = i;
+    const i = parsed.phoneControllers.findIndex((s) => read(storeKeyFor(parsed.code, s)));
+    if (i > 0) state.listIdx = i;
     state.joinSecret = parsed.secret;
-    state.sharedSeats = [...parsed.seats];
+    state.sharedPhoneControllers = [...parsed.phoneControllers];
   }
-  parsed.seat = parsed.seats[state.seatIdx];
-  state.storeKey = storeKeyFor(parsed.code, parsed.seat);
+  parsed.phoneController = parsed.phoneControllers[state.listIdx];
+  state.storeKey = storeKeyFor(parsed.code, parsed.phoneController);
   const stored = read(state.storeKey), prev = read(state.storeKey + '_prev');
   state.keys = padKeysOnBoot(parsed.secret, stored, prev);
   if (parsed.secret) history.replaceState(null, '', location.pathname + location.search);
   if (!state.keys.length) return showScreen('bad-link');
-  if (!shared) saveKeys();   // a shared link's seat is only ours once it opens
+  if (!shared) saveKeys();   // a shared link's phone controller is only ours once it opens
   state.link = parsed;
   if (parsed.relay && relayOverrideAllowed(location.hostname)) state.relay = parsed.relay;
-  $('seat-label').textContent = shared ? 'the game on the TV' : 'Player ' + parsed.seat;
+  $('player-label').textContent = shared ? 'the game on the TV' : 'Player ' + parsed.phoneController;
   $('btn-connect').addEventListener('click', onConnectTap);
   $('btn-control').addEventListener('click', onConnectTap);
   $('btn-play').addEventListener('click', onPlayTap);
@@ -144,7 +147,7 @@ function boot() {
   showScreen(parsed.play ? 'choose' : 'connect');
 }
 
-// ── #563 · Play on this phone: join a seat, ask the TV for its room, go there ──
+// ── #563 · Play on this phone: join as a phone controller, ask the TV for its room, go there ──
 function onPlayTap() {
   if (state.started || state.playing) return;
   state.playing = true;
@@ -216,7 +219,7 @@ function onConnectTap() {
     requestWakeLock();
     try { document.documentElement.requestFullscreen?.().catch(() => {}); } catch { /* iOS */ }
     showScreen('ride');
-    if (!state.ws) connect();   // after a Play that failed we're already on a seat
+    if (!state.ws) connect();   // after a Play that failed we're already connected
     startTicking();
   });
 }
@@ -385,12 +388,12 @@ function tick() {
 // ── Relay connection ──
 function connect() {
   if (state.closedForGood || !state.link) return;
-  const { code, seat } = state.link;
+  const { code, phoneController } = state.link;
   setStatus('Connecting…');
   clearTimeout(state.retryTimer);
   if (state.keyIdx >= state.keys.length) state.keyIdx = 0;
   const secret = state.keys[state.keyIdx];
-  const ws = new WebSocket(padSocketUrl(state.relay, code, 'pad-' + seat, secret));
+  const ws = new WebSocket(padSocketUrl(state.relay, code, phoneControllerRole(phoneController), secret));
   ws.binaryType = 'arraybuffer';
   state.ws = ws;
   let pinger = 0;
@@ -404,16 +407,16 @@ function connect() {
     state.failed = 0;
     // This secret works: the others are stale.
     if (state.keys.length > 1 || state.keyIdx) { state.keys = [secret]; state.keyIdx = 0; saveKeys(); }
-    // #562: a shared link's seat that opened is ours: stick to it (and a
-    // reload comes back to it, not to the shared list).
-    if (!state.everOpened && state.seatList.length > 1) {
-      state.seatList = [seat];
-      state.seatIdx = 0;
+    // #562: a shared link's phone controller that opened is ours: stick to it
+    // (and a reload comes back to it, not to the shared list).
+    if (!state.everOpened && state.phoneControllerList.length > 1) {
+      state.phoneControllerList = [phoneController];
+      state.listIdx = 0;
       saveKeys();
       try {
         const u = new URL(location.href);
-        u.searchParams.set('seat', String(seat));
-        u.searchParams.delete('seats');
+        u.searchParams.set('phoneController', String(phoneController));
+        u.searchParams.delete('phoneControllers');
         u.searchParams.delete('play');
         history.replaceState(null, '', u.pathname + u.search);
       } catch { /* no history */ }
@@ -436,26 +439,24 @@ function connect() {
     if (m.type === 'host-ready') {
       state.hostHere = true;
       setStatus('Connected', true);
-      // #454: an older game ignores this, and never answers.
-      try { ws.send(JSON.stringify({ type: 'hello', v: PAD_PROTOCOL })); } catch { /* closed */ }
+      try { ws.send(JSON.stringify({ type: 'phone-controller-hello', v: PAD_PROTOCOL })); } catch { /* closed */ }
       state.dirty = true; tick();
       askForRoom();   // #563: only while "Play on this phone" waits
     }
     else if (m.type === 'room') onRoomReply(m);   // #563
     else if (m.type === 'host-left' || m.type === 'waiting') { state.hostHere = false; forgetHost(); setStatus('Waiting for the game…'); }
-    else if (m.type === 'seat' && m.label) {
-      $('seat-label').textContent = m.label;
+    else if (m.type === 'phone-controller-label' && m.label) {
+      $('player-label').textContent = m.label;
       // #848 · which player this phone is, always on screen, in that player's colour
-      const badge = $('seat-badge');
+      const badge = $('player-badge');
       badge.textContent = m.label;
       badge.hidden = false;
-      badge.style.setProperty('--seat-color', typeof m.color === 'string' && /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#ffffff');
-      // #562: an extra seat is told where the game is ("watch the TV").
+      badge.style.setProperty('--player-color', typeof m.color === 'string' && /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#ffffff');
+      // #562: an extra phone is told where the game is ("watch the TV").
       if (m.note) setStatus(m.note, true);
     }
     else if (m.type === 'hello') state.hostVersion = peerVersion(m);
     // The layout never changes on 'mode'; it only sets how often we send.
-    // (A much older game also sent 'mode', without hello: ignored.)
     else if (m.type === 'mode' && state.hostVersion >= 2) { state.mode = m.mode === 'menu' ? 'menu' : 'ride'; state.dirty = true; tick(); }
     else if (m.type === 'rekey' && state.hostVersion >= 2) {
       const next = padKeysAfterRekey(secret, m.k);
@@ -479,27 +480,27 @@ function connect() {
     state.hostHere = false;
     forgetHost();
     if (state.closedForGood) return;   // 'bye': keep its message, don't redial
-    // #562: on a shared link, a seat that never opened (taken: its secret
-    // moved on) or that another phone just took from under us (before the
-    // game gave us a key) means: try the next seat, soon.
-    const shared = state.seatList.length > 1 && !!state.joinSecret;
-    const bumped = ev.code === 1000 && ev.reason === 'replaced' && opened && state.sharedSeats.length > 1
+    // #562: on a shared link, a phone controller that never opened (taken: its
+    // secret moved on) or that another phone just took from under us (before
+    // the game gave us a key) means: try the next one, soon.
+    const shared = state.phoneControllerList.length > 1 && !!state.joinSecret;
+    const bumped = ev.code === 1000 && ev.reason === 'replaced' && opened && state.sharedPhoneControllers.length > 1
       && !!state.joinSecret && state.keys[0] === state.joinSecret;
     if (!opened && shared && state.keyIdx + 1 >= state.keys.length) {
-      const wrapped = nextSeat();
+      const wrapped = nextPhoneController();
       if (wrapped) state.failed = (state.failed || 0) + 1;
       if (wrapped) setStatus('All player seats are taken. Retrying…');
-      const delay = wrapped ? Math.min(8000, 500 * 2 ** state.retry++) : NEXT_SEAT_MS;
+      const delay = wrapped ? Math.min(8000, 500 * 2 ** state.retry++) : NEXT_PHONE_CONTROLLER_MS;
       state.retryTimer = setTimeout(connect, delay);
       return;
     }
     if (bumped) {
-      // Two phones scanned at the same moment and the other one won this seat.
+      // Two phones scanned at the same moment and the other one won this number.
       state.everOpened = false;
-      state.seatList = [...state.sharedSeats];
-      state.seatIdx = Math.max(0, state.seatList.indexOf(state.link ? state.link.seat : 0));
-      nextSeat();
-      state.retryTimer = setTimeout(connect, NEXT_SEAT_MS);
+      state.phoneControllerList = [...state.sharedPhoneControllers];
+      state.listIdx = Math.max(0, state.phoneControllerList.indexOf(state.link ? state.link.phoneController : 0));
+      nextPhoneController();
+      state.retryTimer = setTimeout(connect, NEXT_PHONE_CONTROLLER_MS);
       return;
     }
     if (!opened) {
@@ -507,12 +508,7 @@ function connect() {
       // Refused, maybe: the next dial tries our other secret (if we have one).
       state.keyIdx = (state.keyIdx + 1) % Math.max(1, state.keys.length);
     }
-    // 4001 = the game made a new link for this seat; 403 at upgrade shows as 1006.
-    if (ev.code === 4001) {
-      state.closedForGood = true;
-      setStatus('This link was replaced. Scan the new code on the game screen.');
-      return;
-    }
+    // (A refusal at upgrade, 403 or 400, shows as 1006.)
     if (ev.code === 1000 && ev.reason === 'replaced') {
       state.closedForGood = true;
       setStatus('Opened on another phone or tab.');
@@ -526,20 +522,20 @@ function connect() {
 }
 
 /**
- * #562 · move a shared link on to its next seat (with the shared secret).
- * @returns {boolean} true when it wrapped round: every seat was tried
+ * #562 · move a shared link on to its next phone controller (with the shared secret).
+ * @returns {boolean} true when it wrapped round: every one was tried
  */
-function nextSeat() {
+function nextPhoneController() {
   const link = /** @type {NonNullable<typeof state.link>} */ (state.link);
-  state.seatIdx = (state.seatIdx + 1) % state.seatList.length;
-  link.seat = state.seatList[state.seatIdx];
-  state.storeKey = storeKeyFor(link.code, link.seat);
+  state.listIdx = (state.listIdx + 1) % state.phoneControllerList.length;
+  link.phoneController = state.phoneControllerList[state.listIdx];
+  state.storeKey = storeKeyFor(link.code, link.phoneController);
   state.keys = [/** @type {string} */ (state.joinSecret)];
   state.keyIdx = 0;
-  return state.seatIdx === 0;
+  return state.listIdx === 0;
 }
 
-/** Until the game says hello again, assume an older one (full rate, no rekey). */
+/** Until the game says hello again: full rate, and no mode or rekey. */
 function forgetHost() {
   state.hostVersion = 1;
   state.mode = 'ride';

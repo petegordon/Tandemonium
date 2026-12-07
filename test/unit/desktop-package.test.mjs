@@ -33,7 +33,7 @@ test('what the game loads stays in the desktop package', () => {
     '/shared', '/shared/ui/elements/uf-card.js', '/shared/identity/client.js',
     '/assets', '/assets/icon.png', '/css/shell.css', '/images/logo.png', '/tandem-3d/bike-presets.json',
     '/electron/main.js', '/electron/preload.js', '/electron/trust.js',
-    '/remote/index.html', '/controller/index.html', '/share/index.html', '/migrate/index.html',
+    '/phone/index.html', '/controller/index.html', '/share/index.html', '/migrate/index.html',
     '/test/index.html', '/test/input.html',
     '/node_modules/three/build/three.module.js', '/node_modules/steamworks-ffi-node/package.json',
     '/node_modules/koffi/README.md', '/node_modules/dotenv/lib/main.js',

@@ -21,7 +21,7 @@ new_sqlite_classes = ["PadRoom"]
 # Rate limits: the same two rules as the API (Pete 2026-11-09; padRateOk in
 # pad-relay.js). namespace_id must be unique in the account (1008-1011 are
 # tandemonium-api, 2001 is usersfirst-store).
-# 1. Per player: 30 connects a minute for one seat of one room (code + role).
+# 1. Per player: 30 connects a minute for one role of one room (code + role).
 [[unsafe.bindings]]
 name = "PAD_PLAYER_LIMITER"
 type = "ratelimit"

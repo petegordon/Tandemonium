@@ -297,11 +297,11 @@ const navTap = async (bit) => {
 await rp.evaluate(() => window._game.input.setPhoneNav(true, 0));
 await rpUntil(() => document.body.classList.contains('pad-menus') && window._game.lobby._stepFocus.items.length > 0);
 const arrows = await rp.evaluate(() => ({
-  remote: document.body.classList.contains('phone-menus'),
+  phoneMenus: document.body.classList.contains('phone-menus'),
   arrow: getComputedStyle(document.querySelector('#bike-next .bike-nav-arrow')).display,
   glyph: getComputedStyle(document.querySelector('#bike-next uf-controller-glyph')).display,
 }));
-check(arrows.remote && arrows.arrow !== 'none' && arrows.glyph === 'none', 'LY-18 phone controller only: the chooser shows ‹ ›, not L1 / R1', arrows);
+check(arrows.phoneMenus && arrows.arrow !== 'none' && arrows.glyph === 'none', 'LY-18 phone controller only: the chooser shows ‹ ›, not L1 / R1', arrows);
 await rp.evaluate(() => {
   const f = window._game.lobby._stepFocus, el = document.getElementById('btn-together');
   f.focusedEl?.classList.remove('gamepad-focus'); f.focusedEl = el; el.classList.add('gamepad-focus');
@@ -315,6 +315,6 @@ const name1 = await rpUntil((n) => { const t = document.getElementById('bike-nam
 check(!!name1 && name1 !== name0, 'LY-18 OK on › changes the bike', { name0, name1 });
 await navTap(NAV.right);
 check((await rpFocus()) === 'btn-together', 'LY-18 → goes back to RIDE TOGETHER', await rpFocus());
-await h.shot(rp, '6-bike-chooser-remote');
+await h.shot(rp, '6-bike-chooser-phone-controller');
 
 await h.finish();

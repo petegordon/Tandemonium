@@ -176,10 +176,10 @@ export const ZERO_GIVE_UP_MS = 3000;
 // reads the slot's effective gamepad + fusion orientation each frame and
 // turns them into tilt/lean/trigger state for the game loop.
 
-// Phone controller NAV bits (js/remote/pad-protocol.js NAV) → standard-mapping
+// Phone controller NAV bits (js/phone-controller/pad-protocol.js NAV) → standard-mapping
 // gamepad buttons: 12-15 d-pad, A/B (honouring the GameSir A/B swap), 9 Start.
 /** #424 · how long a dropped phone controller's lean takes to ease back to 0. */
-export const REMOTE_LEAN_EASE_MS = 300;
+export const PHONE_CONTROLLER_LEAN_EASE_MS = 300;
 
 const NAV_BUTTONS = [[1, 12], [2, 13], [4, 14], [8, 15], [128, 9]];
 const _PRESSED = Object.freeze({ pressed: true, touched: true, value: 1 });
@@ -200,7 +200,7 @@ export function mergePhoneNavPad(real, nav, swapAB) {
   if (nav & 16) buttons[swapAB ? 1 : 0] = _PRESSED;   // OK = A
   if (nav & 32) buttons[swapAB ? 0 : 1] = _PRESSED;   // Back = B
   return {
-    id: real ? real.id : 'Phone remote',
+    id: real ? real.id : 'Phone controller',
     index: real ? real.index : -1,
     connected: true,
     mapping: 'standard',
@@ -1399,7 +1399,7 @@ export class InputManager {
   /** A dropped phone's last lean, fading into whatever steers now. */
   _eased(key, live) {
     const e = this._leanEase;
-    const f = 1 - (performance.now() - e.t0) / REMOTE_LEAN_EASE_MS;
+    const f = 1 - (performance.now() - e.t0) / PHONE_CONTROLLER_LEAN_EASE_MS;
     if (f <= 0) { this._leanEase = null; return live; }
     return e[key] * f + live * (1 - f);
   }

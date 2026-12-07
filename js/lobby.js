@@ -1012,7 +1012,7 @@ export class Lobby {
     // The garage lives in Slingshot only (no lobby button).
 
     // On a phone, the phone IS the controller: no WebHID pairing (phones have
-    // no WebHID) and no "phone as controller" (that's a remote for a big screen).
+    // no WebHID) and no "phone as controller" (that is for a big screen).
     if (isMobile) {
       for (const id of ['btn-mode-connect-hid', 'btn-mode-connect-hid-hint', 'btn-mode-phone', 'set-phone', 'btn-host-room-code', 'host-join-qr', 'btn-versus-join-phone']) {
         const el = document.getElementById(id);

@@ -35,7 +35,7 @@
 import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 import { steamTypeForGamepad } from './input-manager.js';
 import { slotIn, slotHasController } from './controller-places.js';
-import { PLAYER_COLORS } from './remote/pad-protocol.js';
+import { PLAYER_COLORS } from './phone-controller/pad-protocol.js';
 
 export const CONTROLLER_OVERLAY_PREF = 'tandemonium_controller_overlay';
 

@@ -1,15 +1,15 @@
 // #562 · phones as controllers for extra seats: PhoneEntry / PhonePool, all
-// on seats of one shared pad room (one QR for every phone).
+// phone controllers of one shared pad room (one QR for every phone).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PhoneEntry, PhonePool, makePhoneSynthetic, applyNavToSynthetic } from '../../js/remote/phone-entry.js';
-import { NAV } from '../../js/remote/pad-protocol.js';
+import { PhoneEntry, PhonePool, makePhoneSynthetic, applyNavToSynthetic } from '../../js/phone-controller/phone-entry.js';
+import { NAV } from '../../js/phone-controller/pad-protocol.js';
 
-/** A stand-in PadSeat: records calls, lets the test drive status and frames. */
-function fakeSeat(n, opts) {
+/** A stand-in PhoneControllerHost: records calls, lets the test drive status and frames. */
+function fakePhoneController(n, opts) {
   const h = {
     n, opts, link: null, status: 'idle', mode: 'menu', label: opts.label, cues: [], closed: false, opened: 0,
-    open() { h.opened++; h.link = 'https://x/remote/?pad=ROOM&seat=2&seats=2,3,4#k=join'; h.status = 'waiting'; return Promise.resolve(h.link); },
+    open() { h.opened++; h.link = 'https://x/phone/?code=ROOM&phoneController=2&phoneControllers=2,3,4#k=join'; h.status = 'waiting'; return Promise.resolve(h.link); },
     close() { h.closed = true; h.status = 'idle'; },
     setMode(m) { h.mode = m; },
     cue(c) { h.cues.push(c); },
@@ -30,8 +30,8 @@ function pool(extra = {}) {
   const events = [];
   let rotations = 0;
   const p = new PhonePool({
-    makeInput: fakeInput, makeSeat: fakeSeat,
-    joinLink: ({ play } = {}) => 'https://x/remote/?pad=ROOM&seat=2&seats=2,3,4' + (play ? '&play=1' : '') + '#k=join',
+    makeInput: fakeInput, makePhoneController: fakePhoneController,
+    joinLink: ({ play } = {}) => 'https://x/phone/?code=ROOM&phoneController=2&phoneControllers=2,3,4' + (play ? '&play=1' : '') + '#k=join',
     rotateJoin: () => { rotations++; },
     onDrop: (e) => events.push(['drop', e.n]), onReturn: (e) => events.push(['return', e.n]), onPause: (e) => events.push(['pause', e.n]),
     ...extra,
@@ -49,10 +49,10 @@ test('synthetic: OK is button 0, Back 1, D-pad 12-15, pedals on the triggers', (
   assert.equal(gp.mapping, 'standard');
 });
 
-test('entry: its seat is the relay seat of its number; presence drives the seat input', () => {
+test('entry: it is the phone controller of its number in the pad room; presence drives its input', () => {
   let arrived = 0;
-  const e = new PhoneEntry(3, { makeInput: fakeInput, makeSeat: fakeSeat, onArrive: () => arrived++ });
-  assert.equal(e.host.n, 3, 'Phone 3 is seat 3 of the shared room');
+  const e = new PhoneEntry(3, { makeInput: fakeInput, makePhoneController: fakePhoneController, onArrive: () => arrived++ });
+  assert.equal(e.host.n, 3, 'Phone 3 is phone controller 3 of the shared room');
   assert.equal(e.identity.name, 'Phone 3');
   assert.equal(e.input.phonePresent, false);
   e.host.connect();
@@ -65,7 +65,7 @@ test('entry: its seat is the relay seat of its number; presence drives the seat 
 });
 
 test('entry: a button held when the phone joined is not a fresh press', () => {
-  const e = new PhoneEntry(2, { makeInput: fakeInput, makeSeat: fakeSeat });
+  const e = new PhoneEntry(2, { makeInput: fakeInput, makePhoneController: fakePhoneController });
   e.host.connect();
   e.host.frame(NAV.ok);
   assert.equal(e.hasFreshButtonPress(), false);   // first look snapshots OK as held
@@ -76,7 +76,7 @@ test('entry: a button held when the phone joined is not a fresh press', () => {
 });
 
 test('entry: attach hands over the input and relabels the phone; release gives it back', () => {
-  const e = new PhoneEntry(3, { makeInput: fakeInput, makeSeat: fakeSeat });
+  const e = new PhoneEntry(3, { makeInput: fakeInput, makePhoneController: fakePhoneController });
   const input = e.attach('Player 2');
   assert.equal(input, e.input);
   assert.equal(e.attached, true);
@@ -86,22 +86,22 @@ test('entry: attach hands over the input and relabels the phone; release gives i
   assert.equal(e.host.label, 'Phone 3');
 });
 
-test('pool: offering opens every free seat at once, behind ONE join link that stays put', async () => {
+test('pool: offering opens every free phone number at once, behind ONE join link that stays put', async () => {
   const { p } = pool();
   const first = p.setOffering(true);
   assert.equal(first.n, 2);
-  assert.deepEqual([...p.entries.keys()], [2, 3, 4], 'seats 2..4 all open');
+  assert.deepEqual([...p.entries.keys()], [2, 3, 4], 'phone controllers 2..4 all open');
   for (const e of p.entries.values()) assert.equal(e.host.opened, 1);
   await flush();
   const link = p.joinLink();
-  assert.match(link, /seats=2,3,4/);
+  assert.match(link, /phoneControllers=2,3,4/);
   p.entries.get(2).host.connect();
-  assert.equal(p.pending.n, 3, 'the next free seat');
+  assert.equal(p.pending.n, 3, 'the next free phone number');
   assert.equal(p.joinLink(), link, 'the QR does not change after a join');
   p.entries.get(3).host.connect();
   p.entries.get(4).host.connect();
   assert.equal(p.pending, null, 'phones 2-4 all out');
-  assert.equal(p.joinLink(), null, 'no QR once every seat is taken');
+  assert.equal(p.joinLink(), null, 'no QR once every phone number is taken');
   assert.deepEqual(p.presentableEntries().map((e) => e.n), [2, 3, 4]);
 });
 
@@ -113,7 +113,7 @@ test('pool: the join link offers "Play on this phone" only when asked (#563)', a
   assert.match(p.joinLink({ play: true }), /play=1/);
 });
 
-test('pool: stopping the offer closes the unjoined seats and retires the QR; joined phones stay', () => {
+test('pool: stopping the offer closes the ones no phone joined and retires the QR; joined phones stay', () => {
   const { p, rotations } = pool();
   p.setOffering(true);
   const a = p.entries.get(2);
@@ -160,13 +160,13 @@ test('pool: mode and cues reach the phones (cues only seated ones)', () => {
   p.cue('go');
   assert.deepEqual(a.host.cues, ['go']);
   assert.deepEqual(b.host.cues, []);
-  // A seat opened mid-ride starts in the pool's mode.
+  // A phone controller opened mid-ride starts in the pool's mode.
   p.remove(b);
   p.offer();
   assert.equal(p.entries.get(3).host.mode, 'ride');
 });
 
-test('pool: a phone that chose "Play on this phone" is no controller, and its seat goes back on offer when it leaves (#563)', () => {
+test('pool: a phone that chose "Play on this phone" is no controller, and its number goes back on offer when it leaves (#563)', () => {
   const { p, events } = pool();
   p.setOffering(true);
   const a = p.entries.get(2);
@@ -179,7 +179,7 @@ test('pool: a phone that chose "Play on this phone" is no controller, and its se
   assert.deepEqual(p.joinedEntries(), []);
   a.host.drop();   // it went to the game's join link
   assert.equal(a.host.closed, true);
-  assert.notEqual(p.entries.get(2), a, 'seat 2 is offered afresh');
+  assert.notEqual(p.entries.get(2), a, 'number 2 is offered afresh');
   assert.equal(p.entries.get(2).everJoined, false);
   assert.deepEqual(events, [], 'not reported as a seated phone dropping');
 });

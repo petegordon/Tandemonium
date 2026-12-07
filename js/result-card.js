@@ -176,7 +176,7 @@ function featheredLogo(logo, sx, sy, sw, sh, dw, dh) {
   return c;
 }
 
-/** The House Tandem controller mark (remote/img/housetandem-controller.svg, viewBox ±400×260), centred at 0,0. */
+/** The House Tandem controller mark (phone/img/housetandem-controller.svg, viewBox ±400×260), centred at 0,0. */
 function drawControllerMark(g, colors = {}) {
   const ring = colors.ring || C.green;
   g.save();

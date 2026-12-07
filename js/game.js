@@ -128,8 +128,8 @@ const VERSUS_LANE_M = 1.1;
 import { isDemoEdition, getEditionRules, nextAllowedLevel, dailyRideGate } from './edition.js';
 import { nextBikeGoal, nextBikeGoalText } from './bike-unlocks.js';   // #736
 import { mergeRoomRules, partnerFromProfile } from './edition.js'; // PR #397 M1
-import { installPhonePadUI } from './remote/phone-pad-ui.js'; // phone controller (#421)
-import { installPhonePoolUI } from './remote/phone-pool-ui.js'; // more phones for co-op / versus (#562)
+import { installPhonePadUI } from './phone-controller/phone-pad-ui.js'; // phone controller (#421)
+import { installPhonePoolUI } from './phone-controller/phone-pool-ui.js'; // more phones for co-op / versus (#562)
 import { cleanRemote } from './remote-safe.js'; // partner data: no markup, real numbers (security)
 
 // #421 · game states where a phone controller shows its pedals (else its menu pad).

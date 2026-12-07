@@ -1,5 +1,5 @@
 // DB-04 · the pad relay's rate limits: the same two rules as the API
-// (wrangler-pad.toml): 30 connects a minute per seat of a room, 300 a minute
+// (wrangler-pad.toml): 30 connects a minute per role of a room, 300 a minute
 // per IP. Drives the Worker's own fetch handler (worker/pad-relay.js) with
 // counting stand-ins for the bindings and a stand-in Durable Object namespace
 // that counts what reaches it.
@@ -54,17 +54,17 @@ test('a venue: 20 games and 60 phones on one IP, each connecting a few times, al
   for (let g = 0; g < 20; g++) {
     const code = freshCode();
     for (let k = 0; k < 3; k++) statuses.push((await relay.fetch(padReq('192.0.2.50', code, 'host'), env)).status);
-    for (const seat of ['pad-2', 'pad-3', 'pad-4']) for (let k = 0; k < 3; k++) statuses.push((await relay.fetch(padReq('192.0.2.50', code, seat), env)).status);
+    for (const role of ['phone-controller-2', 'phone-controller-3', 'phone-controller-4']) for (let k = 0; k < 3; k++) statuses.push((await relay.fetch(padReq('192.0.2.50', code, role), env)).status);
   }
   assert.equal(statuses.length, 240);
   assert.ok(statuses.every((s) => s === 200), 'nobody refused');
 });
 
-test("one seat redialling in a loop is cut off after 30 a minute; the room's other seats are not", async () => {
+test("one phone controller redialling in a loop is cut off after 30 a minute; the room's other roles are not", async () => {
   const env = envFor();
   const code = freshCode();
   const statuses = [];
-  for (let i = 0; i < 31; i++) statuses.push((await relay.fetch(padReq('192.0.2.10', code, 'pad-2'), env)).status);
+  for (let i = 0; i < 31; i++) statuses.push((await relay.fetch(padReq('192.0.2.10', code, 'phone-controller-2'), env)).status);
   assert.equal(statuses.filter((s) => s === 429).length, 1, 'the 31st redial is refused');
   assert.equal((await relay.fetch(padReq('192.0.2.10', code, 'host'), env)).status, 200, 'the game in the same room still connects');
 });
@@ -91,4 +91,21 @@ test('a bad code is refused before the limiters count it', async () => {
   const res = await relay.fetch(new Request('https://relay.test/pad?code=!!&role=host', { headers: { 'CF-Connecting-IP': '203.0.113.7' } }), env);
   assert.equal(res.status, 400);
   assert.equal(counted, 0);
+});
+
+// lab #188 · the wire names changed, and every deploy updates the game, the phone page and the
+// relay together. A page left open from before a deploy still dials with the role it knows.
+test('a role this version does not know is refused before the limiters and the room', async () => {
+  let counted = 0;
+  const counter = { limit: async () => { counted++; return { success: true }; } };
+  for (const role of ['pad-1', 'pad-4', 'remote', 'phone-controller-0', 'phone-controller-5', 'phone-controller', 'player', '']) {
+    const env = { PAD_IP_LIMITER: counter, PAD_PLAYER_LIMITER: counter, PAD_ROOM: roomNamespace() };
+    const res = await relay.fetch(padReq('203.0.113.7', freshCode(), role), env);
+    assert.equal(res.status, 400, JSON.stringify(role));
+    assert.equal(env.PAD_ROOM.reached, 0, JSON.stringify(role) + ' reaches no room');
+  }
+  const env = { PAD_IP_LIMITER: counter, PAD_PLAYER_LIMITER: counter, PAD_ROOM: roomNamespace() };
+  const noRole = await relay.fetch(new Request('https://relay.test/pad?code=' + freshCode(), { headers: { 'CF-Connecting-IP': '203.0.113.7' } }), env);
+  assert.equal(noRole.status, 400, 'no role at all');
+  assert.equal(counted, 0, 'none of them is counted');
 });

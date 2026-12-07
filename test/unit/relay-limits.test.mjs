@@ -39,7 +39,7 @@ test('worker deploys wait for the unit tests and follow what the Workers bundle'
   const yml = fs.readFileSync(new URL('../../.github/workflows/deploy-workers.yml', import.meta.url), 'utf8');
   assert.match(yml, /deploy:\s*\r?\n\s*needs: test/);
   assert.match(yml, /node --test "test\/unit\/\*\.test\.mjs"/);
-  for (const p of ['worker/**', 'js/remote/pad-protocol.js', 'shared/rooms-relay/**', 'js/tourist-costs.js']) {
+  for (const p of ['worker/**', 'js/phone-controller/pad-protocol.js', 'shared/rooms-relay/**', 'js/tourist-costs.js']) {
     assert.ok(yml.includes(`'${p}'`), p);
   }
   // Every file outside worker/ that a Worker imports is in the filter.

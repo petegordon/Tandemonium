@@ -4,42 +4,42 @@
 // ============================================================
 //
 // Opens a pad room on the pad relay (worker/pad-relay.js), registers the
-// pairing secret for a seat, and turns the phone's input frames into calls on
-// that seat's InputManager: feedPhoneTilt() for steering, setPhonePedals()
-// for the pedal halves. The tilt pipeline itself (calibration, drift, curve)
-// is the InputManager's, so a remote phone steers exactly like a phone
-// playing the game.
+// keys that let a phone in as one of the room's phone controllers, and turns
+// the phone's input frames into calls on an InputManager: feedPhoneTilt()
+// for steering, setPhonePedals() for the pedal halves. The tilt pipeline
+// itself (calibration, drift, curve) is the InputManager's, so a phone
+// controller steers exactly like a phone playing the game.
 //
 // Phase 2: the game tells us whether it's in menus or riding (setMode); in
-// menu mode the phone's held buttons become a gamepad on the seat's
-// InputManager (setPhoneNav). The phone's own layout never changes. A phone
-// that said hello (v2+, #454) is told the mode only so it can send less in
-// menus (on change plus a heartbeat); one that didn't is sent nothing new.
+// menu mode the phone's held buttons become a gamepad on its InputManager
+// (setPhoneNav). The phone's own layout never changes. A phone that said
+// hello (#454) is told the mode so it can send less in menus (on change plus
+// a heartbeat).
 //
-// Single-use QR (#454), when the relay and the phone both speak v2+: a phone
-// that joins with the QR's secret is given its own key over the relay
-// ({type:'rekey', k}). Once it acks ({type:'rekeyed', k}) the host registers
-// that key and moves the QR to a new secret ({type:'pair'}), so the old QR no
-// longer opens the seat, while the paired phone reconnects with its key. A
-// phone joining with the QR while another phone holds a key is a takeover:
-// the old phone's key is revoked and onTakeover fires. With an older relay or
-// phone none of this happens, and the QR keeps working as before.
+// Single-use QR (#454): a phone that joins with the QR's secret is given its
+// own key over the relay ({type:'rekey', k}). Once it acks
+// ({type:'rekeyed', k}) the host registers that key and moves the QR to a new
+// secret ({type:'phone-controller-key'}), so the old QR no longer lets a
+// phone in, while the phone that holds the key reconnects with it. A phone
+// joining with the QR while another phone holds a key is a takeover: the old
+// phone's key is revoked and onTakeover fires.
 //
-// Several seats, one room (#562). The relay has seats 1..4, each with its own
-// secrets and seat-tagged frames. PhonePadHost is the room (one socket, one
-// code) AND its seat 1, Player 1's phone, with the same API as before. More
-// seats come from addSeat(n): each a PadSeat with its own input, pairing,
-// drop and reconnect. Seats 2..4 are JOIN seats and share one QR:
-//   - while a join seat is free, it is registered with the room's join secret
-//     (joinLink), so one QR on screen opens every free seat; the phone tries
-//     seats 2, 3, 4 in order until one opens;
-//   - the moment a phone takes a join seat ('pad-joined' via 'qr'), that seat
-//     moves to a secret of its own ('pair' never drops the phone), so the next
-//     phone to scan the same QR lands on the next free seat, not this one;
-//   - then the #454 rekey gives the phone its own key, as for seat 1.
+// Several phone controllers, one room (#562). The relay has phone controllers
+// 1..4, each with its own secrets, and frames marked with its number.
+// PhonePadHost is the room (one socket, one code) AND its phone controller 1,
+// Player 1's phone. More come from addPhoneController(n): each a
+// PhoneControllerHost with its own input, keys, drop and reconnect. Numbers
+// 2..4 use the JOIN link and share one QR:
+//   - while one of them is free, it is registered with the room's join secret
+//     (joinLink), so one QR on screen opens every free one; the phone tries
+//     2, 3, 4 in order until one opens;
+//   - the moment a phone takes one ('phone-controller-joined' via 'qr-key'),
+//     it moves to a secret of its own (setting keys never drops the phone), so
+//     the next phone to scan the same QR lands on the next free one, not this;
+//   - then the #454 rekey gives the phone its own key, as for number 1.
 // The join QR stays the same while it is offered; rotateJoin() retires it.
 //
-// #563 · a phone on a join seat may ask {type:'open-room'}: if the game allows
+// #563 · a phone that came in by the join link may ask {type:'open-room'}: if the game allows
 // it now (allowPlay) the room's onOpenRoom opens the RIDE TOGETHER room and we
 // reply {type:'room', code, url}, else {type:'room', error}.
 // ============================================================
@@ -47,7 +47,8 @@
 import {
   DEFAULT_PAD_RELAY, padSocketUrl, makePadCode, makePadSecret, sha256hex,
   buildPadLink, decodeFrame, counterDelta, isNewerSeq, NAV, MENU_NAV_MASK, PAD_CUES,
-  relayOverrideAllowed, PAD_PROTOCOL, peerVersion, JOIN_SEATS, seatColor,
+  relayOverrideAllowed, PAD_PROTOCOL, peerVersion, JOIN_PHONE_CONTROLLERS, playerColor,
+  HOST_ROLE, VIA_QR_KEY, VIA_PHONE_CONTROLLER_KEY,
 } from './pad-protocol.js';
 
 /** No frame for this long (while the game is running freely) = the phone is gone. */
@@ -69,7 +70,7 @@ const CONNECT_TIMEOUT_MS = 8000;
  *  code after ours expired): make a new code. */
 const REFUSED_TRIES = 4;
 
-/** A hash nobody holds the secret for: registering it closes a seat to every phone. */
+/** A hash nobody holds the secret for: registering it closes a phone controller to every phone. */
 const deadHash = () => makePadSecret() + makePadSecret();
 
 /**
@@ -77,36 +78,37 @@ const deadHash = () => makePadSecret() + makePadSecret();
  */
 
 /**
- * @typedef {object} SeatOptions
- * @property {any} input  the seat's InputManager
- * @property {number} [seat]
+ * @typedef {object} PhoneControllerOptions
+ * @property {any} input  the InputManager this phone controller feeds
+ * @property {number} [number]  which of the room's phone controllers this is (1..4)
  * @property {(status: PadStatus) => void} [onStatus]
  * @property {() => void} [onRecenter]
  * @property {() => void} [onPause]   the phone's Pause button while riding
  * @property {() => void} [onDrop]    a connected phone went away
  * @property {() => void} [onReturn]  ...and came back
- * @property {(link: string) => void} [onLink]  the seat's QR link changed: redraw it
- * @property {() => void} [onTakeover]  another phone took this seat over with the QR
+ * @property {(link: string) => void} [onLink]  its QR link changed: redraw it
+ * @property {() => void} [onTakeover]  another phone took this phone controller over with the QR
  * @property {(on: boolean) => void} [onHandOff]  the phone asked to play on itself (true), or that failed (false) (#563)
- * @property {string} [label]  what the phone shows as its seat (default "Player <seat>")
- * @property {string} [note]   a line the phone shows when it is seated: where to look (#562)
+ * @property {string} [label]  what the phone shows as its player (default "Player <number>")
+ * @property {string} [note]   a line the phone shows once it has joined: where to look (#562)
  * @property {(f: import('./pad-protocol.js').PadFrame, nav: number) => void} [onFrame]
  *   #562: every applied frame, with the menu buttons held (latch removed)
  */
 
-/** One seat of a pad room: its phone, its secrets, its InputManager. */
-export class PadSeat {
+/** The game's end of one phone controller of a pad room: its phone, its secrets, its InputManager. */
+export class PhoneControllerHost {
   /**
    * @param {PhonePadHost|null} room  (null only while PhonePadHost builds itself)
-   * @param {SeatOptions & {joinSeat?: boolean}} opts
+   * @param {PhoneControllerOptions & {usesJoinLink?: boolean}} opts
    */
-  constructor(room, { input, seat = 1, onStatus, onRecenter, onPause, onDrop, onReturn, onLink, onTakeover, onHandOff, label, note, onFrame, joinSeat = false }) {
+  constructor(room, { input, number = 1, onStatus, onRecenter, onPause, onDrop, onReturn, onLink, onTakeover, onHandOff, label, note, onFrame, usesJoinLink = false }) {
     /** @type {PhonePadHost} */
     this.room = /** @type {any} */ (room);
     this.input = input;
-    this.seat = seat;
-    /** #562: a join seat (2..4) registers the room's shared join QR while it is free. */
-    this.joinSeat = joinSeat;
+    /** Which of the room's phone controllers this is, 1..4: `phoneController` on the wire. */
+    this.number = number;
+    /** #562: one that uses the join link (2..4) registers the room's shared join QR while it is free. */
+    this.usesJoinLink = usesJoinLink;
     this.label = label || null;
     this.note = note || null;
     this.onFrame = onFrame || null;
@@ -118,11 +120,11 @@ export class PadSeat {
     this.onLink = onLink || null;
     this.onTakeover = onTakeover || null;
     this.onHandOff = onHandOff || null;
-    // #454 versions: 1 = the other side never said hello (an older build).
+    // #454 versions: 1 = this phone hasn't said hello yet.
     this.phoneVersion = 1;
-    this.takeovers = 0;       // times another phone took the seat (debug aid)
-    this._padVia = null;      // how the seat's phone joined: 'qr' | 'paired' | null (old relay)
-    this._phoneHash = null;   // SHA-256 of the key the seat's phone holds (single-use QR)
+    this.takeovers = 0;       // times another phone took this one over (debug aid)
+    this._via = null;         // how the phone joined: 'qr-key' | 'phone-controller-key' | null (none yet)
+    this._phoneHash = null;   // SHA-256 of the key the phone holds (single-use QR)
     this._rekey = null;       // a key offered to the phone, not yet acked
     /** @type {'menu'|'ride'} */
     this.mode = 'menu';
@@ -147,50 +149,50 @@ export class PadSeat {
     // #562
     this._active = false;    // registered with the relay (opened, not closed)
     this._retired = false;   // closed: anything its phone still sends is ignored
-    this._offered = false;   // registered with the room's join secret (free join seat)
-    this._claimNext = null;  // the secret a join seat moves to when a phone takes it
+    this._offered = false;   // registered with the room's join secret (free, on the join link)
+    this._ownSecretNext = null;  // the secret it moves to when a phone takes it off the join link
     /** #563: the phone asked to play on itself; it isn't a controller. */
     this.handedOff = false;
   }
 
   /**
-   * Start (or keep) this seat in the pad room and return the link for its
-   * phone (a join seat's is the room's shared join link). A second call while
+   * Start (or keep) this phone controller in the pad room and return the link for its
+   * phone (the room's shared join link, if it uses that). A second call while
    * opening gets the same link; null if close() came first.
    * @returns {Promise<string|null>}
    */
   open() {
     if (this._active && this.link) return Promise.resolve(this.link);
-    if (!this._opening) this._opening = this._openSeat().finally(() => { this._opening = null; });
+    if (!this._opening) this._opening = this._openPhoneController().finally(() => { this._opening = null; });
     return this._opening;
   }
 
-  async _openSeat() {
+  async _openPhoneController() {
     this._retired = false;
     if (!(await this.room._ensureRoom())) return null;
     if (this._retired) return null;
     if (!(await this._freshSecrets())) return null;
     this._active = true;
     this._lastCheckAt = performance.now();
-    this._sendPairing();
+    this._sendKeys();
     const ws = this.room._ws;
     if (!this._phoneHere) this._setStatus(ws && ws.readyState === 1 ? 'waiting' : 'connecting');
     return this.link;
   }
 
   /**
-   * New secrets for this seat (a free join seat takes the room's join secret)
+   * New secrets for this phone controller (a free one on the join link takes the room's join secret)
    * and the link for them. False if closed meanwhile.
    */
   async _freshSecrets() {
     const room = this.room;
-    if (this.joinSeat) {
+    if (this.usesJoinLink) {
       const [join, next] = await Promise.all([room._ensureJoin(), newSecret()]);
       if (room._closed || this._retired || !join) return false;
       this._secret = join.secret;
       this._hash = join.hash;
       this._offered = true;
-      this._claimNext = next;
+      this._ownSecretNext = next;
     } else {
       const s = await newSecret();
       if (room._closed || this._retired) return false;
@@ -200,7 +202,7 @@ export class PadSeat {
     }
     this._phoneHash = null;
     this._rekey = null;
-    this._padVia = null;
+    this._via = null;
     this._seen = false;
     this._buildLink();
     return true;
@@ -210,17 +212,17 @@ export class PadSeat {
     const room = this.room;
     if (this._offered) { this.link = room.joinLink(); return; }
     const override = room.relay !== DEFAULT_PAD_RELAY ? room.relay : null;
-    this.link = buildPadLink(room.siteBase, /** @type {string} */ (room.code), this.seat, /** @type {string} */ (this._secret), { relay: override });
+    this.link = buildPadLink(room.siteBase, /** @type {string} */ (room.code), this.number, /** @type {string} */ (this._secret), { relay: override });
   }
 
-  /** Register this seat's secrets: 'pair' (QR + phone key) on a v2+ relay, else the old 'allow'. */
-  _sendPairing() {
+  /** Register this phone controller's two key hashes with the relay: the QR's, and the phone's own (or none). */
+  _sendKeys() {
     const ws = this.room._ws;
     if (!ws || ws.readyState !== 1 || !this._hash) return;
-    const msg = this.room.relayVersion >= 2
-      ? { type: 'pair', seat: this.seat, qr: this._hash, phone: this._phoneHash }
-      : { type: 'allow', seat: this.seat, hash: this._hash };
-    ws.send(JSON.stringify(msg));
+    ws.send(JSON.stringify({
+      type: 'phone-controller-key', phoneController: this.number,
+      qrKeyHash: this._hash, phoneControllerKeyHash: this._phoneHash,
+    }));
   }
 
   /** Give the phone that joined with the QR its own key (it acks with 'rekeyed'). */
@@ -228,9 +230,9 @@ export class PadSeat {
     const k = makePadSecret();
     const qr = makePadSecret();
     const [kHash, qrHash] = await Promise.all([sha256hex(k), sha256hex(qr)]);
-    if (this.room._closed || this._retired || this._padVia !== 'qr') return;
+    if (this.room._closed || this._retired || this._via !== VIA_QR_KEY) return;
     this._rekey = { k, kHash, qr, qrHash };
-    this.sendToPad({ type: 'rekey', k });
+    this.sendToPhoneController({ type: 'rekey', k });
   }
 
   /** The phone stored its key: register it and move the QR to a fresh secret. */
@@ -241,41 +243,40 @@ export class PadSeat {
     this._secret = r.qr;
     this._hash = r.qrHash;
     this._offered = false;
-    this._padVia = 'paired';
+    this._via = VIA_PHONE_CONTROLLER_KEY;
     this._buildLink();
-    this._sendPairing();
+    this._sendKeys();
     if (this.onLink && this.link) this.onLink(this.link);
   }
 
-  /** A phone joined with the QR while another phone held the seat's key. */
+  /** A phone joined with the QR while another phone held this phone controller's key. */
   _takenOver() {
     this.takeovers++;
     this._phoneHash = null;   // the old phone's key stops working
-    this._sendPairing();
+    this._sendKeys();
     if (this.onTakeover) this.onTakeover();
   }
 
   /**
-   * #562 · a phone took this free join seat with the shared QR: the seat moves
+   * #562 · a phone took this free phone controller with the shared QR: it moves
    * to a secret of its own at once, so the next phone scanning the same QR
-   * can't land here. ('pair' keeps the phone; an old relay's 'allow' would
-   * drop it, so there the seat keeps the join secret.)
+   * can't land here. (Setting keys never drops the phone.)
    */
-  _claim() {
+  _leaveJoinLink() {
     this._offered = false;
-    if (this.seat === 1) this.joinSeat = false;   // #848 · Player 1's phone: its own seat from here on
-    const next = this._claimNext;
-    this._claimNext = null;
-    if (!next || this.room.relayVersion < 2) return;
+    if (this.number === 1) this.usesJoinLink = false;   // #848 · Player 1's phone: its own link from here on
+    const next = this._ownSecretNext;
+    this._ownSecretNext = null;
+    if (!next) return;
     this._secret = next.secret;
     this._hash = next.hash;
     this._phoneHash = null;
     this._buildLink();
-    this._sendPairing();
+    this._sendKeys();
   }
 
   /**
-   * #848 · the phone on this join seat is gone: the seat goes back on the shared QR, and the
+   * #848 · the phone that came in by the join link is gone: this phone controller goes back on the shared QR, and the
    * phone's old key stops working. The room stays open.
    */
   async reoffer() {
@@ -283,13 +284,13 @@ export class PadSeat {
     this._dropped = false;
     this.phoneVersion = 1;
     if (!(await this._freshSecrets())) return;
-    this._sendPairing();
+    this._sendKeys();
     this._setStatus('waiting');
   }
 
   /**
-   * Let this seat go: its phone is told goodbye, its secrets stop working and
-   * its input is released. The room closes once no seat is open.
+   * Let this phone controller go: its phone is told goodbye, its secrets stop working and
+   * its input is released. The room closes once none is open.
    */
   close() {
     const room = this.room;
@@ -300,12 +301,12 @@ export class PadSeat {
     this._dropped = false;
     this.handedOff = false;
     // Tell the phone it's done, so it stops waiting (and lets the room expire).
-    this.sendToPad({ type: 'bye' });
-    // Other seats keep the room open: make sure nothing can open this one.
-    if (wasActive && !room._closed && room._activeSeats().length) {
+    this.sendToPhoneController({ type: 'bye' });
+    // Other phone controllers keep the room open: make sure nothing can open this one.
+    if (wasActive && !room._closed && room._activePhoneControllers().length) {
       this._hash = deadHash();
       this._phoneHash = null;
-      this._sendPairing();
+      this._sendKeys();
     }
     this._release();
     this.link = null;
@@ -313,12 +314,12 @@ export class PadSeat {
     this._hash = null;
     this._phoneHash = null;
     this._rekey = null;
-    this._padVia = null;
+    this._via = null;
     this._offered = false;
-    this._claimNext = null;
+    this._ownSecretNext = null;
     this.phoneVersion = 1;
     this._setStatus('idle');
-    room._seatClosed(this);
+    room._phoneControllerClosed(this);
   }
 
   get connected() { return this.status === 'connected'; }
@@ -333,29 +334,29 @@ export class PadSeat {
     this._navLatched = this._last ? this._last.nav : 0;
     if (this._phoneHere) this.input.setPhoneNav(mode === 'menu', 0);
     // #454: only a phone that said hello is told (it sends less in menus).
-    if (this.phoneVersion >= 2) this.sendToPad({ type: 'mode', mode });
+    if (this.phoneVersion >= 2) this.sendToPhoneController({ type: 'mode', mode });
   }
 
   /** A short sound/buzz on the phone. @param {string} cue */
   cue(cue) {
-    if (this._phoneHere && PAD_CUES.includes(cue)) this.sendToPad({ type: 'cue', cue });
+    if (this._phoneHere && PAD_CUES.includes(cue)) this.sendToPhoneController({ type: 'cue', cue });
   }
 
-  /** Send a control message to this seat's phone. */
-  sendToPad(msg) {
+  /** Send a control message to this phone controller's phone. */
+  sendToPhoneController(msg) {
     const ws = this.room._ws;
     if (ws && ws.readyState === 1) {
-      ws.send(JSON.stringify({ type: 'to-pad', seat: this.seat, msg }));
+      ws.send(JSON.stringify({ type: 'to-phone-controller', phoneController: this.number, msg }));
     }
   }
 
-  /** The relay says a phone is on this seat (it joined, or our socket reconnected). @param {unknown} rawVia */
-  _padJoined(rawVia) {
-    const via = rawVia === 'qr' || rawVia === 'paired' ? rawVia : null;
-    if (via === 'qr' && this._offered) this._claim();
-    else if (via === 'qr' && this._phoneHash) this._takenOver();
+  /** The relay says a phone is here as this phone controller (it joined, or our socket reconnected). @param {unknown} rawVia */
+  _phoneControllerJoined(rawVia) {
+    const via = rawVia === VIA_QR_KEY || rawVia === VIA_PHONE_CONTROLLER_KEY ? rawVia : null;
+    if (via === VIA_QR_KEY && this._offered) this._leaveJoinLink();
+    else if (via === VIA_QR_KEY && this._phoneHash) this._takenOver();
     this._seen = true;
-    this._padVia = via;
+    this._via = via;
     this._rekey = null;
     this.phoneVersion = 1;   // until this phone says hello
     this._last = null;
@@ -365,14 +366,14 @@ export class PadSeat {
     else this._arrive();
   }
 
-  /** JSON from the seat's phone (via the relay's from-pad). @param {any} msg */
-  _onPadMessage(msg) {
+  /** JSON from the phone (via the relay's from-phone-controller). @param {any} msg */
+  _onPhoneControllerMessage(msg) {
     if (!msg || typeof msg !== 'object') return;
-    if (msg.type === 'hello') {
+    if (msg.type === 'phone-controller-hello') {
       this.phoneVersion = peerVersion(msg);
-      this.sendToPad({ type: 'hello', v: PAD_PROTOCOL });
-      if (this.phoneVersion >= 2) this.sendToPad({ type: 'mode', mode: this.mode });
-      if (this._padVia === 'qr' && this.room.relayVersion >= 2 && this.phoneVersion >= 2) this._offerKey();
+      this.sendToPhoneController({ type: 'hello', v: PAD_PROTOCOL });
+      if (this.phoneVersion >= 2) this.sendToPhoneController({ type: 'mode', mode: this.mode });
+      if (this._via === VIA_QR_KEY && this.phoneVersion >= 2) this._offerKey();
     } else if (msg.type === 'rekeyed' && this._rekey && msg.k === this._rekey.k) {
       this._keyAcked();
     } else if (msg.type === 'open-room') {
@@ -382,8 +383,8 @@ export class PadSeat {
 
   /** @param {import('./pad-protocol.js').PadFrame} f */
   _applyFrame(f) {
-    // #562: a seat only listens to a phone the relay announced since it opened
-    // (not one left over from before the seat was given back).
+    // #562: a phone controller only listens to a phone the relay announced since it opened
+    // (not one left over from before it was given back).
     if (!this._seen && this.room !== /** @type {any} */ (this)) return;
     const prev = this._last;
     if (prev && !isNewerSeq(prev.seq, f.seq)) return;   // late / duplicate
@@ -457,15 +458,15 @@ export class PadSeat {
     if (this._dropped) { this._dropped = false; if (this.onReturn) this.onReturn(); }
   }
 
-  /** Tell the phone its seat. */
+  /** Tell the phone which player it is. */
   _greet() {
-    const label = this.label || ('Player ' + this.seat);
-    const msg = { type: 'seat', seat: this.seat, label, color: seatColor(label) };   // #848
+    const label = this.label || ('Player ' + this.number);
+    const msg = { type: 'phone-controller-label', phoneController: this.number, label, color: playerColor(label) };   // #848
     if (this.note) /** @type {any} */ (msg).note = this.note;
-    this.sendToPad(msg);
+    this.sendToPhoneController(msg);
   }
 
-  /** #562 · change what the phone shows as its seat (e.g. once it sits down). @param {string} label */
+  /** #562 · change what the phone shows as its player (e.g. once it takes a seat on a bike). @param {string} label */
   setLabel(label) {
     if (label === this.label) return;
     this.label = label;
@@ -503,12 +504,12 @@ async function newSecret() {
 }
 
 /**
- * The pad room (one relay socket, one code) and its seat 1. Its seat API is
- * PadSeat's, so Player 1's phone works exactly as it did with one seat.
+ * The pad room (one relay socket, one code) and its phone controller 1 (Player 1's
+ * phone), with PhoneControllerHost's API.
  */
-export class PhonePadHost extends PadSeat {
+export class PhonePadHost extends PhoneControllerHost {
   /**
-   * @param {SeatOptions & {relay?: string, siteBase?: string}} opts
+   * @param {PhoneControllerOptions & {relay?: string, siteBase?: string}} opts
    *   relay: relay base URL (wss://…); siteBase: folder URL the phone link points into
    */
   constructor(opts) {
@@ -516,7 +517,7 @@ export class PhonePadHost extends PadSeat {
     this.room = this;
     this.relay = opts.relay || resolveRelay();
     this.siteBase = opts.siteBase || resolveSiteBase();
-    this.relayVersion = 1;
+    this.relayVersion = 1;    // what the relay's {type:'relay', v} said (debug aid; nothing branches on it)
     this._failedOpens = 0;    // connects in a row that closed before opening
     this.rekeys = 0;          // times the room moved to a new code (debug aid)
     this.code = null;
@@ -529,84 +530,84 @@ export class PhonePadHost extends PadSeat {
     this._wsDownAt = 0;       // when our relay socket went down (0 = up)
     this._pinger = null;
     this._lastRecv = 0;
-    /** Every seat by number; this one (Player 1) is always here. @type {Map<number, PadSeat>} */
-    this.seats = new Map([[this.seat, /** @type {PadSeat} */ (this)]]);
-    /** #562: the shared join secret for free join seats. @type {{secret: string, hash: string}|null} */
+    /** Every phone controller by number; this one (Player 1) is always here. @type {Map<number, PhoneControllerHost>} */
+    this.phoneControllers = new Map([[this.number, /** @type {PhoneControllerHost} */ (this)]]);
+    /** #562: the shared join secret for the free ones on the join link. @type {{secret: string, hash: string}|null} */
     this._join = null;
     /** @type {Promise<{secret: string, hash: string}|null>|null} */
     this._joinP = null;
-    /** #563: a join-seat phone may ask for the online room now. */
+    /** #563: a phone that came in by the join link may ask for the online room now. */
     this.allowPlay = false;
-    /** #563: open (or reuse) the RIDE TOGETHER room. @type {null | ((seat: number) => Promise<{code: string, url?: string}|null>)} */
+    /** #563: open (or reuse) the RIDE TOGETHER room. @type {null | ((phoneController: number) => Promise<{code: string, url?: string}|null>)} */
     this.onOpenRoom = null;
-    /** #848: the shared QR's seat list starts at seat 1. */
+    /** #848: the shared QR's list starts at phone controller 1. */
     this._joinHasOne = false;
   }
 
   /**
-   * #562 · another seat in this room (2..4: a join seat sharing joinLink).
-   * @param {number} n @param {SeatOptions} opts
-   * @returns {PadSeat}
+   * #562 · another phone controller in this room (2..4: these share joinLink).
+   * @param {number} n @param {PhoneControllerOptions} opts
+   * @returns {PhoneControllerHost}
    */
-  addSeat(n, opts) {
-    const had = this.seats.get(n);
-    if (had && !had._retired) throw new Error(`pad seat ${n} is in use`);
-    const s = new PadSeat(this, { ...opts, seat: n, joinSeat: JOIN_SEATS.includes(n) });
-    this.seats.set(n, s);
+  addPhoneController(n, opts) {
+    const had = this.phoneControllers.get(n);
+    if (had && !had._retired) throw new Error(`phone controller ${n} is in use`);
+    const s = new PhoneControllerHost(this, { ...opts, number: n, usesJoinLink: JOIN_PHONE_CONTROLLERS.includes(n) });
+    this.phoneControllers.set(n, s);
     return s;
   }
 
   /**
-   * #562 · the shared "Scan to join" link for the free join seats, or null
+   * #562 · the shared "Scan to join" link for the free phone controllers, or null
    * until the room and its join secret are ready.
    * @param {{play?: boolean}} [opts]  offer "Play on this phone" too (#563)
    */
   joinLink({ play = false } = {}) {
     if (this._closed || !this.code || !this._join) return null;
     const override = this.relay !== DEFAULT_PAD_RELAY ? this.relay : null;
-    const seats = this._joinHasOne ? [1, ...JOIN_SEATS] : JOIN_SEATS;   // #848
-    return buildPadLink(this.siteBase, this.code, seats[0], this._join.secret, { relay: override, seats: seats, play });
+    const phoneControllers = this._joinHasOne ? [1, ...JOIN_PHONE_CONTROLLERS] : JOIN_PHONE_CONTROLLERS;   // #848
+    return buildPadLink(this.siteBase, this.code, phoneControllers[0], this._join.secret, { relay: override, phoneControllers, play });
   }
 
   /**
-   * #848 · Versus with nobody on Player 1 yet: the shared QR opens seat 1 as well, so the first phone to scan it is
+   * #848 · Versus with nobody on Player 1 yet: the shared QR opens phone controller 1 as well, so the first phone to scan it is
    * Player 1 and four phones can fill the screen. Turned off when the QR goes away.
    * @param {boolean} on
    */
-  async setSeatOneOffer(on) {
+  async setPhoneControllerOneOffer(on) {
     if (on) {
       if (this._phoneHere) return;
       this._joinHasOne = true;
-      this.joinSeat = true;
+      this.usesJoinLink = true;
       this._retired = false;
-      if (!(await this._ensureRoom()) || !this.joinSeat) return;
-      if (!(await this._freshSecrets()) || !this.joinSeat) return;
+      if (!(await this._ensureRoom()) || !this.usesJoinLink) return;
+      if (!(await this._freshSecrets()) || !this.usesJoinLink) return;
       this._active = true;
       this._lastCheckAt = performance.now();
-      this._sendPairing();
+      this._sendKeys();
       this._setStatus(this._ws && this._ws.readyState === 1 ? 'waiting' : 'connecting');
       return;
     }
     this._joinHasOne = false;
-    if (!this.joinSeat) return;
-    this.joinSeat = false;
+    if (!this.usesJoinLink) return;
+    this.usesJoinLink = false;
     if (!this._offered) return;
     // Nobody took it: nothing may open it, and the next open() makes Player 1 a fresh link.
     this._offered = false;
     this._active = false;
-    this._claimNext = null;
+    this._ownSecretNext = null;
     this._hash = deadHash();
     this._phoneHash = null;
-    this._sendPairing();
+    this._sendKeys();
     this._hash = null;
     this._secret = null;
     this.link = null;
     this._setStatus('idle');
-    this._seatClosed(this);
+    this._phoneControllerClosed(this);
   }
 
-  /** Is seat 1 open to the shared QR right now? */
-  get seatOneOpen() { return !!(this._joinHasOne && this.joinSeat && this._offered); }
+  /** Is phone controller 1 open to the shared QR right now? */
+  get phoneControllerOneOpen() { return !!(this._joinHasOne && this.usesJoinLink && this._offered); }
 
   /** The join secret, made once per room (until rotateJoin). */
   _ensureJoin() {
@@ -649,13 +650,13 @@ export class PhonePadHost extends PadSeat {
     return this._roomOpening;
   }
 
-  /** Seats that are open (registered with the relay). */
-  _activeSeats() {
-    return [...this.seats.values()].filter((s) => s._active);
+  /** The phone controllers that are open (registered with the relay). */
+  _activePhoneControllers() {
+    return [...this.phoneControllers.values()].filter((s) => s._active);
   }
 
   /**
-   * A fresh code and host key, and fresh secrets + links for every open seat.
+   * A fresh code and host key, and fresh secrets + links for every open phone controller.
    * False if closed meanwhile.
    */
   async _newRoom() {
@@ -666,7 +667,7 @@ export class PhonePadHost extends PadSeat {
     this._hostKey = hostKey;
     this._failedOpens = 0;
     this.rotateJoin();
-    for (const s of this._activeSeats()) {
+    for (const s of this._activePhoneControllers()) {
       if (!(await s._freshSecrets())) return false;
     }
     return !this._closed;
@@ -676,7 +677,7 @@ export class PhonePadHost extends PadSeat {
    * Several connects failed before opening. A refusal (HTTP 403) and a dead
    * network look the same to a WebSocket, so ask the relay over plain HTTP:
    * if it answers, the room is refused and we move to a new code. If it
-   * doesn't, keep the code so an already-paired phone can still come back.
+   * doesn't, keep the code so a phone that already holds a key can still come back.
    */
   async _checkRefused() {
     if (this._checkingRefused || this._closed) return;
@@ -687,20 +688,20 @@ export class PhonePadHost extends PadSeat {
       if (!(await this._newRoom())) return;
       this.rekeys++;
       // The old room's phones can't reach us anyway; they have to scan the new code.
-      for (const s of this.seats.values()) if (s._phoneHere) s._leave('relay');
+      for (const s of this.phoneControllers.values()) if (s._phoneHere) s._leave('relay');
       this._retry = 0;
       clearTimeout(this._retryTimer);
       this._connect();
-      for (const s of this._activeSeats()) if (s.onLink && s.link) s.onLink(s.link);
+      for (const s of this._activePhoneControllers()) if (s.onLink && s.link) s.onLink(s.link);
     } finally {
       this._checkingRefused = false;
     }
   }
 
-  /** A seat closed: drop it (seat 1 stays), and close the room once none is open. @param {PadSeat} s */
-  _seatClosed(s) {
-    if (s !== /** @type {PadSeat} */ (this) && this.seats.get(s.seat) === s) this.seats.delete(s.seat);
-    if (!this._activeSeats().length) this._closeRoom();
+  /** A phone controller closed: drop it (number 1 stays), and close the room once none is open. @param {PhoneControllerHost} s */
+  _phoneControllerClosed(s) {
+    if (s !== /** @type {PhoneControllerHost} */ (this) && this.phoneControllers.get(s.number) === s) this.phoneControllers.delete(s.number);
+    if (!this._activePhoneControllers().length) this._closeRoom();
   }
 
   /** Stop the room: socket, timers, code. */
@@ -720,12 +721,12 @@ export class PhonePadHost extends PadSeat {
 
   _connect() {
     if (this._closed) return;
-    for (const s of this._activeSeats()) s._setStatus(s._phoneHere ? 'connected' : 'connecting');
+    for (const s of this._activePhoneControllers()) s._setStatus(s._phoneHere ? 'connected' : 'connecting');
     let ws;
     try {
-      ws = new WebSocket(padSocketUrl(this.relay, /** @type {string} */ (this.code), 'host', this._hostKey));
+      ws = new WebSocket(padSocketUrl(this.relay, /** @type {string} */ (this.code), HOST_ROLE, this._hostKey));
     } catch (e) {
-      for (const s of this._activeSeats()) s._setStatus('error');
+      for (const s of this._activePhoneControllers()) s._setStatus('error');
       return this._scheduleRetry();
     }
     ws.binaryType = 'arraybuffer';
@@ -740,9 +741,9 @@ export class PhonePadHost extends PadSeat {
       this._retry = 0;
       this._failedOpens = 0;
       this._wsDownAt = 0;
-      for (const s of this._activeSeats()) {
+      for (const s of this._activePhoneControllers()) {
         s._lastAt = performance.now();   // a fresh window for the phone's frames
-        s._sendPairing();
+        s._sendKeys();
         if (!s._phoneHere) s._setStatus('waiting');
       }
     };
@@ -774,10 +775,10 @@ export class PhonePadHost extends PadSeat {
     this._connect();
   }
 
-  /** A seat's phone went silent: redial unless another seat's phone is still getting through. @param {PadSeat} seat */
-  _silentRedial(seat) {
+  /** A phone went silent: redial unless another phone in the room is still getting through. @param {PhoneControllerHost} silent */
+  _silentRedial(silent) {
     const now = performance.now();
-    const others = [...this.seats.values()].some((s) => s !== seat && s._phoneHere && now - s._lastAt < STALE_MS);
+    const others = [...this.phoneControllers.values()].some((s) => s !== silent && s._phoneHere && now - s._lastAt < STALE_MS);
     if (!others) this._redial();
   }
 
@@ -789,12 +790,12 @@ export class PhonePadHost extends PadSeat {
   }
 
   _checkAllStale() {
-    for (const s of this.seats.values()) if (!s._retired) s._checkStale();
+    for (const s of this.phoneControllers.values()) if (!s._retired) s._checkStale();
   }
 
-  /** The seat a relay message is for, if it's listening. @param {unknown} n */
-  _seatFor(n) {
-    const s = this.seats.get(Number(n));
+  /** The phone controller a relay message is for, if it's listening. @param {unknown} n */
+  _phoneControllerFor(n) {
+    const s = this.phoneControllers.get(Number(n));
     return s && !s._retired ? s : null;
   }
 
@@ -802,7 +803,7 @@ export class PhonePadHost extends PadSeat {
   _onMessage(data) {
     if (typeof data !== 'string') {
       const bytes = new Uint8Array(data);
-      const s = this._seatFor(bytes[0]);
+      const s = this._phoneControllerFor(bytes[0]);
       const f = s && decodeFrame(bytes, 1);
       if (s && f) s._applyFrame(f);
       return;
@@ -811,32 +812,32 @@ export class PhonePadHost extends PadSeat {
     try { m = JSON.parse(data); } catch { return; }
     if (!m || typeof m !== 'object') return;
     if (m.type === 'relay') { this.relayVersion = peerVersion(m); return; }
-    const s = this._seatFor(m.seat);
+    const s = this._phoneControllerFor(m.phoneController);
     if (!s) return;
-    if (m.type === 'from-pad') s._onPadMessage(m.msg);
-    else if (m.type === 'pad-joined') s._padJoined(m.via);
-    else if (m.type === 'pad-left') s._leave('left');
+    if (m.type === 'from-phone-controller') s._onPhoneControllerMessage(m.msg);
+    else if (m.type === 'phone-controller-joined') s._phoneControllerJoined(m.via);
+    else if (m.type === 'phone-controller-left') s._leave('left');
   }
 
   /**
-   * #563 · a phone on a join seat asked to play on itself: open the online
+   * #563 · a phone that came in by the join link asked to play on itself: open the online
    * room (only while the game allows it) and send it the code. Only a phone
-   * the relay let onto one of our seats (it held a valid key) gets this far.
-   * @param {PadSeat} seat
+   * the relay let in as one of our phone controllers (it held a valid key) gets this far.
+   * @param {PhoneControllerHost} pc
    */
-  async _openRoomFor(seat) {
-    const reply = (/** @type {object} */ m) => seat.sendToPad({ type: 'room', ...m });
-    if (seat.handedOff) return;   // already asked: the answer is on its way
-    if (!seat.joinSeat || !seat._phoneHere || !this.allowPlay || !this.onOpenRoom) { reply({ error: 'not-now' }); return; }
-    seat.handedOff = true;
-    seat.onHandOff?.(true);
+  async _openRoomFor(pc) {
+    const reply = (/** @type {object} */ m) => pc.sendToPhoneController({ type: 'room', ...m });
+    if (pc.handedOff) return;   // already asked: the answer is on its way
+    if (!pc.usesJoinLink || !pc._phoneHere || !this.allowPlay || !this.onOpenRoom) { reply({ error: 'not-now' }); return; }
+    pc.handedOff = true;
+    pc.onHandOff?.(true);
     /** @type {{code: string, url?: string}|null} */
     let r = null;
-    try { r = await this.onOpenRoom(seat.seat); } catch { r = null; }
-    if (seat._retired) return;
+    try { r = await this.onOpenRoom(pc.number); } catch { r = null; }
+    if (pc._retired) return;
     if (!r || !r.code) {
-      seat.handedOff = false;
-      seat.onHandOff?.(false);
+      pc.handedOff = false;
+      pc.onHandOff?.(false);
       reply({ error: 'failed' });
       return;
     }
