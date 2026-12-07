@@ -70,6 +70,14 @@ export function isPresentableEntry(entry, now = performance.now(), silentAfterMs
   return hidPresence(entry, now, silentAfterMs) === 'present';
 }
 
+/**
+ * Unbind reasons that arm the re-bind cooldown (opts.reclaimCooldownMs): a
+ * player leaving on purpose, whose button may still be down. 'released' is the
+ * deprecated releaseSlotToPool's default (the lobby's leave). Never the game's
+ * own unbind, nor a controller that went Unavailable.
+ */
+const COOLDOWN_REASONS = new Set(['gesture', 'left', 'released']);
+
 const DEFAULTS = {
   releaseHoldMs: 2000,
   reclaimCooldownMs: 1500,
@@ -809,6 +817,7 @@ export class Slot {
     if (this._pcs && !this._pcs._controller) void this._pcs.controller;   // remember what it held
     this.releaseReason = reason;
     this._returningHid = null;
+    this._goneAt = null;
     this.state = 'empty';
     this.gamepadIndex = null;
     this.controllerId = null;
@@ -948,10 +957,10 @@ export class ControllerManager {
      * @type {boolean}
      */
     this.bindPlayerControllerSlotOnPress = options.bindPlayerControllerSlotOnPress !== false;
-    // When each slot was last unbound, by its Gamepad index and by its slot id:
-    // the cooldown after the release gesture (opts.reclaimCooldownMs).
+    // When a controller last left its slot on purpose, by its Gamepad index and
+    // by its WebHID device: the re-bind cooldown (opts.reclaimCooldownMs).
     this._unboundAtByPadIndex = new Map();
-    this._unboundAtByPlayerControllerSlotId = new Map();
+    this._unboundAtByHidDevice = new WeakMap();
     // Prev-frame axes per gamepad index — lets ingestFrame's bind path
     // require axis motion (not just pinned position) to treat a pad as
     // active. Counters Chrome BT-reconnect ghost pads with stuck axes.
@@ -1125,12 +1134,12 @@ export class ControllerManager {
    * Remove a player. Its slots are unbound first (reason 'game' unless given).
    * Returns true when the player was one of `mgr.players`.
    * @param {Player|string} player  the player, or its id
-   * @param {{ reason?: string, now?: number }} [opts]
+   * @param {{ reason?: string, now?: number, cooldown?: boolean }} [opts]  cooldown as for unbindPlayerControllerSlot
    */
-  removePlayer(player, { reason = 'game', now = performance.now() } = {}) {
+  removePlayer(player, { reason = 'game', now = performance.now(), cooldown } = {}) {
     const p = this._resolvePlayer(player);
     if (!p) return false;
-    for (const slot of p.playerControllerSlots.slice()) this.unbindPlayerControllerSlot(slot, { reason, now });
+    for (const slot of p.playerControllerSlots.slice()) this.unbindPlayerControllerSlot(slot, { reason, now, cooldown });
     this._players = this._players.filter((x) => x !== p);
     markRemoved(p);
     return true;
@@ -1313,16 +1322,23 @@ export class ControllerManager {
    * Available, is listed with no slot again. Its player is removed with its
    * last slot unless `removePlayerWhenLastPlayerControllerSlotUnbound` is
    * false. Returns true when a slot was unbound.
+   *
+   * The re-bind cooldown (`opts.reclaimCooldownMs`) follows the reason: a
+   * deliberate leave (`'gesture'`, `'left'`) arms it, so the button the player
+   * is still holding doesn't bind a new slot at once; every other reason
+   * (`'unavailable'`, `'duplicate'`, `'game'`) doesn't, so the controller's
+   * next press binds a slot straight away. `cooldown: true` (or `false`)
+   * overrides the reason.
    * @param {PlayerControllerSlot} slot
-   * @param {{ reason?: 'gesture' | 'unavailable' | 'left' | 'duplicate' | 'game', now?: number }} [opts]  reason defaults to 'game'
+   * @param {{ reason?: 'gesture' | 'unavailable' | 'left' | 'duplicate' | 'game', now?: number, cooldown?: boolean }} [opts]  reason defaults to 'game'
    */
-  unbindPlayerControllerSlot(slot, { reason = 'game', now = performance.now() } = {}) {
+  unbindPlayerControllerSlot(slot, { reason = 'game', now = performance.now(), cooldown } = {}) {
     const s = this._internalSlot(slot);
     if (!s || !s._pcs) return false;
-    if (s.state === 'claimed') return this._unbindToPool(s, now, reason);
-    // Its controller is disconnected: nothing to hand back to the pool.
+    if (s.state === 'claimed') return this._unbindToPool(s, now, reason, { cooldown });
+    // Its controller is disconnected: nothing to hand back to the pool, and
+    // nothing is holding a button on it, so no cooldown.
     s._unbind(reason);
-    this._unboundAtByPlayerControllerSlotId.set(s.id, now);
     return true;
   }
 
@@ -1388,19 +1404,37 @@ export class ControllerManager {
   }
 
   /**
-   * Unbind a bound and connected slot, as the lobby's "leave" does (B on a
-   * joined player). Mirrors the PS/Home hold-to-release gesture: detach any HID
-   * entry back to the pool, unbind the slot, and arm the cooldown
-   * (reclaimCooldownMs) + await-idle so the still-connected controller doesn't
-   * bind the slot again at once. Returns true.
+   * Unbind a bound and connected slot: detach any HID entry back to the pool
+   * and unbind the slot (await-idle is armed either way). For a deliberate
+   * leave (the lobby's "leave", B on a joined player; the PS/Home hold) it
+   * also arms the cooldown (reclaimCooldownMs) on that controller, so the
+   * button still held doesn't bind a new slot at once. `cooldown` overrides
+   * the reason. Returns true.
    */
-  _unbindToPool(slot, now, reason) {
+  _unbindToPool(slot, now, reason, { cooldown } = {}) {
     const freedIndex = slot.gamepadIndex;
+    const device = slot._hidEntry ? slot._hidEntry.device : null;
     if (slot._hidEntry) this._detachEntryFromPlayerControllerSlot(slot);
     slot._unbind(reason);
-    if (freedIndex != null) this._unboundAtByPadIndex.set(freedIndex, now);
-    this._unboundAtByPlayerControllerSlotId.set(slot.id, now);
+    if (cooldown ?? COOLDOWN_REASONS.has(reason)) this._armReclaimCooldown(freedIndex, device, now);
     return true;
+  }
+
+  /**
+   * The re-bind cooldown on one controller (its Gamepad index, its WebHID
+   * device): for reclaimCooldownMs a press from it binds no new slot. Kept per
+   * controller, not per slot, so it never stops another controller's press
+   * from binding a free slot.
+   */
+  _armReclaimCooldown(padIndex, device, now) {
+    if (padIndex != null) this._unboundAtByPadIndex.set(padIndex, now);
+    if (device) this._unboundAtByHidDevice.set(device, now);
+  }
+
+  /** Is this WebHID device inside its re-bind cooldown? */
+  _hidDeviceCoolingDown(device, now) {
+    const at = this._unboundAtByHidDevice.get(device);
+    return at != null && (now - at) < this.opts.reclaimCooldownMs;
   }
 
   /**
@@ -1822,14 +1856,10 @@ export class ControllerManager {
    * units) → correlate by the slot's live Gamepad input; defer (null) until the
    * player presses something rather than attaching the wrong unit's gyro.
    */
-  _pickPoolEntryForPlayerControllerSlot(slot, pads, { returningOnly = false } = {}) {
-    let candidates = this._candidateEntriesForPlayerControllerSlot(slot);
-    if (returningOnly) {
-      // Only the controller this slot held before its disconnect.
-      const r = slot._returningHid;
-      candidates = r ? candidates.filter((e) => e.device.vendorId === r.vendorId && e.device.productId === r.productId
-        && (e.device.productName || '') === r.productName) : [];
-    }
+  _pickPoolEntryForPlayerControllerSlot(slot, pads) {
+    // A slot whose controller went away takes back only its own controller.
+    if (slot._returningHid || slot.state === 'orphan') return this._pickReturningEntryForPlayerControllerSlot(slot, pads);
+    const candidates = this._candidateEntriesForPlayerControllerSlot(slot);
     if (candidates.length === 0) return null;
     if (candidates.length === 1) return candidates[0];
     const gp = (pads && slot.gamepadIndex != null) ? pads[slot.gamepadIndex] : null;
@@ -1863,6 +1893,98 @@ export class ControllerManager {
     return null;
   }
 
+  // ── A controller coming back to its slot ──
+  //
+  // A slot whose controller went away (disconnected, or its pad left) is kept,
+  // and takes back its own controller when it returns. The browser can't tell
+  // two identical controllers apart (WebHID has no serial), so:
+  //   - A controller that was already there when the slot's controller went
+  //     away is never the one coming back (an identical spare nobody joined
+  //     with stays a spare).
+  //   - A controller that arrived since goes back with no press only when it
+  //     is the one controller of its model not in use: no other controller of
+  //     that model is Available with no slot (WebHID or Gamepad API).
+  //   - Otherwise it goes back when it presses a button (or, for a slot that
+  //     still has its Gamepad pad, when that pad's live input matches).
+
+  /** When this slot's controller last went away (its WebHID device or its pad, the later), or null. */
+  _returnSince(slot) {
+    const times = [slot._returningHid && slot._returningHid.at, slot._goneAt].filter((t) => typeof t === 'number');
+    return times.length ? Math.max(...times) : null;
+  }
+
+  /** The model of the controller this slot is waiting for: { vendorId, productId, productName }. */
+  _returningModel(slot) {
+    if (slot._returningHid) return slot._returningHid;
+    const vp = ControllerRegistry.parseGamepadVendorProduct(slot.controllerLabel);
+    return { vendorId: vp ? vp.vendorId : null, productId: vp ? vp.productId : null, productName: '' };
+  }
+
+  /** Is this controller (unit) of this model? By vid:pid on either source, or the WebHID product name. */
+  _unitIsModel(u, model) {
+    const d = u.entry && u.entry.device;
+    if (d) {
+      if (model.vendorId != null && d.vendorId === model.vendorId && d.productId === model.productId) return true;
+      if (model.productName && (d.productName || '') === model.productName) return true;
+    }
+    if (u.padId && model.vendorId != null) {
+      const vp = ControllerRegistry.parseGamepadVendorProduct(u.padId);
+      if (vp && vp.vendorId === model.vendorId && vp.productId === model.productId) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Controllers of `model` that are Available and in no slot, apart from
+   * `except` (the candidates themselves): identical spares.
+   */
+  _identicalSparesOf(model, except) {
+    return this._units.filter((u) => {
+      if (except.has(u) || u.presence !== 'present' || !this._unitIsModel(u, model)) return false;
+      if (!u.entry && !this._padUnitListed(u)) return false;
+      return !this.slots.some((s) => s.state !== 'empty'
+        && ((u.entry && s._hidEntry === u.entry) || (u.padIndex != null && s.gamepadIndex === u.padIndex)));
+    });
+  }
+
+  /** Did a source first seen at `at` arrive after `since`? Unknown either way: yes (as before 0.11). */
+  static _arrivedSince(at, since) {
+    return since == null || at == null || at >= since;
+  }
+
+  /** When a pooled entry arrived: when it was pooled, else when its unit was first seen. */
+  _entryArrivedAt(e) {
+    if (typeof e.pooledAt === 'number') return e.pooledAt;
+    const u = this._unitByEntry.get(e);
+    return u ? u.createdAt : null;
+  }
+
+  /** May this pooled entry be the controller `slot` is waiting for? (Same model; arrived since it went away.) */
+  _entryMayReturnTo(entry, slot) {
+    const r = slot._returningHid;
+    if (r && !(entry.device.vendorId === r.vendorId && entry.device.productId === r.productId
+      && (entry.device.productName || '') === r.productName)) return false;
+    return ControllerManager._arrivedSince(this._entryArrivedAt(entry), this._returnSince(slot));
+  }
+
+  /**
+   * The pooled WebHID entry that is this slot's own controller coming back,
+   * or null (none yet, or it must press a button first). See the rule above.
+   */
+  _pickReturningEntryForPlayerControllerSlot(slot, pads) {
+    const candidates = this._candidateEntriesForPlayerControllerSlot(slot).filter((e) => this._entryMayReturnTo(e, slot));
+    if (candidates.length === 0) return null;
+    const units = new Set(candidates.map((e) => this._unitByEntry.get(e)).filter(Boolean));
+    const spares = this._identicalSparesOf(this._returningModel(slot), units);
+    if (candidates.length === 1 && spares.length === 0) return candidates[0];
+    // Identical controllers about: it comes back by pressing a button.
+    const pressing = candidates.filter((e) => typeof e.hasFreshButtonPress === 'function' && e.hasFreshButtonPress());
+    if (pressing.length === 1) return pressing[0];
+    // A slot that still has its Gamepad pad: the pad's live input picks it.
+    const gp = (pads && slot.gamepadIndex != null) ? pads[slot.gamepadIndex] : null;
+    return this._correlateEntryByInput(candidates.filter((e) => e._everPressed), gp);
+  }
+
   /**
    * Find an already-bound slot that this pool entry belongs to but isn't
    * yet attached to — matched by the slot's gamepad vid:pid OR by productName
@@ -1873,6 +1995,9 @@ export class ControllerManager {
   _findPlayerControllerSlotAwaitingEntry(entry, pads) {
     const matching = this.slots.filter((s) =>
       s.state === 'claimed' && !s._hidEntry && this._entryMatchesPlayerControllerSlot(entry, s)
+      // A slot waiting for its own controller to come back never takes one
+      // that was there all along (an identical spare's press binds its own slot).
+      && (!s._returningHid || this._entryMayReturnTo(entry, s))
     );
     if (matching.length <= 1) return matching[0] || null;
     // Two identical-vid:pid units, two slots each awaiting their HID handle:
@@ -1912,10 +2037,21 @@ export class ControllerManager {
    */
   _findReturningPadForPlayerControllerSlot(slot, pads) {
     if (!slot.controllerId) return null;
-    return pads.find((p) =>
-      p && stableIdFor(p) === slot.controllerId &&
-      !this.slots.some((o) => o !== slot && o.gamepadIndex === p.index)
-    ) || null;
+    // Identical pads share a stable id, so the rule for a controller coming
+    // back applies (see _pickReturningEntryForPlayerControllerSlot).
+    const since = this._returnSince(slot);
+    const candidates = pads.filter((p) => {
+      if (!p || stableIdFor(p) !== slot.controllerId) return false;
+      if (this.slots.some((o) => o !== slot && o.gamepadIndex === p.index)) return false;
+      const info = this._padInfo.get(p.index);
+      return ControllerManager._arrivedSince(info ? info.firstSeenAt : null, since);
+    });
+    if (candidates.length === 0) return null;
+    const units = new Set(candidates.map((p) => { const i = this._padInfo.get(p.index); return i && i.unit; }).filter(Boolean));
+    const spares = this._identicalSparesOf(this._returningModel(slot), units);
+    if (candidates.length === 1 && spares.length === 0) return candidates[0];
+    const pressing = candidates.filter((p) => gamepadHasButtonPress(p));
+    return pressing.length === 1 ? pressing[0] : null;
   }
 
   /**
@@ -2140,7 +2276,7 @@ export class ControllerManager {
     for (const gp of live.values()) {
       let info = this._padInfo.get(gp.index);
       if (!info) {
-        info = { id: gp.id, role: 'new', unit: null, prev: new Set(), onsetAt: 0, checkAt: 0, holdUntil: 0, bindPress: false, lastTs: gp.timestamp, changedAt: now };
+        info = { id: gp.id, role: 'new', unit: null, prev: new Set(), onsetAt: 0, checkAt: 0, holdUntil: 0, bindPress: false, lastTs: gp.timestamp, changedAt: now, firstSeenAt: now };
         this._padInfo.set(gp.index, info);
       }
       const pressed = ControllerManager._pressedSet(gp);
@@ -2378,8 +2514,7 @@ export class ControllerManager {
       }
       const freedIndex = s.gamepadIndex;
       s._unbind('twin');
-      this._unboundAtByPadIndex.set(freedIndex, now);
-      this._unboundAtByPlayerControllerSlotId.set(s.id, now);
+      this._unboundAtByPadIndex.set(freedIndex, now);   // Steam's twin pad, never a controller of its own
       unbound.push(s.id);
       why[s.id] = 'twin';
       console.log(`[manager] ${s.id}: held Steam's XInput twin of a slotted controller; slot unbound`);
@@ -2496,7 +2631,10 @@ export class ControllerManager {
       if (s.state !== 'claimed') continue;
       if (s.gamepadIndex == null) continue;
       const gp = pads[s.gamepadIndex];
-      if (!gp && !s._hidEntry) s._keepBindingWhileGone();
+      if (!gp && !s._hidEntry) {
+        s._keepBindingWhileGone();
+        s._goneAt = now;   // a controller that was here before this is not the one coming back
+      }
     }
     this._applyUnbindAfterUnavailable(now, unboundThisFrame, why);
 
@@ -2532,7 +2670,7 @@ export class ControllerManager {
         console.log(`[manager] ${s.id}: reconnected — its controller returned to the kept binding via Gamepad API`);
         continue;
       }
-      const entry = [...this._hidPool.values()].find((e) => this._entryMatchesPlayerControllerSlot(e, s));
+      const entry = this._pickPoolEntryForPlayerControllerSlot(s, pads);
       if (entry) {
         const pseudo = { index: -1, id: s.controllerLabel || `HID::${entry.device.productName || ''}`, mapping: 'standard' };
         s._bind(pseudo, { controllerTypeHint: s.controllerType, silent: true });
@@ -2626,7 +2764,7 @@ export class ControllerManager {
     for (const slot of this.slots) {
       if (slot.state !== 'claimed' || slot._hidEntry) continue;
       if (!this.bindPlayerControllerSlotOnPress && !slot._returningHid) continue;
-      const entry = this._pickPoolEntryForPlayerControllerSlot(slot, pads, { returningOnly: !this.bindPlayerControllerSlotOnPress });
+      const entry = this._pickPoolEntryForPlayerControllerSlot(slot, pads);
       if (entry) this._attachEntryToPlayerControllerSlot(slot, entry);
     }
 
@@ -2661,10 +2799,11 @@ export class ControllerManager {
       // frozen); the unit binds a slot once, from whichever source pressed. The
       // skip deadlocked a DualSense whose Gamepad entry froze (Tandemonium
       // #581 bug 6): the frozen entry never shows the press it waited for.
+      // The cooldown is this controller's (it just left on purpose), not the
+      // slot's: it never stops another controller's press binding a free slot.
+      if (this._hidDeviceCoolingDown(entry.device, now)) continue;
       const unboundSlot = this._freeSlotForPress();
       if (!unboundSlot) break;
-      const unboundAt = this._unboundAtByPlayerControllerSlotId.get(unboundSlot.id);
-      if (unboundAt != null && (now - unboundAt) < this.opts.reclaimCooldownMs) continue;
       // Build a gamepad-shaped bind payload from the HID device's label.
       const pseudoPad = {
         index: -1,
@@ -2687,11 +2826,11 @@ export class ControllerManager {
       const ps = this._psPressed(gp);
       if (s._advanceReleaseGestureRing(now, ps)) {
         const freedIndex = s.gamepadIndex;
+        const device = s._hidEntry ? s._hidEntry.device : null;
         if (s._hidEntry) this._detachEntryFromPlayerControllerSlot(s);
         s._unbind('gesture');
         why[s.id] = 'gesture';
-        if (freedIndex != null) this._unboundAtByPadIndex.set(freedIndex, now);
-        this._unboundAtByPlayerControllerSlotId.set(s.id, now);
+        this._armReclaimCooldown(freedIndex, device, now);
         unboundThisFrame.push(s.id);
       }
     }
@@ -2851,7 +2990,7 @@ export class ControllerManager {
         // controller goes back to it when it returns, whether or not a press
         // binds a new slot (bindPlayerControllerSlotOnPress).
         const d = ev.device;
-        slot._returningHid = { vendorId: d.vendorId, productId: d.productId, productName: d.productName || '' };
+        slot._returningHid = { vendorId: d.vendorId, productId: d.productId, productName: d.productName || '', at: performance.now() };
       }
       this._evictFromPool(ev.device);
     };
