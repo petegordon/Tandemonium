@@ -286,7 +286,7 @@ console.log('race 1v1 + finish');
   await sleep(1200);
   check(await page.evaluate(() => window._game.state === 'lobby' && !window._game.versusRigs), 'LOBBY returns to the lobby and drops the rigs');
   const after = await labNow(page);
-  check(after.limits.join() === '1,2', 'leaving Versus: the lab is one team of up to two again', after);
+  check(after.limits.join() === '1,2' && after.sizes.join() === '2', 'leaving Versus: the lab is one team of up to two again, and it had room for both riders', after);
   check(JSON.stringify(after.slots) === JSON.stringify(slotsInRace), 'leaving Versus unbinds nobody: every controller keeps its slot', { after, slotsInRace });
   await page.close();
 }

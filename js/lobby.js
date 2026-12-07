@@ -8098,10 +8098,14 @@ export class Lobby {
     for (const pl of mgr.players) if (!pl.playerControllerSlots.length) mgr.removePlayer(pl);
     mgr.removePlayerWhenLastPlayerControllerSlotUnbound = true;
     mgr.configureTeams({ maxTeams: 1, maxPlayersPerTeam: 2 });
-    // Player 1's controller rides on the one team when it has room.
-    const p1 = slotIn(mgr, 'P1');
+    // The one team takes who it has room for: Player 1's controller first, then the
+    // second team's players in number order. The rest stay on the second team with
+    // their slots (they watch); the lab drops that team once it is empty.
     const t1 = mgr.teams[0];
+    const p1 = slotIn(mgr, 'P1');
     if (p1 && p1.player && t1 && p1.player.team !== t1) mgr.movePlayerToTeam(p1.player, t1, { order: 0 });
+    const past = mgr.players.filter((pl) => pl.team && pl.team !== t1).sort((a, b) => a.number - b.number);
+    for (const pl of past) if (t1 && !t1.full) mgr.movePlayerToTeam(pl, t1);
     this._orderLabTeams();
   }
 
