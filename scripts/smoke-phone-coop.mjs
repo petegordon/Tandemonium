@@ -10,6 +10,13 @@
 //          reading it, place P1 is free, and the phone page is told the game has
 //          left. With a pad as P1, B and Start on the pad close the QR panel the
 //          first page opens (a pad has no Escape key).
+//   MC-15c #909 · Player 1's phone away PHONE_ONE_PROMPT_MS (10 s): nothing changes
+//          before (no prompt at 9 s; mid-ride the disconnect pause and the phone's
+//          QR as before), then the panel asks for a phone or a controller (by
+//          11 s). The phone coming back ends it and keeps Player 1. Instead, a
+//          controller's press (a fresh pad, or Player 2's pad) takes Player 1: the
+//          phone's slot is unbound and P2 is free. In the lobby and mid-ride.
+//          Screenshots of the prompt at TV and phone size.
 //   MC-15  #908 · with a pad on Player 1, a phone that scans the first page's QR
 //          joins as the next player (Phone 2, an Available phone controller)
 //          instead of sharing Player 1: it does not pedal Player 1. Phones as
@@ -23,7 +30,7 @@ import { spawn, execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { startHarness, sleep, clickId } from './lib/smoke-harness.mjs';
+import { startHarness, sleep, clickId, waitState } from './lib/smoke-harness.mjs';
 import { installFakeGamepads, fakePads } from './lib/fake-gamepads.mjs';
 
 const ROOT = process.cwd();
@@ -52,7 +59,7 @@ for (let i = 0; i < 120 && !up; i++) {
 }
 if (!up) { console.log(wlog.slice(-2000)); killWrangler(); throw new Error('pad relay did not start'); }
 
-const h = await startHarness({ port: 8984 });
+const h = await startHarness({ port: 8984, outDir: 'tandemonium-phone-coop' });
 const { check } = h;
 /** @type {any[]} */
 const phoneBrowsers = [];
@@ -193,6 +200,118 @@ try {
   check(shared === false, 'MC-15: the phone does not pedal Player 1', shared);
   check(JSON.stringify(await places()) === JSON.stringify(['P1:gamepad']), 'MC-15: the pad is still Player 1', await places());
   await clickId(game, 'btn-ppool-done');
+  await phone2.close();
+
+  // ── MC-15c (#909): Player 1's phone away 10 s → a phone or a controller ──
+  /** A fresh game page with Player 1's phone paired (and, with `p2Pad`, a pad that pressed into P2). */
+  const pairedGame = async ({ viewport, p2Pad = false }) => {
+    const pg = await h.gamePage({
+      viewport, storage: { tandemonium_tutorial_done: 'smoke' },
+      query: `?padRelay=${encodeURIComponent(RELAY)}`,
+      before: (x) => installFakeGamepads(x, { atBoot: [] }),
+    });
+    const pp = fakePads(pg);
+    await pg.waitForFunction(() => !!window.__phonePad && !!window.__controllerManager, { timeout: 30000 });
+    await clickId(pg, 'btn-mode-phone');
+    await pg.waitForFunction(() => window.__phonePad.status === 'waiting' && !!window.__phonePad.link, { timeout: 60000 });
+    const ph = await openPhone(await pg.evaluate(() => window.__phonePad.link));
+    await pg.waitForFunction(() => window.__phonePad.status === 'connected', { timeout: 60000 });
+    await pg.waitForFunction(() => !document.getElementById('phone-pad-panel').classList.contains('open'), { timeout: 10000 }).catch(() => {});
+    let pad = null;
+    if (p2Pad) { pad = await pp.plug('xbox'); await sleep(600); await pp.tap(pad, 'A'); await sleep(800); }
+    return { pg, pp, ph, pad };
+  };
+  const placesOf = (pg) => pg.evaluate(() => window.__controllerManager.playerControllerSlots.map((x) => x.id + ':' + (x.controller ? x.controller.kind : '?')).sort());
+  const promptUp = (pg) => pg.evaluate(() => !!window.__phonePad.promptShown);
+  /** The phone drops (asleep / closed); resolves when the game has seen it go. */
+  const dropPhone = async (pg, ph) => {
+    await ph.evaluate(() => { window.__pad.ws.onclose = null; window.__pad.ws.close(); window.__pad.ws = null; });
+    await pg.waitForFunction(() => window.__phonePad.status !== 'connected', { timeout: 15000 });
+    return Date.now();
+  };
+  /** No prompt at 9 s after the drop, the prompt by 11 s. */
+  const promptTiming = async (pg, t0, tag) => {
+    await sleep(Math.max(0, 9000 - (Date.now() - t0)));
+    const early = await promptUp(pg);
+    const st = await pg.evaluate(() => ({ panel: document.getElementById('phone-pad-panel').classList.contains('open'), title: document.getElementById('ppp-title').textContent, paused: !!window._game._pause, state: window._game.state }));
+    check(!early, `MC-15c ${tag}: no prompt 9 s after the drop (as before: the phone's QR, slot kept)`, st);
+    await pg.waitForFunction(() => !!window.__phonePad.promptShown, { timeout: Math.max(500, 11000 - (Date.now() - t0)) }).catch(() => {});
+    const up = await pg.evaluate(() => ({ prompt: !!window.__phonePad.promptShown, status: document.getElementById('ppp-status').textContent, qr: !!document.querySelector('#ppp-qr svg') || !!document.getElementById('ppp-link').textContent, at: 0 }));
+    up.at = Date.now() - t0;
+    check(up.prompt && /press a button on a controller to play as Player 1/.test(up.status) && up.qr, `MC-15c ${tag}: the prompt by 11 s, with the phone's QR`, up);
+    return st;
+  };
+  /** A pad's press takes Player 1: that pad is P1, the phone's slot is gone, P2 is free. */
+  const pressTakesP1 = async (pg, pp, pad, tag) => {
+    await sleep(400);
+    await pp.tap(pad, 'A');
+    await pg.waitForFunction(() => window.__controllerManager.playerControllerSlots.some((x) => x.id === 'P1' && x.controller && x.controller.kind !== 'phone'), { timeout: 8000 }).catch(() => {});
+    await sleep(800);
+    const r = await pg.evaluate(() => ({ phones: window.__controllerManager.phoneControllers().length, phone: window.__phonePad.status, prompt: !!window.__phonePad.promptShown,
+      panel: document.getElementById('phone-pad-panel').classList.contains('open'), p1Pad: window._game.input.gamepadIndex, step: document.getElementById('lobby-flow').current, state: window._game.state }));
+    const pl = await placesOf(pg);
+    check(JSON.stringify(pl) === JSON.stringify(['P1:gamepad']) && r.phones === 0 && r.phone === 'idle', `MC-15c ${tag}: the pad's press takes Player 1 (phone's slot unbound, P2 free)`, { pl, ...r });
+    check(!r.prompt && !r.panel, `MC-15c ${tag}: the prompt goes once the press is let go`, r);
+    return r;
+  };
+
+  console.log('MC-15c lobby: phone away, then back (TV size)');
+  {
+    const { pg, ph } = await pairedGame({ viewport: { width: 1920, height: 1080 } });
+    const t0 = await dropPhone(pg, ph);
+    await promptTiming(pg, t0, 'lobby');
+    await h.shot(pg, 'mc15c-prompt-tv-1920x1080');
+    // A keyboard key does not dismiss it.
+    await pg.keyboard.press('Escape');
+    await sleep(300);
+    check(await promptUp(pg), 'MC-15c lobby: a keyboard key (Escape) does not dismiss the prompt');
+    await ph.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await pg.waitForFunction(() => window.__phonePad.status === 'connected', { timeout: 15000 }).catch(() => {});
+    await pg.waitForFunction(() => !document.getElementById('phone-pad-panel').classList.contains('open'), { timeout: 5000 }).catch(() => {});
+    const back = { prompt: await promptUp(pg), places: await placesOf(pg), status: await pg.evaluate(() => window.__phonePad.status) };
+    check(!back.prompt && back.status === 'connected' && JSON.stringify(back.places) === JSON.stringify(['P1:phone']), 'MC-15c lobby: the phone comes back: the prompt goes and the phone is still Player 1', back);
+    await pg.close();
+  }
+
+  console.log('MC-15c lobby: a fresh pad takes Player 1');
+  {
+    const { pg, pp, ph } = await pairedGame({ viewport: { width: 960, height: 600 } });
+    const t0 = await dropPhone(pg, ph);
+    await promptTiming(pg, t0, 'lobby, fresh pad');
+    const pad = await pp.plug('dualsense');
+    await pressTakesP1(pg, pp, pad, 'lobby, fresh pad');
+    await pg.close();
+  }
+
+  console.log("MC-15c lobby: Player 2's pad moves up (phone size)");
+  {
+    const { pg, pp, ph, pad } = await pairedGame({ viewport: { width: 844, height: 390 }, p2Pad: true });
+    check(JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:phone', 'P2:gamepad']), 'MC-15c: a pad pressed into P2 while the phone is Player 1', await placesOf(pg));
+    const t0 = await dropPhone(pg, ph);
+    await promptTiming(pg, t0, "lobby, P2's pad");
+    await h.shot(pg, 'mc15c-prompt-phone-844x390');
+    const r = await pressTakesP1(pg, pp, pad, "lobby, P2's pad");
+    check(r.step === 'lobby-mode', "MC-15c lobby: the press that took Player 1 did not also act on the menu", r.step);
+    await pg.close();
+  }
+
+  for (const [tag, p2Pad] of [["mid-ride, P2's pad", true], ['mid-ride, fresh pad', false]]) {
+    console.log('MC-15c ' + tag);
+    const { pg, pp, ph, pad: p2 } = await pairedGame({ viewport: { width: 960, height: 600 }, p2Pad });
+    await clickId(pg, 'btn-solo');
+    await sleep(600);
+    await clickId(pg, 'btn-start-ride');
+    const riding = await waitState(pg, 'playing').then(() => true).catch(() => false);
+    check(riding, `MC-15c ${tag}: a solo ride on the phone`);
+    await sleep(1500);
+    const t0 = await dropPhone(pg, ph);
+    const st = await promptTiming(pg, t0, tag);
+    check(st.paused && st.panel && /DISCONNECTED/.test(st.title), `MC-15c ${tag}: the first 10 s are as before (paused, the phone's QR)`, st);
+    const pad = p2Pad ? p2 : await pp.plug('dualsense');
+    const r = await pressTakesP1(pg, pp, pad, tag);
+    check(r.state === 'playing' || r.state === 'countdown', `MC-15c ${tag}: still in the ride (the pause menu waits for the player)`, r.state);
+    await pg.close();
+  }
 } catch (e) {
   check(false, 'crashed: ' + (e && e.message));
 }
