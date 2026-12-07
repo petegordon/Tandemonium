@@ -225,10 +225,17 @@ export function installPhonePadUI(input, hooks = {}) {
   };
   // #909 (owner): closing the panel (DONE, or the game) ends the prompt if it is showing: a later
   // press no longer takes Player 1, P1 stays kept for the phone, and the prompt comes back only
-  // after the phone connects and drops again. (A drop's pending prompt is not cancelled.)
+  // after the phone connects and drops again.
   const close = () => {
     panel.classList.remove('open'); host.panelOpen = false;
     if (prompt) endPrompt();
+  };
+  // #909 (owner): the player closing the panel (DONE, Escape, B/Start, a click outside) also
+  // cancels the prompt still to come: in the first 10 s after the drop the timer is cleared,
+  // so no prompt pops up later (nor over the pause menu). P1 stays kept for the phone.
+  const dismiss = () => {
+    clearTimeout(promptTimer); promptTimer = 0;
+    close();
   };
 
   // A gamepad (or a TV remote) has no Escape key: B or Start closes the
@@ -243,7 +250,7 @@ export function installPhonePadUI(input, hooks = {}) {
       const gp = input.gamepadConnected ? input.getGamepadState() : null;
       const bIdx = /** @type {any} */ (input)._gpSwapAB ? 0 : 1;
       const down = !!gp && !!(gp.buttons[bIdx]?.pressed || gp.buttons[9]?.pressed);
-      if (down && !held && !prompt) close();   // #909 · the prompt: a press is Player 1's controller, not a close
+      if (down && !held && !prompt) dismiss();   // #909 · the prompt: a press is Player 1's controller, not a close
       held = down;
     }, 50);
   };
@@ -254,7 +261,7 @@ export function installPhonePadUI(input, hooks = {}) {
     if (!host.connected && !dropped && hooks.openInstead && hooks.openInstead()) return;
     open();
   });
-  panel.querySelector('#btn-ppp-done')?.addEventListener('click', close);
+  panel.querySelector('#btn-ppp-done')?.addEventListener('click', dismiss);
   panel.querySelector('#btn-ppp-stop')?.addEventListener('click', () => {
     host.close();
     dropped = false;
@@ -271,10 +278,10 @@ export function installPhonePadUI(input, hooks = {}) {
     }
     close();
   });
-  panel.addEventListener('click', (e) => { if (e.target === panel) close(); });
+  panel.addEventListener('click', (e) => { if (e.target === panel) dismiss(); });
   window.addEventListener('keydown', (e) => {
     // #909 · a keyboard key does not dismiss the phone-or-controller prompt (DONE still does).
-    if (e.key === 'Escape' && panel.classList.contains('open') && !prompt) close();
+    if (e.key === 'Escape' && panel.classList.contains('open') && !prompt) dismiss();
   });
 
   /** @type {any} */ (window).__phonePad = host;   // smoke-test hook

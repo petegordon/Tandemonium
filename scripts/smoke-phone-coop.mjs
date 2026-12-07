@@ -319,6 +319,29 @@ try {
     await pg.close();
   }
 
+  for (const where of ['lobby', 'mid-ride']) {
+    console.log(`MC-15c ${where}: DONE in the first 10 s cancels the prompt`);
+    const { pg, ph } = await pairedGame({ viewport: { width: 960, height: 600 } });
+    if (where === 'mid-ride') {
+      await clickId(pg, 'btn-solo'); await sleep(600); await clickId(pg, 'btn-start-ride');
+      await waitState(pg, 'playing').catch(() => {});
+      await sleep(1500);
+    }
+    const t0 = await dropPhone(pg, ph);
+    await sleep(Math.max(0, 3000 - (Date.now() - t0)));
+    await clickId(pg, 'btn-ppp-done');
+    await sleep(Math.max(0, 11500 - (Date.now() - t0)));
+    const st = await pg.evaluate(() => ({ prompt: !!window.__phonePad.promptShown, active: !!window.__phonePad.promptActive, held: !!window._game._phoneOnePrompt,
+      panel: document.getElementById('phone-pad-panel').classList.contains('open'), status: window.__phonePad.status, state: window._game.state, paused: !!window._game._pause }));
+    check(!st.prompt && !st.active && !st.held && !st.panel && st.status !== 'idle' && JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:phone']),
+      `MC-15c ${where}: DONE at 3 s: no prompt at 11 s, the phone is not let go, P1 stays kept for it`, { places: await placesOf(pg), ...st });
+    await wakePad(pg, 'dualsense');
+    await sleep(1500);
+    const later = await placesOf(pg);
+    check(later.includes('P1:phone') && !later.includes('P1:gamepad'), `MC-15c ${where}: DONE at 3 s: a pad's press afterwards does not take Player 1`, later);
+    await pg.close();
+  }
+
   console.log('MC-15c lobby: DONE ends the prompt; a later press does not take Player 1');
   {
     const { pg, ph } = await pairedGame({ viewport: { width: 960, height: 600 } });
