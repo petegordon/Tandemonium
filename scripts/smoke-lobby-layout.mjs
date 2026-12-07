@@ -166,7 +166,9 @@ for (const size of SIZES) {
   // ── LY-14 · #521/#553: the bike chooser is 51.5vh tall on desktop/TV (top level with RIDE TOGETHER), inside its row, and
   //    the bike still fits across it as it turns side-on ──
   if (size.viewport.width >= 1024) {
-    await page.waitForFunction(() => !!window._game.lobby._previewPivot, { timeout: 60000 }).catch(() => {});
+    const previewUp = await page.waitForFunction(() => !!window._game.lobby._previewPivot, { timeout: 60000 }).then(() => true, () => false);
+    // No bike in the chooser after 60 s: say so (reading its rotation below would throw a TypeError on null).
+    if (!previewUp) throw new Error(`LY-14 ${size.name}: the bike chooser's preview model did not load within 60 s (lobby._previewPivot is null)`);
     const bc = await page.evaluate(() => {
       const l = window._game.lobby, cv = document.getElementById('bike-preview-canvas'), r = cv.getBoundingClientRect();
       const row = document.getElementById('bike-carousel').getBoundingClientRect(), bar = document.getElementById('lobby-bar')?.getBoundingClientRect();
