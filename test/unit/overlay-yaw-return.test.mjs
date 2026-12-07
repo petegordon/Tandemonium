@@ -16,8 +16,8 @@ globalThis.localStorage = globalThis.localStorage || storage();
 function fakeSlot(fusion) {
   const listeners = [];
   return {
-    state: 'claimed', controllerLabel: 'HID::DualSense Wireless Controller Vendor: 054c Product: 0ce6',
-    _hidEntry: { device: { vendorId: 0x054c, productId: 0x0ce6 } }, fusion,
+    exists: true, controllerLabel: 'HID::DualSense Wireless Controller Vendor: 054c Product: 0ce6',
+    hidDevice: { vendorId: 0x054c, productId: 0x0ce6 }, hidActiveSince: 1, fusion,
     on(fn) { listeners.push(fn); return () => {}; },
   };
 }

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { isMobile, TUNE, stickResponse } from './config.js';
 import { orientationToRawTilt, gravityToRawTilt } from './tilt-math.js';
 import * as analytics from './analytics.js';
+import { slotIn, slotHasController } from './controller-places.js';
 import { addHapticSource, removeHapticSource } from './haptics.js';
 import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 
@@ -56,7 +57,7 @@ if (typeof window !== 'undefined') {
         name: u.identity.name,
         available: u.available,
         unavailableBecause: u.unavailableBecause,
-        slot: u.slot ? u.slot.id : null,
+        slot: (mgr.playerControllerSlotOf(u) || {}).id || null,
         sources: u.sources.map((s) => s.kind + (s.index != null ? ':' + s.index : '') + (s.frozen ? ' (frozen)' : '')),
         msSinceReport: u.lastReportAt > 0 ? Math.round(now - u.lastReportAt) : null,
         steamSlot: u.steamSlot,
@@ -132,8 +133,8 @@ export function steamTargetForEntry(entry) {
  * unit whose Steam slot is Steam-family, or one Steam has not named yet (#535).
  */
 export function slotStickIsSteamGyro(slot) {
-  if (!slot || slot.state !== 'claimed' || slot._hidEntry) return false;
-  const u = slot.unit;
+  if (!slotHasController(slot) || slot.hidDevice) return false;
+  const u = slot.controller;
   if (!u || u.entry || !u.steamSlot) return false;
   const t = String(u.steamSlot.type ?? '').trim();
   return isSteamFamilyType(t) || t === '' || t === '0';
@@ -242,11 +243,14 @@ export function driftTaper(L) {
 export class InputManager {
   /**
    * @param {Object} [options]
-   * @param {import('../shared/manager.js').Slot|null} [options.slot=null]
-   *   — ControllerManager slot this InputManager consumes for gamepad +
-   *   gyro state. Null means no controller bound yet; the InputManager
-   *   still serves keyboard/touch/motion. Call `attachSlot(slot)` later
-   *   to bind after construction.
+   * @param {import('../shared/manager.js').ControllerManager|null} [options.manager=null]
+   * @param {string|null} [options.slotId=null]
+   *   — the place ('P1' … 'P4') whose PlayerControllerSlot this InputManager
+   *   consumes for gamepad + gyro state. A PlayerControllerSlot exists only from
+   *   bind to unbind, so the InputManager follows the place: it reads whichever
+   *   slot takes it now (`_slot`, null when none), and hears the manager's
+   *   events when one is bound or unbound. With no place the InputManager
+   *   still serves keyboard/touch/motion.
    * @param {boolean} [options.enableKeyboard=true]
    * @param {boolean} [options.enableTouch=true]
    * @param {boolean} [options.enableMotion=true]
@@ -257,7 +261,8 @@ export class InputManager {
    */
   constructor(options = {}) {
     const {
-      slot = null,
+      manager = null,
+      slotId = null,
       enableKeyboard = true,
       enableTouch = true,
       enableMotion = true,
@@ -266,8 +271,12 @@ export class InputManager {
     this.phoneOnly = !!phoneOnly;
     /** #562 · the phone driving a phoneOnly seat is here. */
     this.phonePresent = false;
-    this._slot = slot;
+    this._manager = null;
+    this._slotId = null;
+    /** The PlayerControllerSlot in this seat's place right now (see attachPlace), or null. */
+    this._slot = null;
     this._slotUnsubscribe = null;
+    this._managerUnsubscribe = null;
     this.keyboardActive = enableKeyboard;
 
     this.keys = {};
@@ -388,7 +397,7 @@ export class InputManager {
       if (enableMotion) this._setupMotion();
     }
 
-    if (this._slot) this.attachSlot(this._slot);
+    if (manager && slotId) this.attachPlace(manager, slotId);
   }
 
   // ── Slot accessors ──
@@ -399,8 +408,14 @@ export class InputManager {
     // A switched-off Steam Controller keeps its slot mid-ride (the Puck stays
     // plugged in) but is not connected (#581): the ride's disconnect pause and
     // the versus freeze read this, and its first report back reconnects it.
-    // controller-core 0.7 tracks that presence (slot.connected).
-    if (this._slot?.state === 'claimed') return this._slot.connected !== false;
+    // controller-core tracks that: the slot is kept and its controller is Unavailable
+    // (controller-core 0.11: the controller is Unavailable, 'stopped-reporting'.)
+    // A disconnected controller's kept slot reads as no gamepad, as it always did.
+    const slot = this._slot;
+    if (slotHasController(slot)) {
+      const c = slot.controller;
+      return !c || c.unavailableBecause !== 'stopped-reporting';
+    }
     // A phone controller showing its menu pad (#421) is a gamepad to the menus.
     if (this._phoneMenu) return true;
     return false;
@@ -418,9 +433,9 @@ export class InputManager {
   _slotFusionIsLive() {
     const slot = this._slot;
     if (!slot || !slot.fusion) return false;
-    const entry = slot._hidEntry;
-    const fanout = !!(entry && entry.driver && entry.driver.constructor && entry.driver.constructor.needsSiblingFanout);
-    return fanout ? entry.hidActiveSince > 0 : true;
+    const driver = slot.driver;
+    const fanout = !!(driver && driver.constructor && driver.constructor.needsSiblingFanout);
+    return fanout ? slot.hidActiveSince > 0 : true;
   }
   // A fusion OBJECT exists the moment an entry is attached, whether or not that
   // entry has ever delivered a sample. On the Steam Controller Puck — five HID
@@ -430,39 +445,64 @@ export class InputManager {
   // a mis-bound interface shows as "no gyro" instead of a toggle that does
   // nothing. See tandemonium-controller-lab#111.
   get gyroConnected() {
-    const entry = this._slot?._hidEntry;
-    return !!(this._slot?.fusion) && !!entry && entry.hidActiveSince > 0;
+    const slot = this._slot;
+    return !!(slot && slot.fusion) && !!slot.hidDevice && slot.hidActiveSince > 0;
   }
   get gyroDevice() { return this._slot?.hidDevice ?? null; }
   get _gpName() { return this._slot?.controllerLabel ?? ''; }
   get _syntheticGamepad() { return this._slot?.synthetic ?? null; }
   get _controllerDriver() { return this._slot?.driver ?? null; }
   /** #617 · this player's Steam Controller twin / Steam Input handle (haptics.js rumbles it), or null. */
-  steamRumbleTarget() { return steamTargetForEntry(this._slot?._hidEntry ?? null); }
+  steamRumbleTarget() {
+    const slot = this._slot;
+    return slot && slot.hidDevice ? steamTargetForEntry({ driver: slot.driver, device: slot.hidDevice }) : null;
+  }
   /** #499 · this seat's left stick carries Steam's gyro (a Steam Controller seen only through Steam). */
   get stickIsSteamGyro() { return slotStickIsSteamGyro(this._slot); }
   get _gyroConnType() { return this._slot?.driver?.connectionType ?? null; }
 
   /**
-   * Bind (or rebind) a ControllerManager slot. Updates DOM badge + haptic
-   * registration + quirk flag to match the slot's current state. Safe to
-   * call with `null` to unbind.
+   * Follow a place of the ControllerManager ('P1' … 'P4'): this InputManager
+   * reads whichever PlayerControllerSlot takes that place, from its bind to its
+   * unbind, and the next one after it. Updates DOM badge + haptic registration
+   * + quirk flag to match. Safe to call with no place to stop following.
    */
-  attachSlot(slot) {
-    if (this._slotUnsubscribe) { this._slotUnsubscribe(); this._slotUnsubscribe = null; }
-    this._slot = slot || null;
-    if (!slot) {
-      this._onSlotChange(null, 'detached');
-      return;
-    }
-    this._slotUnsubscribe = slot.on((s, reason) => this._onSlotChange(s, reason));
+  attachPlace(manager, slotId) {
+    if (this._managerUnsubscribe) { this._managerUnsubscribe(); this._managerUnsubscribe = null; }
+    this._manager = (manager && slotId) ? manager : null;
+    this._slotId = this._manager ? slotId : null;
+    if (!this._manager) { this._followSlot(null); return; }
+    // The manager's events: a slot was bound or unbound in this place; a controller
+    // became Available or Unavailable (a kept slot's controller left or came back).
+    this._managerUnsubscribe = this._manager.on((type, data) => {
+      if (type === 'player-controller-slot-bound') {
+        if (data.slot.id === this._slotId) this._followSlot(data.slot);
+      } else if (type === 'player-controller-slot-unbound') {
+        if (data.slot === this._slot) this._followSlot(null);
+      } else if (type === 'controller-availability-changed') {
+        this._onSlotChange(this._slot, type);
+      }
+    });
     // Prime from current state.
-    if (slot.state === 'claimed') this._onSlotChange(slot, 'claimed');
+    this._followSlot(slotIn(this._manager, this._slotId));
+  }
+
+  /** The place this InputManager follows ('P1' …), or null. */
+  get slotId() { return this._slotId; }
+
+  /** The slot in our place changed (a new one, or none). */
+  _followSlot(slot) {
+    if (this._slotUnsubscribe) { this._slotUnsubscribe(); this._slotUnsubscribe = null; }
+    this._slot = slot && slot.exists ? slot : null;
+    // The slot's own events while it exists: its WebHID source attached or left, …
+    // (every report is an event too: nothing here changes on one).
+    if (this._slot) this._slotUnsubscribe = this._slot.on((s, event) => { if (event !== 'hid-report') this._onSlotChange(this._slot, event); });
+    this._onSlotChange(this._slot, this._slot ? 'bound' : 'unbound');
   }
 
   _onSlotChange(slot, reason) {
-    const connected = !!slot && slot.state === 'claimed';
-    const hidBound = !!slot && !!slot._hidEntry;
+    const connected = slotHasController(slot);
+    const hidBound = !!slot && slot.exists && !!slot.hidDevice;
 
     // Update Cyclone A/B quirk from the claimed controller label.
     if (connected && slot.controllerLabel) {

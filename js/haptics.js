@@ -76,7 +76,7 @@ export const hapticHooks = {
 function _noteRoute(src, route) {
   if (hapticHooks.routes.get(src) === route) return;
   hapticHooks.routes.set(src, route);
-  try { if (typeof window !== 'undefined' && window.electronApp && window.electronApp.diag) window.electronApp.diag('[haptics] ' + (src._slot ? src._slot.id : '?') + ' rumbles via ' + route); } catch (e) { /* no diag */ }
+  try { if (typeof window !== 'undefined' && window.electronApp && window.electronApp.diag) window.electronApp.diag('[haptics] ' + (src.slotId || '?') + ' rumbles via ' + route); } catch (e) { /* no diag */ }
 }
 
 /**

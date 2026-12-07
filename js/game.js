@@ -115,6 +115,7 @@ import { getDisplayTest, setDisplayTest, clearDisplayTest, resolveDisplayTest, r
 import { migrateQualityPref, getQualityPref, setQualityPref, getLearnedAuto, saveLearnedAutoTier, resolveQualityTier, setCurrentTier, tierBelow, autoFloorTier, tierRank, autoStepUpTarget, AutoTierWatcher, clipsOffAtBoot, keepDrawingBuffer, renderPixelRatio } from './quality.js';
 import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 import { ControllerManager } from '../shared/manager.js';
+import { slotHasController } from './controller-places.js';
 import { TeamRig, TEAM_COLORS } from './versus/team-rig.js';
 import { VersusHud } from './versus/versus-hud.js';
 import { VersusPedalHud } from './versus/versus-pedal-hud.js';
@@ -361,7 +362,7 @@ class Game {
       .catch((err) => console.warn('controller manager init failed', err));
 
     // Components
-    this.input = new InputManager({ slot: this.controllerManager.getSlot('P1') });
+    this.input = new InputManager({ manager: this.controllerManager, slotId: 'P1' });
     // #421 · a phone on another device can steer + pedal Player 1, and work
     // the menus (its menu pad is a gamepad on this.input). Its Pause button
     // and a dropped phone both pause: the pause menu mid-ride (#459), else
@@ -1761,7 +1762,7 @@ class Game {
       this.inputP2.startTiltCalibration();
       // #646: then P2's own controller's settings (stick / gyro / steering feel).
       if (this.lobby && this.lobby.applySeatControllerSettings) {
-        this.lobby.applySeatControllerSettings({ n: 2, input: this.inputP2, type: 'gamepad', slotId: this.inputP2._slot ? this.inputP2._slot.id : null });
+        this.lobby.applySeatControllerSettings({ n: 2, input: this.inputP2, type: 'gamepad', slotId: this.inputP2.slotId });
       }
     }
 
@@ -1885,7 +1886,7 @@ class Game {
           m.input.startTiltCalibration();
           // #646: then this joiner's own controller's settings (stick / gyro / steering feel).
           if (this.lobby && this.lobby.applySeatControllerSettings) {
-            this.lobby.applySeatControllerSettings({ n: m.n, input: m.input, type: 'gamepad', slotId: m.slotId || (m.input._slot ? m.input._slot.id : null) });
+            this.lobby.applySeatControllerSettings({ n: m.n, input: m.input, type: 'gamepad', slotId: m.slotId || m.input.slotId });
           }
         }
       }
@@ -5713,7 +5714,7 @@ class Game {
         seats.push({ seat: 1, role: local ? 'captain' : this.mode, input_type: analytics.getInputMethod() || null,
           controller: label(this.input), account_token: token(1) });
         if (local && this.inputP2) {
-          seats.push({ seat: 2, role: 'stoker', input_type: this.inputP2._slot ? 'gamepad' : null,
+          seats.push({ seat: 2, role: 'stoker', input_type: this.inputP2.slotId ? 'gamepad' : null,
             controller: label(this.inputP2), account_token: token(2) });
         }
       }
@@ -8065,7 +8066,7 @@ class Game {
       this._padMenusOn = on;
       document.body.classList.toggle('pad-menus', on);
     }
-    const phoneOnly = on && !!this.input._phoneMenu && this.input._slot?.state !== 'claimed';
+    const phoneOnly = on && !!this.input._phoneMenu && !slotHasController(this.input._slot);
     if (phoneOnly !== this._phoneMenusOn) {
       this._phoneMenusOn = phoneOnly;
       document.body.classList.toggle('phone-menus', phoneOnly);
@@ -8657,7 +8658,7 @@ class Game {
     // A Steam Controller switched off (it stops reporting for 4 s; the Puck stays
     // connected) frees its seat on the lobby screens, so another pad can take it and
     // the lists stop showing it. Mid-ride its PlayerControllerSlot is kept: the
-    // disconnect pause reads slot.connected, and its first report back resumes.
+    // disconnect pause reads its controller's availability (InputManager.gamepadConnected), and its first report back resumes.
     // A disconnected controller's slot is kept everywhere (it comes straight back).
     // So the manager keeps every slot (Infinity, set at construction) and the lobby
     // unbinds the slot of a controller that stopped reporting, below.

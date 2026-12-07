@@ -23,7 +23,7 @@ function rig(mode, { accel = true } = {}) {
   const fusion = new SensorFusion();
   const im = Object.create(InputManager.prototype);
   Object.assign(im, {
-    _slot: { fusion, _hidEntry: { hidActiveSince: 1 } }, _gyroRollMode: mode, _tmpEuler: new THREE.Euler(),
+    _slot: { fusion, hidDevice: {}, hidActiveSince: 1 }, _gyroRollMode: mode, _tmpEuler: new THREE.Euler(),
     motionEnabled: true, rawGamma: 0, motionOffset: null, _calibrating: false, _warmupCount: 0, _calibBuf: [],
     _driftEma: null, _driftRate: 0.015, _driftWindowK: 0.005, _rideCentring: false,
     _smoothedLean: 0, _prevLeanRaw: 0, motionLean: 0, motionLeanVisual: 0, motionRawRelative: 0,

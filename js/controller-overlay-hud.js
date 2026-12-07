@@ -34,6 +34,7 @@
 
 import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 import { steamTypeForGamepad } from './input-manager.js';
+import { slotIn, slotHasController } from './controller-places.js';
 import { PLAYER_COLORS } from './remote/pad-protocol.js';
 
 export const CONTROLLER_OVERLAY_PREF = 'tandemonium_controller_overlay';
@@ -153,10 +154,13 @@ export function steamTypeIdentity(type) {
  * not the pad in the player's hands — never let it name or model a seat.
  */
 export function liveHidEntry(slot) {
-  const entry = slot && slot._hidEntry;
-  if (!entry) return null;
-  const fanout = !!(entry.driver && entry.driver.constructor && entry.driver.constructor.needsSiblingFanout);
-  return (fanout && !(entry.hidActiveSince > 0)) ? null : entry;
+  // A PlayerControllerSlot gives its controller's WebHID side itself (hidDevice, driver,
+  // hidActiveSince); this returns those as the entry the callers read.
+  const device = slot && slot.hidDevice;
+  if (!device) return null;
+  const driver = slot.driver || null;
+  const fanout = !!(driver && driver.constructor && driver.constructor.needsSiblingFanout);
+  return (fanout && !(slot.hidActiveSince > 0)) ? null : { device, driver, hidActiveSince: slot.hidActiveSince || 0 };
 }
 
 /** Same rule InputManager._slotFusionIsLive applies before it trusts WebHID. */
@@ -310,7 +314,7 @@ export class ControllerOverlayHud {
   _roster(ctx) {
     const mgr = ctx.manager;
     const w = window.innerWidth;
-    const slotOf = (id) => (mgr && id) ? mgr.getSlot(id) : null;
+    const slotOf = (id) => slotIn(mgr, id);   // the PlayerControllerSlot in that place now, or null
     const entries = [];
 
     if (ctx.mode === 'versus' && ctx.versusRigs) {
@@ -349,8 +353,8 @@ export class ControllerOverlayHud {
       // Every claimed slot.
       const p1 = this._playerEntry('P1', slotOf('P1'), 'br', ctx.input);
       if (p1.kind !== 'keyboard') entries.push(p1);
-      for (const s of mgr.slots || []) {
-        if (s.id === 'P1' || s.state === 'empty') continue;
+      for (const s of mgr.playerControllerSlots) {
+        if (s.id === 'P1') continue;
         entries.push(this._playerEntry(s.id, s, 'br'));
       }
       if (!entries.length) entries.push(p1);
@@ -365,7 +369,7 @@ export class ControllerOverlayHud {
   _playerEntry(id, slot, anchor, input = null) {
     // A paired phone is what this seat is using, even with an idle controller still claimed on the slot.
     const phone = isPhoneInput(input);
-    const live = !phone && !!slot && slot.state !== 'empty';
+    const live = !phone && !!slot && slot.exists !== false;
     return {
       key: id, label: id, seat: '', color: PLAYER_COLORS[id] || '#ffffff',
       anchor, band: null,
@@ -719,7 +723,7 @@ class Tile {
     // recentred / yaw-returned pose (what the lab overlay shows and what
     // steering reads), so RECENTER TILT levels the tile too; older fusions
     // without it fall back to the raw integration.
-    const f = (slot && slot.state === 'claimed' && slotFusionLive(slot)) ? slot.fusion : null;
+    const f = (slotHasController(slot) && slotFusionLive(slot)) ? slot.fusion : null;
     const q = (f && !f.calibrating) ? (f.displayOrientation || f.orientation || null) : null;
     this.overlay.update(gp, q);
   }
