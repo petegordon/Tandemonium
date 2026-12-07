@@ -40,6 +40,21 @@ export function slotHasController(slot) {
 }
 
 /**
+ * Does this slot hold a phone controller (controller-core 0.15: a Controller whose kind is
+ * 'phone')? Its slot takes a place like any other, so a press never takes that place; what
+ * the game reads from it is the phone's own input (relay), never a pad's. True while the
+ * slot is kept for a disconnected phone too.
+ */
+export function slotIsPhone(slot) {
+  if (!slot || !slot.exists) return false;
+  const c = slot.controller;
+  return !!(c && c.kind === 'phone');
+}
+
+/** Is there a phone controller in the place `id` (bound, here or kept while it is away)? */
+export const placeHasPhone = (mgr, id) => slotIsPhone(slotIn(mgr, id));
+
+/**
  * Bind a slot in the place `id` with `run(player)` (one of the manager's
  * bindPlayerControllerSlot… calls). Refused (null) when a slot already takes the
  * place, when the player of that number already has a slot elsewhere, or when no
@@ -116,6 +131,10 @@ export function backToOneTeam(mgr) {
   }
   mgr.configureTeams({ maxTeams: 1, maxPlayersPerTeam: 2 });
 }
+
+/** Bind the place to a controller the manager already holds (a phone controller). */
+export const bindControllerIn = (mgr, id, controller, { how = 'code', ...opts } = {}) =>
+  (controller ? bindIn(mgr, id, (p) => mgr.bindPlayerControllerSlot(p, controller, { how }), opts) : null);
 
 /** Bind the place to an exact Gamepad API pad. */
 export const bindGamepadIn = (mgr, id, gp, pads, opts) =>

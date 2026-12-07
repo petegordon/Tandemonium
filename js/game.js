@@ -115,7 +115,7 @@ import { getDisplayTest, setDisplayTest, clearDisplayTest, resolveDisplayTest, r
 import { migrateQualityPref, getQualityPref, setQualityPref, getLearnedAuto, saveLearnedAutoTier, resolveQualityTier, setCurrentTier, tierBelow, autoFloorTier, tierRank, autoStepUpTarget, AutoTierWatcher, clipsOffAtBoot, keepDrawingBuffer, renderPixelRatio } from './quality.js';
 import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 import { ControllerManager } from '../shared/manager.js';
-import { slotHasController } from './controller-places.js';
+import { slotHasController, slotIsPhone, slotIn, bindControllerIn } from './controller-places.js';
 import { TeamRig, TEAM_COLORS } from './versus/team-rig.js';
 import { VersusHud } from './versus/versus-hud.js';
 import { VersusPedalHud } from './versus/versus-pedal-hud.js';
@@ -368,6 +368,14 @@ class Game {
     // and a dropped phone both pause: the pause menu mid-ride (#459), else
     // the options overlay.
     this.phonePad = installPhonePadUI(this.input, {
+      // #908 · Player 1's phone is a lab phone controller bound in place P1 (below).
+      onStatus: (s) => this._phoneOneStatus(s),
+      // #908 · Player 1 already has a controller: a phone that scans joins as the next player.
+      openInstead: () => {
+        if (!this._p1HasOtherController()) return false;
+        this.phonePool?.open({ next: true });
+        return true;
+      },
       onPause: () => { if (!this._optionsOpen && !this._pause) this._pauseOrOptions(); },
       onDrop: () => {
         const local = this.mode === 'solo' || this.mode === 'local' || this.mode === 'versus';
@@ -391,7 +399,17 @@ class Game {
       makeInput: () => new InputManager({ enableKeyboard: false, enableMotion: false, enableTouch: false, phoneOnly: true }),
       p1Input: this.input,
       p1Free: () => !this.input.gamepadConnected && !this.phonePad.connected,   // #848
+      manager: this.controllerManager,   // #908 · each joined phone is a phone controller
       onPause: () => { if (!this._optionsOpen && !this._pause) this._pauseOrOptions(); },
+    });
+    // #908 · a controller took place P1 while Player 1's phone QR was up and no phone had
+    // scanned it yet: that QR would now share Player 1, so the join QR takes its place.
+    this.controllerManager.on('player-controller-slot-bound', ({ slot }) => {
+      const pp = this.phonePad;
+      if (slot.id !== 'P1' || slotIsPhone(slot) || !pp || !pp.panelOpen || pp.connected || pp.status === 'idle') return;
+      pp.closePanel?.();
+      pp.close();
+      this.phonePool?.open({ next: true });
     });
 
     // Controller overlay — live 3D tiles of each rider's pad (C, or the quick
@@ -2886,6 +2904,41 @@ class Game {
       if (cue) { if (p1On) pp.cue(cue); pool?.cue(cue); }
       this._phonePadState = this.state;
     }
+  }
+
+  /**
+   * #908 · Player 1's phone (phone controller 1 of the pad room) is a lab phone controller
+   * (controller-core 0.15). It is made when the phone joins and bound in place P1 when that
+   * place is free, so the place is taken: a press binds the next free place, never P1, and
+   * Player 1's InputManager follows the phone (one controller per player). It is Unavailable
+   * while the phone is away (the slot is kept, as every slot is) and goes when the phone is
+   * let go (Disconnect). Another phone taking Player 1 over with the QR (#454) is the same
+   * controller.
+   * @param {string} s  the phone controller's status
+   */
+  _phoneOneStatus(s) {
+    const mgr = this.controllerManager;
+    if (!mgr || !mgr.addPhoneController) return;
+    if (s === 'connected') {
+      if (!this._phoneOne) this._phoneOne = mgr.addPhoneController({ name: 'Phone 1' });
+      else mgr.setPhoneControllerAvailable(this._phoneOne, true);
+      if (!mgr.playerControllerSlotOf(this._phoneOne) && !bindControllerIn(mgr, 'P1', this._phoneOne, { how: 'qr' })) {
+        // Place P1 was taken in the moment between the QR and the scan: the phone is an
+        // Available controller that drives nobody (Player 1 keeps their controller).
+        console.warn('[phone] Player 1 has a controller: phone 1 is connected but not on Player 1');
+      }
+    } else if (s === 'idle') {
+      if (this._phoneOne) mgr.removePhoneController(this._phoneOne);
+      this._phoneOne = null;
+    } else if (this._phoneOne) {
+      mgr.setPhoneControllerAvailable(this._phoneOne, false);
+    }
+  }
+
+  /** #908 · place P1 holds a controller that is not a phone (here, or kept while it is away). */
+  _p1HasOtherController() {
+    const slot = slotIn(this.controllerManager, 'P1');
+    return !!slot && !slotIsPhone(slot);
   }
 
   /** A phone QR panel (Player 1's or the join panel, #562) is on top. */
@@ -8066,7 +8119,9 @@ class Game {
       this._padMenusOn = on;
       document.body.classList.toggle('pad-menus', on);
     }
-    const phoneOnly = on && !!this.input._phoneMenu && !slotHasController(this.input._slot);
+    // #908 · a phone controller's slot in place P1 is the phone's, not a pad's.
+    const padInSlot = slotHasController(this.input._slot) && !slotIsPhone(this.input._slot);
+    const phoneOnly = on && !!this.input._phoneMenu && !padInSlot;
     if (phoneOnly !== this._phoneMenusOn) {
       this._phoneMenusOn = phoneOnly;
       document.body.classList.toggle('phone-menus', phoneOnly);

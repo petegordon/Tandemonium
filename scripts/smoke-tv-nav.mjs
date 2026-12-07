@@ -294,6 +294,14 @@ const navTap = async (bit) => {
   await rp.evaluate(() => window._game.input.setPhoneNav(true, 0));
   await new Promise((r) => setTimeout(r, 220));
 };
+// #908 · Player 1's phone is a phone controller bound in place P1 (what game.js does when it joins):
+// only then does its menu pad drive Player 1.
+await rp.evaluate(() => {
+  const m = window.__controllerManager;
+  const phone = m.addPhoneController({ name: 'Phone 1' });
+  const p1 = m.players.find((p) => p.number === 1) || m.addPlayer({ id: 'P1', number: 1 });
+  m.bindPlayerControllerSlot(p1, phone, { how: 'qr' });
+});
 await rp.evaluate(() => window._game.input.setPhoneNav(true, 0));
 await rpUntil(() => document.body.classList.contains('pad-menus') && window._game.lobby._stepFocus.items.length > 0);
 const arrows = await rp.evaluate(() => ({

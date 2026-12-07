@@ -48,7 +48,11 @@ const NOTE_MS = 4000;
 /**
  * Wire the mode-screen button to a phone controller for `input` (Player 1).
  * @param {import('../input-manager.js').InputManager} input
- * @param {{onDrop?: () => void, onReturn?: () => void, onPause?: () => void, onTakeover?: () => void}} [hooks]
+ * @param {{onDrop?: () => void, onReturn?: () => void, onPause?: () => void, onTakeover?: () => void,
+ *   onStatus?: (s: string) => void, openInstead?: () => boolean}} [hooks]
+ *   onStatus: the phone controller's status, after the panel's own handling.
+ *   openInstead: #908 · asked when the button is pressed; true when the game opened something
+ *   else instead (Player 1 already has a controller: a phone joins as the next player).
  * @returns {PhonePadHost}
  */
 export function installPhonePadUI(input, hooks = {}) {
@@ -107,6 +111,7 @@ export function installPhonePadUI(input, hooks = {}) {
       hooks.onReturn?.();
     },
     onStatus: (s) => {
+      hooks.onStatus?.(s);   // #908 · the game's phone controller follows the phone
       if (dropped && s !== 'connected') return;   // keep the disconnected message
       statusEl.textContent = STATUS_TEXT[s] || '';
       statusEl.classList.toggle('ok', s === 'connected');
@@ -175,7 +180,12 @@ export function installPhonePadUI(input, hooks = {}) {
     }, 50);
   };
 
-  btn?.addEventListener('click', open);
+  btn?.addEventListener('click', () => {
+    // #908 · Player 1 already has a controller and no phone is on it: the game shows the
+    // join QR instead, so the phone joins as the next player rather than sharing Player 1.
+    if (!host.connected && !dropped && hooks.openInstead && hooks.openInstead()) return;
+    open();
+  });
   panel.querySelector('#btn-ppp-done')?.addEventListener('click', close);
   panel.querySelector('#btn-ppp-stop')?.addEventListener('click', () => {
     host.close();
@@ -191,5 +201,7 @@ export function installPhonePadUI(input, hooks = {}) {
   });
 
   /** @type {any} */ (window).__phonePad = host;   // smoke-test hook
+  /** #908 · close the panel (the game shows the join QR in its place). */
+  /** @type {any} */ (host).closePanel = close;
   return host;
 }
