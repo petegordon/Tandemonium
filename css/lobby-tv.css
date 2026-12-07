@@ -480,9 +480,9 @@ body:has(#help-modal[open], #leaderboard-modal[open], #achievements-modal[open])
    (L1/R1 on a DualSense, LB/RB on Xbox) while a controller drives the menus;
    mouse and touch keep the arrows. */
 body.pad-menus #bike-carousel .bike-nav-arrow { display: none; }
-/* The phone remote has no L1 / R1: keep the arrows, which take the D-pad focus. */
-body.pad-menus.remote-menus #bike-carousel .bike-nav-arrow { display: inline; }
-body.pad-menus.remote-menus #bike-carousel uf-controller-glyph.pad-only { display: none !important; }
+/* The phone controller has no L1 / R1: keep the arrows, which take the D-pad focus. */
+body.pad-menus.phone-menus #bike-carousel .bike-nav-arrow { display: inline; }
+body.pad-menus.phone-menus #bike-carousel uf-controller-glyph.pad-only { display: none !important; }
 #bike-carousel .bike-carousel-nav uf-controller-glyph { pointer-events: none; }
 /* #576: the preview (position: relative, later in the DOM) painted over the
    L1 / R1 glow and focus ring on the side that meets it; lift the tabs over it. */

@@ -1,6 +1,6 @@
 // @ts-check
 // ============================================================
-// phone-pad — the phone's end of a phone remote (#421)
+// phone-pad — the phone's end of a phone controller (#421)
 // ============================================================
 //
 // Runs on remote/index.html in the phone's normal browser (inside Discord the

@@ -1,12 +1,12 @@
 // 2026-11-17 · a Ride Together room belongs to its riders. A seat is held by the account or
-// device that took it (and for SEAT_HOLD_MS after it leaves); anyone else is told the room is
+// device that took it (and for ROOM_PLAYER_HOLD_MS after it leaves); anyone else is told the room is
 // full. A relay token must be genuine. Both seats taken = a pair proof and a P2P key for the two
 // riders. TURN credentials only for a seat holder.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TandemRoom, seatDecision, isRoomCode, cleanDevice } from '../../worker/relay.js';
+import { TandemRoom, decideRoomPlayerEntry, isRoomCode, cleanDevice } from '../../worker/relay.js';
 import relayWorker from '../../worker/relay.js';
-import { signToken, partnerFromProof, guestKey, SEAT_HOLD_MS } from '../../worker/room-proof.js';
+import { signToken, partnerFromProof, guestKey, ROOM_PLAYER_HOLD_MS } from '../../worker/room-proof.js';
 
 const SECRET = 'relay-secret';
 globalThis.WebSocketPair = class {
@@ -46,17 +46,17 @@ function room() {
 }
 const relayToken = (sub, role, room = 'TNDM-ABCD', secret = SECRET) => signToken({ sub, room, role }, secret, 300);
 
-test('seatDecision: owner by account or device; held while open or within the hold; free after', () => {
+test('decideRoomPlayerEntry: owner by account or device; held while open or within the hold; free after', () => {
   const now = 10_000_000;
-  const seat = { sub: '7', device: 'dev-aaaaaaaa', releasedAt: null };
-  assert.equal(seatDecision(null, false, {}, now), 'free');
-  assert.equal(seatDecision(seat, true, { device: 'dev-aaaaaaaa' }, now), 'owner');
-  assert.equal(seatDecision(seat, true, { sub: '7', device: 'other-device' }, now), 'owner');
-  assert.equal(seatDecision(seat, true, { device: 'dev-bbbbbbbb' }, now), 'full');
-  assert.equal(seatDecision(seat, true, {}, now), 'full');
-  const left = { ...seat, releasedAt: now - 1000 };
-  assert.equal(seatDecision(left, false, { device: 'dev-bbbbbbbb' }, now), 'full', 'held a while after leaving');
-  assert.equal(seatDecision({ ...seat, releasedAt: now - SEAT_HOLD_MS - 1 }, false, { device: 'dev-bbbbbbbb' }, now), 'free');
+  const seat = { sub: '7', device: 'dev-aaaaaaaa', leftAt: null };   // a RoomPlayer (stored as `releasedAt`)
+  assert.equal(decideRoomPlayerEntry(null, false, {}, now), 'free');
+  assert.equal(decideRoomPlayerEntry(seat, true, { device: 'dev-aaaaaaaa' }, now), 'owner');
+  assert.equal(decideRoomPlayerEntry(seat, true, { sub: '7', device: 'other-device' }, now), 'owner');
+  assert.equal(decideRoomPlayerEntry(seat, true, { device: 'dev-bbbbbbbb' }, now), 'full');
+  assert.equal(decideRoomPlayerEntry(seat, true, {}, now), 'full');
+  const left = { ...seat, leftAt: now - 1000 };
+  assert.equal(decideRoomPlayerEntry(left, false, { device: 'dev-bbbbbbbb' }, now), 'full', 'held a while after leaving');
+  assert.equal(decideRoomPlayerEntry({ ...seat, leftAt: now - ROOM_PLAYER_HOLD_MS - 1 }, false, { device: 'dev-bbbbbbbb' }, now), 'free');
 });
 
 test('a stranger can\'t take or listen to a held seat: "room-full", closed, nothing of the room sent', async () => {
@@ -100,7 +100,7 @@ test('a seat left empty stays its holder\'s for a while, then is free for someon
     await R.leave(sto);
     now += 60_000;
     assert.equal((await R.dial('stoker', { device: 'device-new-friend' })).seated, null, 'still held');
-    now += SEAT_HOLD_MS;
+    now += ROOM_PLAYER_HOLD_MS;
     const friend = (await R.dial('stoker', { device: 'device-new-friend' })).seated;
     assert.ok(friend, 'free after the hold');
     const key2 = friend.sent.find((m) => m.type === 'partner-ready').p2p;

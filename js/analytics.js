@@ -490,9 +490,14 @@ if (typeof window !== 'undefined') {
   // ---- Error/Exception Tracking ----
   let errorCount = 0;
   const MAX_ERRORS = 10; // cap per session to avoid flooding
+  // The browser's own layout warning, not a fault in the game (index.html's boot
+  // screen ignores it too). Reported, it showed up as a JS error in sessions
+  // that had nothing wrong with them (#896).
+  const BENIGN_ERROR = /ResizeObserver loop/i;
 
   window.addEventListener('error', (e) => {
     if (DISABLED || errorCount >= MAX_ERRORS) return;
+    if (BENIGN_ERROR.test(e.message || '')) return;
     errorCount++;
     trackEvent('js_error', {
       message: e.message,

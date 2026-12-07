@@ -83,6 +83,34 @@ await escaper.waitForFunction(() => !window._game._intro, { timeout: 10000 }).ca
 await sleep(600);
 const escSkipped = await where(escaper);
 console.log('after Esc on the intro:', JSON.stringify(escSkipped));
+
+// 2c. #896: Esc and a SKIP click 0.1 s after the intro opens are not a choice:
+//     the intro stays up, nothing is marked done. Esc once it has settled still
+//     skips, and the skip records how (via / intro_ms) for tutorial_skip.
+const hasty = await open({}, () => {
+  const g = window._game, sheet = document.getElementById('tutorial-intro');
+  window.__skips = [];
+  const orig = g._skipTutorial.bind(g);
+  g._skipTutorial = (via) => { window.__skips.push({ via, rec: g._introSkipVia }); return orig(via); };
+  // Headless draws ~1.4 fps, so a timer would land late: hit it as it opens.
+  sheet.addEventListener('uf-sheet:open', () => {
+    if (window.__hit) return;
+    window.__hit = performance.now();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    document.getElementById('btn-tutorial-intro-skip').click();
+  });
+});
+const hastyAfter = await where(hasty);
+console.log('Esc + SKIP 0.1 s after the intro opened:', JSON.stringify(hastyAfter));
+await hasty.keyboard.press('Escape');
+await hasty.waitForFunction(() => !window._game._intro, { timeout: 10000 }).catch(() => {});
+await sleep(600);
+const hastyLater = { ...(await where(hasty)), skips: await hasty.evaluate(() => window.__skips) };
+console.log('then Esc once settled:', JSON.stringify(hastyLater));
+await hasty.browserContext().close();
+const hastyOk = hastyAfter.intro && hastyAfter.done === null && hastyAfter.state === 'lobby' &&
+  hastyLater.done === 'skip' && hastyLater.onLevelList && hastyLater.skips.length === 1 &&
+  hastyLater.skips[0].via === 'intro' && hastyLater.skips[0].rec?.via === 'intro_escape' && hastyLater.skips[0].rec.intro_ms >= 600;
 await escaper.browserContext().close();
 
 // 3. Returning player with saved motion tuning from an older build: not forced.
@@ -184,7 +212,7 @@ console.log('retry then finish:', JSON.stringify(retried), '| clean finish natur
 await retrier.browserContext().close();
 
 const ok =
-  tiltOk &&
+  tiltOk && hastyOk &&
   screen.natural === true && retried.natural === false && retried.attempts === 2 &&
   first.intro && first.level === 'tutorial' && first.state === 'lobby' && !first.skipVisible && first.done === null &&
   !skipped.intro && !skipped.tutorial && skipped.done === 'skip' && skipped.onLevelList && !skipped.skipVisible &&
@@ -195,6 +223,6 @@ const ok =
   screen.overlay && screen.shell && screen.nextVisible && /GRANDMA/i.test(screen.nextText) && screen.continueText === 'LOBBY' &&
     screen.done === 'complete' && !screen.skipVisible &&
   next.level === 'grandma' && !next.tutorial && ['countdown', 'playing'].includes(next.state) && next.instructionsHidden;
-console.log(ok ? '✔ first SOLO → the intro; SKIP / Esc → level list; START → tutorial with SKIP; returning players not forced; NEXT → Grandma\'s; phone tilt calibration passes'
+console.log(ok ? '✔ first SOLO → the intro; SKIP / Esc → level list, not in its first 0.6 s (#896); START → tutorial with SKIP; returning players not forced; NEXT → Grandma\'s; phone tilt calibration passes'
                : '✖ something is wrong');
 await browser.close(); server.close(); process.exit(ok?0:1);

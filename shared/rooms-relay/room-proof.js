@@ -1,10 +1,15 @@
 // Ride Together room proofs, shared by the relay worker (relay.js) and the API (leaderboard.js).
 //
-// The relay knows who holds each seat of a room: a signed-in seat by its relay token (an
-// account id), a guest seat by the device it dialled from. When both seats are there it
-// signs a PAIR PROOF naming them and gives it to both riders. A score or Daily post may
+// The relay knows the player in each role of a room: a signed-in player by its relay token
+// (an account id), a guest by the device it dialled from. When both players are there it
+// signs a PAIR PROOF naming them and gives it to both. A score or Daily post may
 // name a partner only with that proof, so a post can't put a ride, or a pair history, on
 // someone who wasn't in the room.
+//
+// Words (lab #176): "pair" here is the two players who rode together, and stays. It is not
+// the retired "pair a controller", which is "bind a PlayerControllerSlot". The proof's
+// fields (typ, room, captain, stoker, u, l, g) are signed and read by deployed code and
+// keep their names.
 //
 // A guest is never named by their device id outside our servers: device ids open a guest's
 // ride history when they sign in, so they work like a password. The proof and the partner
@@ -62,27 +67,29 @@ export async function readToken(token, secret, graceSeconds = 0) {
   return payload;
 }
 
-/** A relay seat stays its holder's this long after they leave (a dropped connection, a reload, an app restart). */
-export const SEAT_HOLD_MS = 10 * 60 * 1000;
+/** A player's place in a room stays theirs this long after they leave (a dropped connection, a reload, an app restart). */
+export const ROOM_PLAYER_HOLD_MS = 10 * 60 * 1000;
+/** @deprecated since 0.2: use ROOM_PLAYER_HOLD_MS. The same value. Removed with the next major version (lab #176). */
+export const SEAT_HOLD_MS = ROOM_PLAYER_HOLD_MS;
 
 /** How long a pair proof lets the two riders post their ride. */
 export const PAIR_PROOF_TTL_S = 6 * 3600;
 
-/** A seat as a proof names it: { u: accountId, l?: loginId } or { g: guestKey }. */
-function seatOf(s) {
+/** A player as a proof names it: { u: accountId, l?: loginId } or { g: guestKey }. */
+function proofPlayer(s) {
   if (s && s.u != null && s.u !== '') return Number.isInteger(s.l) ? { u: String(s.u), l: s.l } : { u: String(s.u) };
   if (s && isGuestKey(s.g)) return { g: s.g };
   return null;
 }
 
-/** The relay: sign who holds each seat. */
+/** The relay: sign who the player in each role is. */
 export async function signPairProof(secret, room, captain, stoker) {
-  return signToken({ typ: 'pair', room, captain: seatOf(captain), stoker: seatOf(stoker) }, secret, PAIR_PROOF_TTL_S);
+  return signToken({ typ: 'pair', room, captain: proofPlayer(captain), stoker: proofPlayer(stoker) }, secret, PAIR_PROOF_TTL_S);
 }
 
 /**
  * The API: from a posted proof, the partner of `userId` riding as `myRole`, or null.
- * → { role, userId, loginId? } (a signed-in partner, with the login in the seat when the
+ * → { role, userId, loginId? } (a signed-in partner, with the login they entered with when the
  *   relay knew it) or { role, guestKey } (a guest partner).
  */
 export async function partnerFromProof(secret, proof, userId, myRole) {
@@ -91,10 +98,10 @@ export async function partnerFromProof(secret, proof, userId, myRole) {
   let p;
   try { p = await readToken(proof, secret); } catch { return null; }
   if (!p || p.typ !== 'pair') return null;
-  const me = seatOf(p[myRole]);
+  const me = proofPlayer(p[myRole]);
   if (!me || me.u !== String(userId)) return null;
   const role = myRole === 'captain' ? 'stoker' : 'captain';
-  const other = seatOf(p[role]);
+  const other = proofPlayer(p[role]);
   if (!other) return null;
   if (other.u) return other.u === String(userId) ? null : { role, userId: other.u, loginId: other.l ?? null };
   return { role, guestKey: other.g };

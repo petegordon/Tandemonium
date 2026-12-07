@@ -56,7 +56,7 @@ const LAYOUT_INTERVAL_MS = 250; // re-measure obstacles at ~4Hz (plus on resize 
 
 /** Is this seat steering and pedalling from a phone? (A phone seat, or P1 with a phone paired.) */
 export function isPhoneInput(input) {
-  return !!(input && (input.remoteOnly || input._remoteTilt || input._remoteMenu));
+  return !!(input && (input.phoneOnly || input._phoneTilt || input._phoneMenu));
 }
 
 const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -685,8 +685,8 @@ class Tile {
     const deg = Math.max(-45, Math.min(45, (Number.isFinite(lean) ? lean : 0) * 45));
     const transform = `rotate(${deg.toFixed(1)}deg)`;
     if (transform !== this._phoneTransform) { this._phoneTransform = transform; this.phoneEl.style.transform = transform; }
-    this.phonePedals[0].classList.toggle('on', !!input._remoteLeft);
-    this.phonePedals[1].classList.toggle('on', !!input._remoteRight);
+    this.phonePedals[0].classList.toggle('on', !!input._phoneLeft);
+    this.phonePedals[1].classList.toggle('on', !!input._phoneRight);
   }
 
   tick(pads) {

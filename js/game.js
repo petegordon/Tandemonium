@@ -127,11 +127,11 @@ const VERSUS_LANE_M = 1.1;
 import { isDemoEdition, getEditionRules, nextAllowedLevel, dailyRideGate } from './edition.js';
 import { nextBikeGoal, nextBikeGoalText } from './bike-unlocks.js';   // #736
 import { mergeRoomRules, partnerFromProfile } from './edition.js'; // PR #397 M1
-import { installPhonePadUI } from './remote/phone-pad-ui.js'; // phone remote (#421)
+import { installPhonePadUI } from './remote/phone-pad-ui.js'; // phone controller (#421)
 import { installPhonePoolUI } from './remote/phone-pool-ui.js'; // more phones for co-op / versus (#562)
 import { cleanRemote } from './remote-safe.js'; // partner data: no markup, real numbers (security)
 
-// #421 · game states where a phone remote shows its pedals (else its menu pad).
+// #421 · game states where a phone controller shows its pedals (else its menu pad).
 const PHONE_RIDE_STATES = new Set(['countdown', 'calibrating', 'playing', 'finishCinematic', 'versusCinematic']);
 const PHONE_STATE_CUES = { countdown: 'countdown', playing: 'go', victory: 'finish', versusResults: 'finish' };
 
@@ -325,7 +325,14 @@ class Game {
     // One physical controller is one unit, one seat, whatever it arrives
     // through (WebHID, a frozen Gamepad entry, Steam's XInput twin): core owns
     // that since controller-core 0.7 (#607), fed Steam's slot map each frame.
-    this.controllerManager = new ControllerManager({ slotIds: ['P1', 'P2', 'P3', 'P4'] });
+    // Four PlayerControllerSlots at most (places P1–P4; the older option was slotIds).
+    // Every slot is kept while its controller is Unavailable: the lobby unbinds the
+    // slot of a controller that stopped reporting itself (the frame loop), and a
+    // disconnected controller's slot is kept everywhere, as before.
+    this.controllerManager = new ControllerManager({ maxPlayerControllerSlots: 4, unbindPlayerControllerSlotAfterUnavailableMs: Infinity });
+    // Slots core unbound this frame ({ id, reason }), heard through the manager's events.
+    this._slotsUnboundThisFrame = [];
+    this.controllerManager.on('player-controller-slot-unbound', ({ slot, reason }) => this._slotsUnboundThisFrame.push({ id: slot.id, reason }));
     // InputManager answers Steam-twin / rumble questions from the manager's units.
     setControllerManager(this.controllerManager);
     // #548 · each player's saved controller colour (Wardrobe) is what the manager
@@ -380,7 +387,7 @@ class Game {
     this.phonePool = installPhonePoolUI({
       room: this.phonePad,
       onChange: () => this.lobby?._syncHostJoinQr?.(),
-      makeInput: () => new InputManager({ enableKeyboard: false, enableMotion: false, enableTouch: false, remoteOnly: true }),
+      makeInput: () => new InputManager({ enableKeyboard: false, enableMotion: false, enableTouch: false, phoneOnly: true }),
       p1Input: this.input,
       p1Free: () => !this.input.gamepadConnected && !this.phonePad.connected,   // #848
       onPause: () => { if (!this._optionsOpen && !this._pause) this._pauseOrOptions(); },
@@ -1004,7 +1011,7 @@ class Game {
     }
     // #567: every platform (a first-visit TV too, whose "Press any button"
     // veil doesn't start the music itself), and until the music really plays:
-    // a refused try (the phone remote's and the pad's synthetic clicks are no
+    // a refused try (the phone controller's and the pad's synthetic clicks are no
     // user activation) leaves the listeners for the next key, click or touch.
     // A TV remote's key is a keydown, which Chromium counts as activation.
     const MUSIC_GESTURES = ['pointerdown', 'keydown', 'click', 'touchend'];
@@ -1787,10 +1794,10 @@ class Game {
     this._hideTouristGoal();
     this._restoreProceduralWorld();   // #400
     this._loadSavedTuning();
-    // The join screen suspended activity-claims so it could be the sole
-    // claimer; rosters are locked now, so restore normal behavior (spare
-    // slots claiming idle pads is harmless — nothing reads them in-race).
-    this.controllerManager.autoClaimSuspended = false;
+    // The join screen stopped presses binding slots so it could be the only one
+    // binding them; rosters are locked now, so a press binds a slot again (a spare
+    // slot taking an idle pad is harmless — nothing reads it in-race).
+    this.controllerManager.bindPlayerControllerSlotOnPress = true;
     console.log('[versus] teams ready:',
       teams.map(t => `${t.id}: ${t.members.map(m => `${m.slotId || 'kb'}(${m.type})`).join(' + ')}`).join(' vs '));
 
@@ -2274,7 +2281,7 @@ class Game {
   }
 
   /**
-   * #531 · a phone steering a seat (this device or a phone remote) takes its
+   * #531 · a phone steering a seat (this device or a phone controller) takes its
    * centre again on the countdown, held the way the player will ride; the
    * centre it took while pairing in the menus may have caught a slant. Not in
    * the tutorial, which runs its own calibration steps.
@@ -2861,7 +2868,7 @@ class Game {
   }
 
   /**
-   * #421 · keep the phone remote's screen in step with the game: pedals while
+   * #421 · keep the phone controller's screen in step with the game: pedals while
    * riding, the menu pad everywhere else (and while paused), plus a cue on the
    * moments a player holding a phone should feel.
    */
@@ -3249,7 +3256,7 @@ class Game {
 
   /** Who has dropped out of the ride right now, or null. */
   _dropWho() {
-    const p1Pad = this.input.gamepadConnected && !this.input._remoteMenu;
+    const p1Pad = this.input.gamepadConnected && !this.input._phoneMenu;
     if (p1Pad) { this._p1PadSeen = true; this._p1PadWaived = false; }
     if (this.mode === 'local' && this._localP2Type === 'gamepad' && this.inputP2 && !this.inputP2.gamepadConnected) return 'p2';
     if ((this.mode === 'solo' || this.mode === 'local') && this._p1PadSeen && !p1Pad && !this._p1PadWaived) return 'p1';
@@ -6868,9 +6875,9 @@ class Game {
       this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
       this.input.keyboardActive = true;
     }
-    // Auto-claim was suspended by the versus join screen; make sure it's
-    // back on regardless of how we exited.
-    this.controllerManager.autoClaimSuspended = false;
+    // The versus join screen stopped presses binding slots; make sure a press
+    // binds one again however we exited.
+    this.controllerManager.bindPlayerControllerSlotOnPress = true;
     this._versusTeams = null;
     this._versusPaused = false;
   }
@@ -8049,7 +8056,7 @@ class Game {
 
   /**
    * body.pad-menus: a pad drives the menus, so buttons show their pad glyph (css/shell.css).
-   * body.remote-menus: only the phone remote does; it has no shoulder buttons, so the
+   * body.phone-menus: only the phone controller does; it has no shoulder buttons, so the
    * bike chooser keeps its ‹ › arrows instead of L1 / R1.
    */
   _syncPadMenus() {
@@ -8058,10 +8065,10 @@ class Game {
       this._padMenusOn = on;
       document.body.classList.toggle('pad-menus', on);
     }
-    const remoteOnly = on && !!this.input._remoteMenu && this.input._slot?.state !== 'claimed';
-    if (remoteOnly !== this._remoteMenusOn) {
-      this._remoteMenusOn = remoteOnly;
-      document.body.classList.toggle('remote-menus', remoteOnly);
+    const phoneOnly = on && !!this.input._phoneMenu && this.input._slot?.state !== 'claimed';
+    if (phoneOnly !== this._phoneMenusOn) {
+      this._phoneMenusOn = phoneOnly;
+      document.body.classList.toggle('phone-menus', phoneOnly);
     }
   }
 
@@ -8116,7 +8123,7 @@ class Game {
     // #459 item 6: in a solo tutorial Y / △ is SKIP TUTORIAL (the on-screen button's glyph).
     if (y && !this._gpPrevY) {
       const skip = document.getElementById('btn-tutorial-skip');
-      if (this._tutorialActive && skip && skip.classList.contains('visible')) this._skipTutorial();
+      if (this._tutorialActive && skip && skip.classList.contains('visible')) this._skipTutorial('pad_y');
       else this.recorder.saveClip();
     }
     if (a && !this._gpPrevA && (this.input.motionEnabled || this.input.gyroConnected)) {
@@ -8639,26 +8646,38 @@ class Game {
       this._updateOptionsShowRidersUI();
     }
 
-    // Advance controller slot state machine once per frame — handles
-    // Gamepad-API claim, HID-pool claim, release-ring, and orphan
-    // transitions in one place. Must run before any input reads.
+    // Advance the controller manager once per frame: it binds a slot on a press
+    // (Gamepad API or the WebHID pool), unbinds one on the leave gesture, and
+    // keeps a slot whose controller disconnected. Must run before any input reads.
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const mgr = this.controllerManager;
     // Steam's XInput slots (null off Steam): core tells Steam's virtual twin of a
     // controller from a real pad with them (#581, controller-core 0.7).
     mgr.setSteamInputMap(steamXInputMap());
-    // A Steam Controller switched off (silent 4 s; the Puck stays plugged in)
-    // frees its seat on the lobby screens, so another pad can take it and the
-    // lists stop showing it. Mid-ride it keeps the seat: the disconnect pause
-    // reads slot.connected, and its first report back resumes.
-    mgr.releaseSilentSeats = this.state === 'lobby';
-    const frame = mgr.ingestFrame(pads, performance.now());
-    // Core freed a seat (switched off, or Steam's twin): whoever the lobby seated there gets up.
-    if (this.state === 'lobby' && this.lobby && this.lobby._dropSeat) {
-      for (const id of frame.released) {
-        const why = frame.why && frame.why[id];
-        if (why === 'silent') this.lobby._dropSeat(id, 'its controller went quiet (switched off)');
-        else if (why === 'twin') this.lobby._dropSeat(id, "held Steam's XInput twin of a seated controller");
+    // A Steam Controller switched off (it stops reporting for 4 s; the Puck stays
+    // connected) frees its seat on the lobby screens, so another pad can take it and
+    // the lists stop showing it. Mid-ride its PlayerControllerSlot is kept: the
+    // disconnect pause reads slot.connected, and its first report back resumes.
+    // A disconnected controller's slot is kept everywhere (it comes straight back).
+    // So the manager keeps every slot (Infinity, set at construction) and the lobby
+    // unbinds the slot of a controller that stopped reporting, below.
+    this._slotsUnboundThisFrame.length = 0;
+    mgr.ingestFrame(pads, performance.now());
+    if (this.state === 'lobby') {
+      for (const slot of mgr.playerControllerSlots) {
+        const c = slot.controller;
+        if (slot.hidDevice && c && !c.available && c.unavailableBecause === 'stopped-reporting') {
+          mgr.unbindPlayerControllerSlot(slot, { reason: 'unavailable' });
+          console.log(`[manager] ${slot.id}: its controller stopped reporting (switched off); slot unbound`);
+        }
+      }
+    }
+    // Core unbound a slot (its controller stopped reporting, or it held Steam's
+    // twin): whoever the lobby seated with it gets up.
+    if (this.state === 'lobby' && this.lobby && this.lobby._dropPlayerOfSlot) {
+      for (const { id, reason } of this._slotsUnboundThisFrame) {
+        if (reason === 'unavailable') this.lobby._dropPlayerOfSlot(id, 'its controller went quiet (switched off)');
+        else if (reason === 'duplicate') this.lobby._dropPlayerOfSlot(id, "held Steam's XInput twin of a seated controller");
       }
     }
 
@@ -10533,33 +10552,67 @@ class Game {
       : tilt ? 'Steer: tilt your phone.'
       : pad ? `Steer: ${glyph('ls')} left stick.`
       : 'Steer: <b>A</b> and <b>D</b>.') + ' Scoop up the presents and dodge the pylons.';
+    // #896: a Steam player's intro closed as SKIP 0.1 s after SOLO opened it, so
+    // they never saw how to pedal. Nothing a person does that fast is a choice:
+    // for the first INTRO_GRACE_MS, SKIP TUTORIAL, B and Esc do nothing, and the
+    // sheet comes back if something closed it. START still works at once.
+    const INTRO_GRACE_MS = 600;
+    const openedAt = performance.now();
+    const settled = () => performance.now() - openedAt >= INTRO_GRACE_MS;
+    this._introSkipVia = null;
     return new Promise((resolve) => {
       let choice = null;
+      let reopens = 0;
       const onStart = () => { choice = 'start'; if (this._intro) this._intro.close(); };
-      const onSkip = () => { choice = 'skip'; if (this._intro) this._intro.close(); };
+      const onSkip = () => {
+        if (!settled()) return;
+        choice = 'skip';
+        if (this._intro) this._intro.close();
+      };
       start.addEventListener('click', onStart);
       skip.addEventListener('click', onSkip);
-      this._intro = openModal(sheet, this._overlayFocus, {
-        primary: start,
-        onClose: (reason) => {
-          start.removeEventListener('click', onStart);
-          skip.removeEventListener('click', onSkip);
-          this._intro = null;
-          // B / Esc = SKIP; closed by the game = cancel.
-          resolve(choice || (reason === 'api' ? 'cancel' : 'skip'));
-        },
-      });
-      this._overlayCooldownUntil = performance.now() + 300;
+      const show = () => {
+        this._intro = openModal(sheet, this._overlayFocus, {
+          primary: start,
+          onClose: (reason) => {
+            this._intro = null;
+            // B / Esc (or anything but the game) closed it before a person could
+            // have read it: show it again rather than skip (twice at most).
+            if (!choice && reason !== 'api' && !settled() && reopens < 2) {
+              reopens++;
+              show();
+              return;
+            }
+            start.removeEventListener('click', onStart);
+            skip.removeEventListener('click', onSkip);
+            // B / Esc = SKIP; closed by the game = cancel.
+            const result = choice || (reason === 'api' ? 'cancel' : 'skip');
+            if (result === 'skip') {
+              // tutorial_skip says how, so a skip like #896's names its trigger.
+              this._introSkipVia = { via: choice ? 'intro_button' : `intro_${reason}`, intro_ms: Math.round(performance.now() - openedAt), reopens };
+            }
+            resolve(result);
+          },
+        });
+        this._overlayCooldownUntil = performance.now() + 300;
+      };
+      show();
     });
   }
 
-  /** D6 (#400) · SKIP TUTORIAL: counts as done, back to the solo level list. */
-  _skipTutorial() {
+  /**
+   * D6 (#400) · SKIP TUTORIAL: counts as done, back to the solo level list.
+   * @param {string} [via] what skipped it, for tutorial_skip (#896): 'button'
+   *   (the ride's SKIP), 'pad_y', or the intro's own record (_introSkipVia).
+   */
+  _skipTutorial(via = 'button') {
     if (!this._tutorialActive) return;
     markTutorialDone(tutorialStore(), 'skip');
     const durationSec = this._tutorialStartTime ? (performance.now() - this._tutorialStartTime) / 1000 : 0;
+    const intro = via === 'intro' ? (this._introSkipVia || { via: 'intro' }) : { via };
+    this._introSkipVia = null;
     analytics.trackEvent('tutorial_skip', {
-      phase: this._tutTargetPhase, duration_sec: Math.round(durationSec)
+      phase: this._tutTargetPhase, duration_sec: Math.round(durationSec), ...intro
     });
     this._closeRideAnalytics('tutorial_skip');
     if (this.net) { this._endTutorialRide(); return; }   // co-op: back to the room
@@ -10650,7 +10703,7 @@ class Game {
     this._tutorialStartTime = performance.now();
     if (this.mode === 'solo' && !this.net) {
       const choice = await this._showTutorialIntro();
-      if (choice === 'skip') { this._skipTutorial(); return; }
+      if (choice === 'skip') { this._skipTutorial('intro'); return; }
       if (choice !== 'start') return;   // the game closed it (a return to the lobby)
     }
 

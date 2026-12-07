@@ -1,5 +1,5 @@
 // ============================================================
-// RoomTransport — a two-seat room over a relay
+// RoomTransport — a two-player room over a relay
 // ============================================================
 //
 // @usersfirst/rooms (lab #137). Lifted from Tandemonium's js/net/room-transport.js
@@ -20,8 +20,14 @@
 // heartbeat's message type, the room-code prefix, the device id, whether
 // camera/mic are allowed, and where a partner's audio plays.
 //
-// The two seats are named 'captain' and 'stoker' on the wire (the relay and
-// the PeerJS ids use those words); 'stoker' is the side that dials.
+// A room has two players. Each has a role, named 'captain' or 'stoker' on the
+// wire (the relay and the PeerJS ids use those words); 'stoker' is the side
+// that dials. The other player is "the partner".
+//
+// Words (lab #176, docs/CONTROLLERS-AND-PLAYERS.md): this transport carries
+// players, and knows nothing about controllers. It no longer says "seat": that
+// was a player's place in the room, in one role. No public name of this class
+// used the word, and nothing it sends changed: test/wire-unchanged.test.js.
 //
 // No imports: plain ESM that runs in a browser as is, and under node:test with
 // a fake WebSocket.
@@ -32,7 +38,7 @@
  * @property {number} [heartbeatType]        first byte of the transport's own keepalive frames (default 0x04)
  * @property {string} [turnCredentialsUrl]   the relay's TURN-credentials address; without it the P2P upgrade uses STUN only
  * @property {{host: string, port: number, path: string, secure: boolean}} [peerjs]  the PeerJS signalling server
- * @property {() => (string|null|undefined)} [deviceId]  this device's id, sent to the relay so a reload gets its seat back
+ * @property {() => (string|null|undefined)} [deviceId]  this device's id, sent to the relay so a reload gets this player's place in the room back
  * @property {boolean} [mediaEnabled]        camera/mic calls allowed (default false)
  * @property {string} [codePrefix]           what generateRoomCode() puts before the 4 letters (default '')
  * @property {string} [fastChannelLabel]     label of the unordered data channel (default 'rooms-fast')
@@ -40,7 +46,7 @@
  * @property {(roomCode: string|null) => void} [onKeepalive]  called every 5 minutes while the relay socket is held
  */
 
-/** 2026-11-17 · the relay closes a connection with this reason when both seats are taken. */
+/** 2026-11-17 · the relay closes a connection with this reason when both players' places are taken. */
 const ROOM_FULL_REASON = 'room-full';
 
 /** The most bytes a {type:'relay'} text frame may carry (the relay's own frame limit). */
@@ -48,7 +54,7 @@ const MAX_RELAY_DATA = 64 * 1024;
 
 /** The relay replaced our socket: re-dial once after this long… */
 const REPLACED_REDIAL_MS = 3000;
-/** …and a second replace within this window means the seat is taken. */
+/** …and a second replace within this window means another connection has this player's place. */
 const REPLACED_REDIAL_WINDOW_MS = 30000;
 
 export class RoomTransport {
@@ -57,7 +63,7 @@ export class RoomTransport {
     /** @type {RoomTransportOptions} */
     this.options = options;
     this._hb = options.heartbeatType ?? 0x04;
-    this.role = null; // 'captain' | 'stoker'
+    this.role = null; // this player's role in the room: 'captain' | 'stoker'
     this.roomCode = null;
     this.connected = false;
     this.transport = 'none'; // 'p2p' | 'relay' | 'none'
@@ -284,7 +290,7 @@ export class RoomTransport {
     if (this._destroyed) return;
     this.connected = false;
     this._stopHeartbeat();
-    // Another connection holds this room seat (see the 'replaced' close): re-dialling would take
+    // Another connection has this player's place in the room (see the 'replaced' close): re-dialling would take
     // it back and start a tug of war. Only an explicit retry (retryConnection) dials again.
     if (this._evicted) return;
 
@@ -354,17 +360,18 @@ export class RoomTransport {
   }
 
   _connectRelay() {
-    // Evicted: another connection holds this seat; only retryConnection (Try again) dials again.
+    // Evicted: another connection has this player's place; only retryConnection (Try again) dials again.
     if (!this._fallbackUrl || this._destroyed || this._evicted) return;
     this._dropRelaySocket();
     this._relayPartnerReady = false;
     this._relayDidOpen = false;
     let url = this._fallbackUrl + '?room=' + this.roomCode + '&role=' + this.role;
-    // The seat is this device's while it holds it (and for a while after it leaves): a reload or
-    // re-dial gets it back; anyone else is told the room is full (worker/relay.js).
+    // This player's place in the room is this device's while it is connected (and for a while
+    // after it leaves): a reload or re-dial gets it back; anyone else is told the room is full
+    // (@usersfirst/rooms-relay).
     url += this._deviceParam();
     if (this._relayToken) url += '&token=' + encodeURIComponent(this._relayToken);
-    // #694: the name the room remembers this seat by ("Pete was here 3 min ago" on the partner's side)
+    // #694: the name the room remembers this player by ("Pete was here 3 min ago" on the partner's side)
     if (this._displayName) url += '&name=' + encodeURIComponent(String(this._displayName).slice(0, 32));
     const ws = new WebSocket(url);
     this._relayWs = ws;
@@ -398,7 +405,7 @@ export class RoomTransport {
     ws.onclose = (ev) => {
       if (!current()) return;
       this._relayWs = null;
-      // Both seats belong to other riders: stop, and say so. Re-dialling can't help.
+      // Both places in the room belong to other players: stop, and say so. Re-dialling can't help.
       if (ev && ev.reason === ROOM_FULL_REASON) {
         console.warn('NET: Relay says the room is full');
         this._evicted = true;
@@ -411,13 +418,13 @@ export class RoomTransport {
         return;
       }
       // The relay replaced this socket with a newer one for the same room + role:
-      // another connection holds the seat now. Re-dialling would replace it back.
+      // another connection has this player's place now. Re-dialling would replace it back.
       if (ev && ev.reason === 'replaced') {
         // Our own re-dials never get here (the old socket's handlers are detached first), so
-        // another connection took this seat: usually a dial of ours that raced this socket to
-        // the relay, sometimes the same room opened elsewhere. Take the seat back once, a moment
-        // later; replaced again soon after means it is really taken — stop and say so rather
-        // than tug the seat back and forth.
+        // another connection took this player's place: usually a dial of ours that raced this
+        // socket to the relay, sometimes the same room opened elsewhere. Take it back once, a
+        // moment later; replaced again soon after means it is really taken — stop and say so
+        // rather than tug it back and forth.
         const now = Date.now();
         if (now - (this._lastReplacedAt || 0) > REPLACED_REDIAL_WINDOW_MS) {
           this._lastReplacedAt = now;
@@ -426,12 +433,12 @@ export class RoomTransport {
           this._replacedRedialTimer = setTimeout(() => { if (!this._destroyed && !this._relayWs && !this._evicted) this._connectRelay(); }, REPLACED_REDIAL_MS);
           return;
         }
-        console.warn('NET: Relay seat taken by another connection again — giving it up');
+        console.warn('NET: This player\'s place in the room was taken by another connection again — giving it up');
         this._evicted = true;
         clearTimeout(this._reconnectTimeout);
         clearTimeout(this._authRetryTimer);
         clearTimeout(this._relayRetryTimer);
-        // Let go of the P2P side too: its peer id belongs to whoever holds the seat now.
+        // Let go of the P2P side too: its peer id belongs to whoever has this player's place now.
         this._releaseDirect();
         if (this.connected) { this.connected = false; this._stopHeartbeat(); }
         if (this.onDisconnected) this.onDisconnected('This room was opened somewhere else');
@@ -512,13 +519,13 @@ export class RoomTransport {
 
   // ── What a direct (P2P) layer adds. The relay alone does nothing here. ──
 
-  /** Both seats are on the relay: a direct layer may now try its upgrade. */
+  /** Both players are on the relay: a direct layer may now try its upgrade. */
   _attemptP2PUpgrade() {}
   /** A retry is starting: a direct layer re-registers with its signalling server. */
   _ensureBrokerConnection() {}
   /** A reconnect is starting: a direct layer closes its stale connection. */
   _closeDirect() {}
-  /** The seat went to another connection: a direct layer lets go of its peer. */
+  /** This player's place went to another connection: a direct layer lets go of its peer. */
   _releaseDirect() {}
   /** A reconnect with no relay address: only a direct layer can do it. */
   _reconnectWithoutRelay() {}

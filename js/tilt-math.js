@@ -3,7 +3,7 @@
 // tilt-math — phone orientation → the game's raw tilt angle (degrees)
 // ============================================================
 //
-// Shared by InputManager (a phone playing the game) and the phone remote
+// Shared by InputManager (a phone playing the game) and the phone controller
 // (#421), so a remote phone feeds the game the exact same angle it would if
 // the game ran on it. Pure functions; no DOM.
 // ============================================================

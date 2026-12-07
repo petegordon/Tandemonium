@@ -10,6 +10,8 @@
 
 export {
   ControllerManager,
+  Player,
+  PlayerControllerSlot,
   Slot,
   MAX_CONTROLLERS,
   playerSlotIds,
@@ -71,6 +73,20 @@ export {
 } from './device-identity.js';
 
 export { analyzeImuStep } from './imu-analysis.js';
+
+export {
+  FORWARD,
+  heldRotation,
+  recenterYaw,
+  headingPitch,
+  segmentAt,
+  segmentPointDistance,
+  sweepSegment,
+  cutNormal,
+  angularSpeed,
+  TouchGate,
+  SwipeDetector,
+} from './swing.js';
 
 export {
   ControllerInventory,

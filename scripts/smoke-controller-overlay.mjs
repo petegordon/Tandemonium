@@ -115,7 +115,7 @@ try {
     window.__setScenario('solo');
     await new Promise((r) => setTimeout(r, 600));
     window.__wasInput = window.__ctx.input;
-    window.__ctx.input = { _remoteTilt: true, _remoteLeft: true, _remoteRight: false, getMotionLeanVisual: () => 0.5 };
+    window.__ctx.input = { _phoneTilt: true, _phoneLeft: true, _phoneRight: false, getMotionLeanVisual: () => 0.5 };
     await new Promise((r) => setTimeout(r, 400));
     const t = window.__hud.tiles.get('P1');
     const out = t && { kind: t.entry.kind, name: t.subEl.textContent, model: !!t.overlay,

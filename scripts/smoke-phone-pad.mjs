@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// smoke-phone-pad.mjs — phone remote (#421) end to end, locally.
+// smoke-phone-pad.mjs — phone controller (#421) end to end, locally.
 //
 // Starts the pad relay (worker/pad-relay.js) under `wrangler dev`, serves the
 // game, opens the game in one headless browser and the phone page in another
@@ -227,7 +227,7 @@ try {
     // runner (~1 fps) a whole tap can otherwise fall between two frames.
     const bit = { up: 1, down: 2, left: 4, right: 8, ok: 16, back: 32 }[nav] || 0;
     if (bit) {
-      await game.waitForFunction((b) => (window._game.input._remoteNav & b) !== 0, { timeout: 5000 }, bit).catch(() => {});
+      await game.waitForFunction((b) => (window._game.input._phoneNav & b) !== 0, { timeout: 5000 }, bit).catch(() => {});
       await game.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     }
     await phone.mouse.up(); await sleep(700);
@@ -257,7 +257,7 @@ try {
     await phone.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
     await phone.mouse.down();
     await sleep(1200);
-    const held = await game.evaluate(() => (window._game.input._remoteNav & 2) !== 0);
+    const held = await game.evaluate(() => (window._game.input._phoneNav & 2) !== 0);
     await phone.mouse.up();
     await sleep(700);
     check(held, 'menus: a d-pad press held for over a second is still held in the game');
@@ -304,7 +304,7 @@ try {
     await phone.mouse.up();
     await sleep(300);
     await phone.mouse.move(700, 250); await phone.mouse.down();
-    const pr = await heldUntil(() => [window._game.input.isPressed('ArrowLeft'), window._game.input._remoteRight], (v) => v[1]);
+    const pr = await heldUntil(() => [window._game.input.isPressed('ArrowLeft'), window._game.input._phoneRight], (v) => v[1]);
     await phone.mouse.up();
     check(pl[0] && !pl[1], 'holding LEFT on the phone holds the left pedal', JSON.stringify(pl));
     check(pr[1], 'holding RIGHT on the phone holds the right pedal', JSON.stringify(pr));
@@ -396,8 +396,8 @@ try {
   // clock, so sample it inside the drop itself, at fixed times after it, and
   // the result doesn't depend on the game's frame rate.
   await game.evaluate(() => {
-    const im = window._game.input, orig = im.detachRemote.bind(im);
-    im.detachRemote = (...a) => {
+    const im = window._game.input, orig = im.detachPhone.bind(im);
+    im.detachPhone = (...a) => {
       const r = orig(...a);
       if (!window.__leanEase) {
         const t0 = performance.now(), spin = (ms) => { while (performance.now() - t0 < ms) { /* wait */ } };

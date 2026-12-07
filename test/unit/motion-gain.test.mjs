@@ -90,7 +90,7 @@ test('on Chill a 10° controller roll asks for under 0.1 lean (it asked for 0.10
 });
 
 test('the ungained path (visual lean, centre, drift) does not depend on the gain at all', () => {
-  // smoke:phone-pad reads getMotionLeanVisual() after a phone remote calibrates
+  // smoke:phone-pad reads getMotionLeanVisual() after a phone controller calibrates
   // its centre and tilts. Everything that feeds it — calibration, the drift
   // gate, the "starting a turn" smoothing threshold — must come out the same at
   // every gain, or a difficulty would change how the geese lean and where the

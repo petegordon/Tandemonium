@@ -1,11 +1,11 @@
 {
   "package": "@usersfirst/controller-core",
-  "version": "0.8.2",
+  "version": "0.11.0",
   "visualizer": {
     "package": "@usersfirst/controller-visualizer",
     "version": "0.0.0"
   },
-  "sourceCommit": "a3e1208",
-  "sourceRef": "core-v0.8.2",
-  "syncedAt": "2026-11-21"
+  "sourceCommit": "e6e6d25",
+  "sourceRef": "core-v0.11.0",
+  "syncedAt": "2026-12-07"
 }

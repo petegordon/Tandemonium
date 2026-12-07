@@ -10,7 +10,7 @@
 //
 // No avatar → initials on the tone colour. state: here · waiting (dashed,
 // muted) · away. Children are kept and shown under the stats (e.g. a few
-// <uf-achievement size="sm"> recently earned). Seat words (Captain…) are the
+// <uf-achievement size="sm"> recently earned). Position words (Captain…) are the
 // app's: pass them in `subtitle` / `badge`.
 //
 // Replaces: the room step's video slots (video sharing is off since #400) and

@@ -1,6 +1,6 @@
 // @ts-check
 // ============================================================
-// pad-protocol — phone remote (#421) wire format + pairing helpers
+// pad-protocol — phone controller (#421) wire format + pairing helpers
 // ============================================================
 //
 // The phone sends one 8-byte binary INPUT frame per tick:

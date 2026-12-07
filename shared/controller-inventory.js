@@ -109,7 +109,7 @@ function modelKey(n) {
  *   the picker's candidates (Electron's `details.deviceList`, or equivalent)
  * @param {object} [opts]
  * @param {Array<object>} [opts.held] descriptors the app ALREADY has — pooled or
- *   seated. `ControllerManager.heldHidDescriptors()` produces these. Serials are
+ *   in a slot. `ControllerManager.heldHidDescriptors()` produces these. Serials are
  *   optional: a renderer cannot read them, and the counts still work without.
  * @param {Iterable<string>} [opts.grantedIds] deviceIds this host has already
  *   handed out this session. Used only to break ties within a rank, so repeated

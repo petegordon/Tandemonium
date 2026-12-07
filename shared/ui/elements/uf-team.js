@@ -1,14 +1,15 @@
 // @ts-check
 // ============================================================
-// <uf-team> — the team box: a titled, tinted frame around its seats.
+// <uf-team> — the team box: a titled, tinted frame around its players.
 // ============================================================
 //
-//   <uf-team tone="team-a" title="TEAM BLUE"> <uf-seat …></uf-seat> <uf-seat …></uf-seat> </uf-team>
-//   <uf-team tone="coop" title="YOUR TANDEM"> <uf-seat seat="Captain" tone="captain" …> <uf-seat seat="Stoker" tone="stoker" …> </uf-team>
+//   <uf-team tone="team-a" heading="TEAM BLUE"> <uf-player-controller …></uf-player-controller> <uf-player-controller …></uf-player-controller> </uf-team>
+//   <uf-team tone="coop" heading="YOUR TANDEM"> <uf-player-controller position="Captain" tone="captain" …> <uf-player-controller position="Stoker" tone="stoker" …> </uf-team>
 //
-// Keeps its authored children (the seats the app renders) and adds a title
-// row. `layout` row lays the seats side by side (TV), column stacks them
-// (narrow), auto picks row unless the box is narrower than ~2 seats.
+// Keeps its authored children (the <uf-player-controller>s the app renders;
+// the deprecated <uf-seat> tag is laid out the same) and adds a title row.
+// `layout` row lays them side by side (TV), column stacks them (narrow), auto
+// picks row unless the box is narrower than ~2 of them.
 // Versus uses two (with a "VS" between them, from the parent layout); local
 // co-op uses one.
 //
@@ -38,12 +39,12 @@ export class UfTeam extends UfElement {
     }
     uf-team[tone="team-a"] { --_tone: var(--uf-color-team-a); }
     uf-team[tone="team-b"] { --_tone: var(--uf-color-team-b); }
-    /* The title takes its own line; seats share the next. auto wraps seats below ~9 lines of text wide. */
+    /* The title takes its own line; the players share the next. auto wraps them below ~9 lines of text wide. */
     uf-team > .uf-team__title { flex: 1 0 100%; text-align: center; font: 800 var(--uf-size-sm)/1.1 var(--uf-font-mono); letter-spacing: .16em; text-transform: uppercase; color: var(--_tone); }
-    uf-team > uf-seat { flex: 1 1 calc(var(--uf-size-lg) * 9); min-width: 0; }
-    /* row: basis 0 keeps every seat on the one line after the title. */
-    uf-team[layout="row"] > uf-seat { flex: 1 1 0; }
-    uf-team[layout="column"] > uf-seat { flex-basis: 100%; }
+    uf-team > :is(uf-player-controller, uf-seat) { flex: 1 1 calc(var(--uf-size-lg) * 9); min-width: 0; }
+    /* row: basis 0 keeps every player on the one line after the title. */
+    uf-team[layout="row"] > :is(uf-player-controller, uf-seat) { flex: 1 1 0; }
+    uf-team[layout="column"] > :is(uf-player-controller, uf-seat) { flex-basis: 100%; }
   `;
 
   /** @returns {string} */ get heading() { return this.get('heading'); }
@@ -55,12 +56,15 @@ export class UfTeam extends UfElement {
   /** @returns {'auto' | 'row' | 'column'} */ get layout() { return this.get('layout'); }
   /** @param {'auto' | 'row' | 'column'} v */ set layout(v) { this.set('layout', v); }
 
-  /** The seats in this box, in order. @returns {HTMLElement[]} */
-  seats() { return /** @type {HTMLElement[]} */ (Array.from(this.querySelectorAll(':scope > uf-seat'))); }
+  /** The players in this box (uf-player-controller, and the deprecated uf-seat), in order. @returns {HTMLElement[]} */
+  playerControllers() { return /** @type {HTMLElement[]} */ (Array.from(this.querySelectorAll(':scope > uf-player-controller, :scope > uf-seat'))); }
+
+  /** @deprecated Use `playerControllers()`. @returns {HTMLElement[]} */
+  seats() { return this.playerControllers(); }
 
   /** @type {MutationObserver|null} */ #mo = null;
 
-  /** An app that rewrites the seats (innerHTML) must not lose the title row. @override */
+  /** An app that rewrites the players (innerHTML) must not lose the title row. @override */
   onConnect() {
     if (this.#mo || typeof MutationObserver === 'undefined') return;
     this.#mo = new MutationObserver(() => { if (this.heading && !this.querySelector(':scope > .uf-team__title')) this.afterRender(new Set()); });
@@ -71,7 +75,7 @@ export class UfTeam extends UfElement {
   onDisconnect() { this.#mo?.disconnect(); this.#mo = null; }
 
   /** @override */
-  render() { return null; }   // keep the seats the app rendered
+  render() { return null; }   // keep the children the app rendered
 
   /** @override @param {Set<string>} _changed */
   update(_changed) { return false; }

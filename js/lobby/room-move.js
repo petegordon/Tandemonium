@@ -22,7 +22,7 @@
 //      along). While a move is on, O dropping is ignored, so the first side to
 //      close O doesn't throw the other back to the role screen.
 //      G lands as captain and H as stoker, both on level select; G hosts, so
-//      it is a "Full game room". Phones stay seated: the pad room (phone remote
+//      it is a "Full game room". Phones stay seated: the pad room (phone controller
 //      seats 2-4, #562/#643) is each screen's own relay room and never moves,
 //      and local seats/controllers are untouched.
 //   5. Not connected in N in time (H: FOLLOW_MS after the message; G:

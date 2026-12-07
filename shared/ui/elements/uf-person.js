@@ -7,7 +7,7 @@
 //   <uf-person name="Sam" pic="https://cdn.discordapp.com/…" source="discord"></uf-person>
 //   <uf-person name="Pete" source="steam" size="sm"></uf-person>   (no picture: the badge alone)
 //
-// Seats and controller rosters use it next to the controller's name, so a
+// <uf-player-controller> and controller rosters use it next to the controller's name, so a
 // signed-in player shows as a person rather than a pad (#612).
 
 import { UfElement, prop, esc } from '../uf-element.js';
