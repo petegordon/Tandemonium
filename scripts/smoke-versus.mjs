@@ -65,8 +65,18 @@ const roster = (page) => page.evaluate(() => {
     kbShown: document.getElementById('btn-versus-join-kb').style.display !== 'none',
     canContinue: !document.getElementById('btn-versus-continue').disabled,
     p1Slot: window.__controllerManager.playerControllerSlots.some((s) => s.id === 'P1') ? 'claimed' : 'empty',
+    lab: labTeams(),
   };
+
+  // The lab's teams (controller-core 0.12): its limits, and each team's players in order, as
+  // roster numbers (null: a lab player that is on no roster).
+  function labTeams() {
+    const m = window.__controllerManager;
+    return { limits: [m.maxTeams, m.maxPlayersPerTeam],
+      teams: m.teams.map((t) => t.players.map((pl) => { const p = l._versusPlayers.find((x) => x.player === pl); return p ? p.n : null; })) };
+  }
 });
+const labNow = (page) => page.evaluate(() => { const m = window.__controllerManager; return { limits: [m.maxTeams, m.maxPlayersPerTeam], sizes: m.teams.map((t) => t.players.length), slots: m.playerControllerSlots.map((s) => s.id).sort() }; });
 
 /** CHOOSE LEVEL → START RIDE → wait for the race to run. */
 async function startRace(page) {
@@ -98,12 +108,14 @@ console.log('seats');
   const { page, pads } = await openVersus(['xbox']);
   let r = await roster(page);
   check(r.players.length === 1 && r.players[0].type === 'gamepad' && r.p1Slot === 'claimed', 'P1 auto-seated on the pad plugged in at boot', r.players);
+  check(JSON.stringify(r.lab) === '{"limits":[2,2],"teams":[[1],[]]}', 'lab teams: two teams of up to two in Versus, Player 1 first on team 1', r.lab);
   await join(pads, 'dualsense');
   await join(pads, 'switchpro');
   await join(pads, 'steam');
   r = await roster(page);
   check(JSON.stringify(r.players.map((p) => p.n)) === '[1,2,3,4]', 'joiners take P2, P3, P4 in join order', r.players);
   check(JSON.stringify(r.players.map((p) => p.team)) === '["A","B","A","B"]', 'teams alternate so sizes balance (2 v 2)', r.players.map((p) => p.team));
+  check(JSON.stringify(r.lab.teams) === '[[1,3],[2,4]]', 'lab teams hold the roster in order: team 1 = P1, P3; team 2 = P2, P4', r.lab);
   check(JSON.stringify(r.players.map((p) => p.slotId)) === '["P1","P2","P3","P4"]', 'each player holds its own manager slot', r.players.map((p) => p.slotId));
   const glyphs = Object.fromEntries(r.rows.map((x) => [x.player, x.glyph]));
   check(glyphs[1] === 'xbox' && glyphs[2] === 'playstation' && glyphs[3] === 'nintendo' && glyphs[4] === 'steam',
@@ -115,6 +127,7 @@ console.log('seats');
   await join(pads, 'generic', 4);   // fake has 4 free slots; index 4 = a fifth pad
   r = await roster(page);
   check(r.players.length === 4, 'a fifth pad is refused', r.players.length);
+  check(JSON.stringify(r.lab.teams) === '[[1,3],[2,4]]', 'lab teams: the fifth pad is on no team', r.lab);
   await h.shot(page, 'seats-2v2');
 
   // ── VS-02 (2v2) + VS-07 on this roster ──
@@ -206,6 +219,14 @@ console.log('keyboard');
   await join(pads, 'dualsense');
   r = await roster(page);
   check(r.players.length === 3 && r.players[2].n === 3 && r.players[2].team === 'A', 'next pad: P3 on team blue (1v2 → 2v1)', r.players);
+  check(JSON.stringify(r.lab.teams) === '[[1,3],[2]]', 'lab teams: the keyboard rider is a lab player with no slot, on team 2', r.lab);
+  // A team switch is the lab's move: P3 (the DualSense) steers right to team red, then back.
+  await pads.stick(1, 0, 1); await sleep(400); await pads.stick(1, 0, 0); await sleep(300);
+  r = await roster(page);
+  check(r.players[2].team === 'B' && JSON.stringify(r.lab.teams) === '[[1],[2,3]]', 'team switch: P3 moves to team 2 in the lab, after P2', { players: r.players, lab: r.lab });
+  await pads.stick(1, 0, -1); await sleep(400); await pads.stick(1, 0, 0); await sleep(300);
+  r = await roster(page);
+  check(r.players[2].team === 'A' && JSON.stringify(r.lab.teams) === '[[1,3],[2]]', 'team switch: and back to team 1', { players: r.players, lab: r.lab });
 
   // ── VS-02 (1v2 with a keyboard rider) ──
   console.log('race 1v2');
@@ -224,6 +245,7 @@ console.log('race 1v1 + finish');
   const r = await roster(page);
   check(r.players.length === 2 && r.canContinue, '1v1 roster ready', r.players);
   await startRace(page);
+  const slotsInRace = (await labNow(page)).slots;
   const v = await raceInfo(page);
   check(v.rigs === 2 && v.members.join() === '1,1' && v.halves === 2, '1v1: two solo rigs, two halves', v);
   // Fast-forward: put team red just short of the line and let the race step it over.
@@ -263,6 +285,9 @@ console.log('race 1v1 + finish');
   await clickId(page, 'vr-lobby');
   await sleep(1200);
   check(await page.evaluate(() => window._game.state === 'lobby' && !window._game.versusRigs), 'LOBBY returns to the lobby and drops the rigs');
+  const after = await labNow(page);
+  check(after.limits.join() === '1,2', 'leaving Versus: the lab is one team of up to two again', after);
+  check(JSON.stringify(after.slots) === JSON.stringify(slotsInRace), 'leaving Versus unbinds nobody: every controller keeps its slot', { after, slotsInRace });
   await page.close();
 }
 

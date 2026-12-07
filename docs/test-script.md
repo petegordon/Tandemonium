@@ -231,6 +231,7 @@ real-hardware rows stay manual.
 | ID | Check | Tag | Covered by |
 |---|---|---|---|
 | VS-01 | Team setup: seats fill in join order; teams alternate and balance; a fifth pad is refused | A | `smoke:versus` |
+| VS-01b | Versus teams are the lab's (lab #176): two teams of up to two while the versus step and the race are open; every rider is a lab player on team 1 (blue) or team 2 (red) in player-number order; a team switch moves the lab player; back in the lobby the lab is one team of up to two and no controller lost its slot | A | `smoke:versus` |
 | VS-02 | 1v1, 1v2, 2v2 all start and render two half-width views | A | `smoke:versus` |
 | VS-03 | Keyboard join seats one keyboard player | A | `smoke:versus` |
 | VS-03b | P1 is a keyboard placeholder; the first pad takes P1 (#467) | A | `smoke:versus`, `smoke:local-coop` |

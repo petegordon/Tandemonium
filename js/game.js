@@ -330,7 +330,14 @@ class Game {
     // Every slot is kept while its controller is Unavailable: the lobby unbinds the
     // slot of a controller that stopped reporting itself (the frame loop), and a
     // disconnected controller's slot is kept everywhere, as before.
-    this.controllerManager = new ControllerManager({ maxPlayerControllerSlots: 4, unbindPlayerControllerSlotAfterUnavailableMs: Infinity });
+    this.controllerManager = new ControllerManager({
+      maxPlayerControllerSlots: 4,
+      unbindPlayerControllerSlotAfterUnavailableMs: Infinity,
+      // Teams (controller-core 0.12): one team of up to two. Versus makes it two teams of
+      // two while it is open (the lobby's _beginVersusTeams / _endVersusTeams).
+      maxTeams: 1,
+      maxPlayersPerTeam: 2,
+    });
     // Slots core unbound this frame ({ id, reason }), heard through the manager's events.
     this._slotsUnboundThisFrame = [];
     this.controllerManager.on('player-controller-slot-unbound', ({ slot, reason }) => this._slotsUnboundThisFrame.push({ id: slot.id, reason }));

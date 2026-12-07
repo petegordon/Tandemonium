@@ -104,7 +104,7 @@ import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 import { GyroTip, gyroOptionAvailable } from './gyro-tip.js';
 import { isPresentableEntry } from '../shared/manager.js';
 import { identityOf, identifyGamepadId, identifyHidDevice, KEYBOARD_IDENTITY } from '../shared/device-identity.js';
-import { slotIn, slotHasController, bindGamepadIn, bindHidDeviceIn, bindFirstAvailableGamepadIn, leavePlace } from './controller-places.js';
+import { slotIn, slotHasController, placeNumber, bindGamepadIn, bindHidDeviceIn, bindFirstAvailableGamepadIn, leavePlace } from './controller-places.js';
 import { prettyGamepadName, prettyHidName, hidDeviceIdentity, slotIdentityHidFirst, fixRosterRow, versusJoinSeat, lowestFreePlayerNumber } from './lobby/controller-labels.js';
 import { ROSTER_LABELS } from './lobby/roster-labels.js';
 import { isJoinPress } from './lobby/join-poll.js';
@@ -183,6 +183,14 @@ export class Lobby {
     this.onVersusReady = onVersusReady;
     this.input = input; // P1 InputManager (slot-bound via ControllerManager)
     this.controllerManager = controllerManager; // shared with Game
+    // Teams live in the lab (controller-core 0.12, lab #176): see _beginVersusTeams.
+    this._versusLab = false;
+    this._orderingTeams = false;
+    if (controllerManager && controllerManager.on) {
+      controllerManager.on('player-added-to-team', () => this._orderLabTeams());
+      controllerManager.on('player-controller-slot-bound', ({ slot }) => this._versusOnSlotBound(slot));
+      controllerManager.on('controller-refused', ({ controller }) => this._versusOnRefused(controller));
+    }
     // Room network session: owns the NetworkManager instance + the stale-
     // callback epoch guard. `this.net` is a getter/setter over it, so every
     // existing `this.net.*` read/write is unchanged. (#318 Step 3)
@@ -707,6 +715,8 @@ export class Lobby {
 
   show() {
     this.lobbyEl.style.display = '';
+    // Back from a ride: a versus race is over, so the lab is one team of two again.
+    this._endVersusTeams();
     // Refresh achievements and bike unlock state earned during the ride
     if (this._achievements) this._achievements.reload();
     this._renderAchievements();
@@ -7334,6 +7344,14 @@ export class Lobby {
     this._versusLastCardsKey = null;
     this._versusCandidates = [];
 
+    // While this screen is open, the join monitor is the ONLY one binding
+    // PlayerControllerSlots. Without this, a joiner's first button press would
+    // bind the first free slot — P1's — hijacking a keyboard-driven P1. A press
+    // binds a slot again from _leaveVersus and on START RIDE (game._onVersusReady).
+    if (this.controllerManager) this.controllerManager.bindPlayerControllerSlotOnPress = false;
+    // Two teams of up to two in the lab, with nobody on them but Player 1.
+    this._beginVersusTeams();
+
     // Give P1 one last chance to bind a visible pad BEFORE suspending
     // auto-claim (pads plugged in pre-launch never fire gamepadconnected;
     // same rationale as _detectLocalP2State's forced claim).
@@ -7341,12 +7359,6 @@ export class Lobby {
       const pads = (navigator.getGamepads ? navigator.getGamepads() : []) || [];
       bindFirstAvailableGamepadIn(this.controllerManager, 'P1', pads);
     }
-
-    // While this screen is open, the join monitor is the ONLY one binding
-    // PlayerControllerSlots. Without this, a joiner's first button press would
-    // bind the first free slot — P1's — hijacking a keyboard-driven P1. A press
-    // binds a slot again from _leaveVersus and on START RIDE (game._onVersusReady).
-    if (this.controllerManager) this.controllerManager.bindPlayerControllerSlotOnPress = false;
 
     // Seed the WebHID device cache (same pattern as the co-op monitor) so
     // hid candidates can be labeled before their first report arrives.
@@ -7359,34 +7371,32 @@ export class Lobby {
 
     // P1 auto-joins Team A.
     const p1 = this._versusP1Descriptor();
-    this._versusPlayers.push({
+    this._versusPlayers.push(this._versusAttach({
       n: 1,
       type: p1.type,
       gpIndex: this.input ? this.input.gamepadIndex : null,
       slotId: 'P1',
       name: p1.name,
-      team: 'A',
       input: this.input,
-    });
+    }, 'A'));
 
     // Debug: ?versusbot=1 fills Team B with a synthetic rider so split-
     // screen, streaming separation, and the finish flow are testable with
     // one human. The game drives its taps at a fixed cadence (_stepTeam).
     // m19: local servers / ?dev=1 only (js/versus/versus-bot.js).
     if (versusBotAllowed(window.location.search, window.location.hostname, window.location.protocol)) {
-      this._versusPlayers.push({
+      this._versusPlayers.push(this._versusAttach({
         n: 2,
         type: 'bot',
         gpIndex: null,
         slotId: null,
         name: 'BOT',
-        team: 'B',
         input: new InputManager({
           enableKeyboard: false,
           enableMotion: false,
           enableTouch: false,
         }),
-      });
+      }, 'B'));
     }
 
     this._showStep(this.versusStep); // starts the monitor
@@ -7401,6 +7411,9 @@ export class Lobby {
     this._versusPlayers = this._versusPlayers.filter(x => x !== p);
     this._releasePhone(p.input);   // #562
     if (p.type === 'gamepad' && p.slotId) leavePlace(this.controllerManager, p.slotId);
+    // … and the player leaves its lab team: the players after it move up.
+    if (p.player && this.controllerManager) this.controllerManager.removePlayer(p.player, { reason: 'left' });
+    p._teamLetter = p.team; p.player = null;
     this._versusPrevButtons.delete('member:' + p.n);
     this._versusLastCardsKey = null;
     this._diag(`[versus] P${p.n} left their seat (${p.name})`);
@@ -7524,6 +7537,7 @@ export class Lobby {
       // (or co-op) can claim them again.
       leavePlace(this.controllerManager, p.slotId);
     }
+    this._endVersusTeams();
     if (this.controllerManager) this.controllerManager.bindPlayerControllerSlotOnPress = true;
     this._versusPlayers = [];
     this._versusCandidates = [];
@@ -7630,7 +7644,7 @@ export class Lobby {
         // Pete, 2026-11-09 · a team's captain (its first player) picks the team's bike with LB / RB. P1's pad goes
         // through the lobby's own bumper handler (_bikePrev / _bikeNext), which does the same for P1's team.
         const lb = !!(gp.buttons[4] && gp.buttons[4].pressed), rb = !!(gp.buttons[5] && gp.buttons[5].pressed);
-        if (p.input !== this.input && p.slotId !== 'P1' && this._versusPlayers.find((q) => q.team === p.team) === p) {
+        if (p.input !== this.input && p.slotId !== 'P1' && this._versusCaptain(p.team) === p) {
           if (lb && !prev.lb) this._cycleVersusBike(p.team, -1);
           if (rb && !prev.rb) this._cycleVersusBike(p.team, 1);
         }
@@ -7957,19 +7971,17 @@ export class Lobby {
     // #646: the joiner's own controller's settings (stick / gyro / feel) on top.
     if (c.kind !== 'phone') this.applySeatControllerSettings({ n: seat.n ?? this._versusPlayers.length + 1, input, type: 'gamepad', slotId });
 
-    const sizeA = this._versusPlayers.filter(p => p.team === 'A').length;
-    const sizeB = this._versusPlayers.filter(p => p.team === 'B').length;
     const n = seat.n ?? this._versusPlayers.length + 1;
-    this._versusPlayers.push({
+    this._versusPlayers.push(this._versusAttach({
       n,
       type: 'gamepad',
       gpIndex,
       slotId,
       name: c.name,
-      team: sizeB < sizeA ? 'B' : 'A',
       input,
-    });
+    }));
     this._versusPlayers.sort((a, b) => a.n - b.n);
+    this._orderLabTeams();
     if (c.kind === 'phone') c.entry.host.setLabel('Player ' + n);
     this._diag(`[versus] ${c.name} joined as player ${n} (${c.kind}${slotId ? ', slot ' + slotId : ''})`);
     analytics.trackEvent('versus_player_joined', {
@@ -7987,18 +7999,16 @@ export class Lobby {
       enableMotion: false,
       enableTouch: false,
     });
-    const sizeA = this._versusPlayers.filter(p => p.team === 'A').length;
-    const sizeB = this._versusPlayers.filter(p => p.team === 'B').length;
-    this._versusPlayers.push({
+    this._versusPlayers.push(this._versusAttach({
       n: lowestFreePlayerNumber(this._versusPlayers) ?? this._versusPlayers.length + 1,
       type: 'keyboard',
       gpIndex: null,
       slotId: null,
       name: 'KEYBOARD',
-      team: sizeB < sizeA ? 'B' : 'A',
       input,
-    });
+    }));
     this._versusPlayers.sort((a, b) => a.n - b.n);
+    this._orderLabTeams();
     analytics.trackEvent('versus_player_joined', {
       source: 'keyboard',
       players: this._versusPlayers.length,
@@ -8008,9 +8018,179 @@ export class Lobby {
   /** Move a player to `team` if that side has room. */
   _versusSwitchTeam(player, team) {
     if (player.team === team) return;
+    const mgr = this.controllerManager;
+    const labTeam = this._versusLabTeam(team);
+    if (mgr && labTeam && player.player) {
+      // The lab holds the limit: a full team takes nobody.
+      if (!mgr.movePlayerToTeam(player.player, labTeam)) return;
+      player._teamLetter = team;
+      this._orderLabTeams();
+      return;
+    }
     const size = this._versusPlayers.filter(p => p.team === team).length;
     if (size >= 2) return;
-    player.team = team;
+    player._teamLetter = team;
+  }
+
+  // ── Versus teams live in the lab (controller-core 0.12 Teams, lab #176) ──
+  //
+  // Team A is the lab's first team (T1) and Team B its second (T2). Every rider
+  // on the versus roster has a lab Player on one of them, and a rider's `team`
+  // ('A' | 'B') is read from that player. A rider with a controller in a place
+  // (P1–P4) is the player of that PlayerControllerSlot; a keyboard, a phone, a
+  // Steam Input controller and a bot have no slot, so the game adds a player
+  // for them (`addPlayer`). Order in a team is the lab's too: the lowest
+  // player number first (the Captain), kept by _orderLabTeams.
+  //
+  // The lab is one team of two outside Versus (game.js). Entering the versus
+  // step makes it two teams of two; leaving the step, or coming back from the
+  // race, makes it one of two again. Lowering the limit removes nobody: a
+  // controller that rode on the second team keeps its slot.
+
+  /** The lab team behind 'A' / 'B' (null with no manager, or outside Versus). */
+  _versusLabTeam(letter) {
+    const mgr = this.controllerManager;
+    if (!mgr || !this._versusLab) return null;
+    const number = letter === 'B' ? 2 : 1;
+    return mgr.teams.find((t) => t.number === number) || null;
+  }
+
+  /** The roster member a lab player is, or null. */
+  _versusMemberOf(player) {
+    return (player && this._versusPlayers.find((p) => p.player === player)) || null;
+  }
+
+  /** A team's first player (its Captain): the lab team's order 0. */
+  _versusCaptain(letter) {
+    const t = this._versusLabTeam(letter);
+    const first = t ? t.players.map((pl) => this._versusMemberOf(pl)).find(Boolean) : null;
+    return first || this._versusPlayers.find((q) => q.team === letter) || null;
+  }
+
+  /** Entering the versus step: two teams of up to two, and nobody on them yet. */
+  _beginVersusTeams() {
+    const mgr = this.controllerManager;
+    this._endVersusTeams();
+    if (!mgr || !mgr.configureTeams) return;
+    // A controller that took a place other than P1 before this screen is not on
+    // the roster: its slot is unbound, so it is Available and joins with a press
+    // like every other controller here (and the lab's teams hold only riders).
+    for (const s of mgr.playerControllerSlots) if (s.id !== 'P1') mgr.unbindPlayerControllerSlot(s, { reason: 'game' });
+    // A rider whose controller goes keeps their place on the team (Player 1 on
+    // the keyboard has no slot at all).
+    mgr.removePlayerWhenLastPlayerControllerSlotUnbound = false;
+    mgr.configureTeams({ maxTeams: 2, maxPlayersPerTeam: 2 });
+    this._versusLab = true;
+  }
+
+  /**
+   * Leaving Versus (Back out of the step, or back from the race): one team of
+   * up to two again. Nobody is unbound: the lab keeps the second team while it
+   * has players. The players the game added for riders with no slot go.
+   */
+  _endVersusTeams() {
+    if (!this._versusLab) return;
+    const mgr = this.controllerManager;
+    // What the roster said, kept for anything that still reads it.
+    for (const p of this._versusPlayers) { p._teamLetter = p.team; p.player = null; }
+    this._versusLab = false;
+    if (!mgr) return;
+    for (const pl of mgr.players) if (!pl.playerControllerSlots.length) mgr.removePlayer(pl);
+    mgr.removePlayerWhenLastPlayerControllerSlotUnbound = true;
+    mgr.configureTeams({ maxTeams: 1, maxPlayersPerTeam: 2 });
+    // Player 1's controller rides on the one team when it has room.
+    const p1 = slotIn(mgr, 'P1');
+    const t1 = mgr.teams[0];
+    if (p1 && p1.player && t1 && p1.player.team !== t1) mgr.movePlayerToTeam(p1.player, t1, { order: 0 });
+    this._orderLabTeams();
+  }
+
+  /**
+   * Give a roster member its lab Player and its `team`. `letter` names the
+   * team ('A' | 'B'); without it the lab's placement rule picks (the first
+   * empty team, else the one with fewer players that has room: the rule this
+   * screen always had).
+   */
+  _versusAttach(member, letter = null) {
+    const mgr = this.controllerManager;
+    const sizeA = this._versusPlayers.filter(p => p.team === 'A').length;
+    const sizeB = this._versusPlayers.filter(p => p.team === 'B').length;
+    member._teamLetter = letter || (sizeB < sizeA ? 'B' : 'A');   // read only when there is no lab player
+    member.player = null;
+    Object.defineProperty(member, 'team', {
+      enumerable: true, configurable: true,
+      get() { const t = this.player && this.player.team; return t ? (t.number === 2 ? 'B' : 'A') : this._teamLetter; },
+    });
+    if (!mgr || !this._versusLab) return member;
+    const slot = member.slotId ? slotIn(mgr, member.slotId) : null;
+    const team = letter ? this._versusLabTeam(letter) : null;
+    let player = slot ? slot.player : null;
+    if (!player) {
+      // No slot: Player 1 on the keyboard keeps number 1 (a controller bound in
+      // place P1 later is this player's); the rest get numbers no place has.
+      player = member.slotId === 'P1'
+        ? mgr.addPlayer({ number: 1, ...(team ? { team } : {}) })
+        : mgr.addPlayer({ id: 'V' + member.n, number: 100 + member.n, ...(team ? { team } : {}) });
+    } else if (team && player.team !== team) {
+      mgr.movePlayerToTeam(player, team);
+    }
+    member.player = player || null;
+    return member;
+  }
+
+  /**
+   * Keep each lab team in the game's order: the lowest player number first.
+   * In Versus that is the roster's number; outside it, the place's (P1 before
+   * P2, so Player 1's controller is first on the co-op team).
+   */
+  _orderLabTeams() {
+    const mgr = this.controllerManager;
+    if (!mgr || !mgr.teams || this._orderingTeams) return;
+    this._orderingTeams = true;
+    try {
+      const key = (pl) => {
+        const m = this._versusLab ? this._versusMemberOf(pl) : null;
+        return m ? m.n : (this._versusLab ? 1000 : 0) + pl.number;
+      };
+      for (const t of mgr.teams) {
+        const want = t.players.slice().sort((a, b) => key(a) - key(b));
+        want.forEach((pl, i) => { if (t.players[i] !== pl) mgr.movePlayerToTeam(pl, t, { order: i }); });
+      }
+    } finally { this._orderingTeams = false; }
+  }
+
+  /**
+   * A press bound a slot for a player the roster does not know (the race is
+   * on, and a press binds again). When the place is a rider's whose own
+   * controller went, that controller is the rider's now: as before, the
+   * rider's input follows the place.
+   */
+  _versusOnSlotBound(slot) {
+    const mgr = this.controllerManager;
+    if (!this._versusLab || !mgr || !slot || !slot.player) return;
+    if (this._versusMemberOf(slot.player)) return;
+    const m = this._versusPlayers.find((p) => p.slotId === slot.id && p.player && !p.player.playerControllerSlots.length);
+    if (!m) return;
+    const team = m.player.team;
+    mgr.removePlayer(m.player);
+    m.player = slot.player;
+    if (team && slot.player.team !== team) mgr.movePlayerToTeam(slot.player, team);
+    this._orderLabTeams();
+  }
+
+  /**
+   * Every team is full, so the lab refused a press. During the race that press
+   * is a rider picking a controller up (Player 1 leaving the keyboard, or a
+   * rider whose controller went): bind it for the first such rider, in place
+   * order, which is the place the press took before teams.
+   */
+  _versusOnRefused(controller) {
+    const mgr = this.controllerManager;
+    if (!this._versusLab || !mgr || !controller || !mgr.bindPlayerControllerSlotOnPress) return;
+    const waiting = this._versusPlayers
+      .filter((p) => p.slotId && p.player && !p.player.playerControllerSlots.length && !slotIn(mgr, p.slotId))
+      .sort((a, b) => placeNumber(a.slotId) - placeNumber(b.slotId));
+    if (waiting[0]) mgr.bindPlayerControllerSlot(waiting[0].player, controller, { how: 'press' });
   }
 
   _versusTeamsValid() {
@@ -8031,9 +8211,16 @@ export class Lobby {
       label: (() => { try { return this._versusIdentity(p).shortName || null; } catch { return null; } })(),
       isP1: p.slotId === 'P1',
     });
+    // Who rides which bike, and in which order: the lab's teams (order 0 is the Captain).
+    const riders = (letter) => {
+      const t = this._versusLabTeam(letter);
+      const fromRoster = this._versusPlayers.filter(p => p.team === letter);
+      const fromLab = t ? t.players.map((pl) => this._versusMemberOf(pl)).filter(Boolean) : null;
+      return fromLab && fromLab.length === fromRoster.length ? fromLab : fromRoster;
+    };
     return [
-      { id: 'A', bike: this._versusBikes.A, members: this._versusPlayers.filter(p => p.team === 'A').map(member) },
-      { id: 'B', bike: this._versusBikes.B, members: this._versusPlayers.filter(p => p.team === 'B').map(member) },
+      { id: 'A', bike: this._versusBikes.A, members: riders('A').map(member) },
+      { id: 'B', bike: this._versusBikes.B, members: riders('B').map(member) },
     ];
   }
 
