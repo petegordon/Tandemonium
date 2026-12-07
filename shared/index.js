@@ -16,6 +16,7 @@ export {
   Slot,
   MAX_CONTROLLERS,
   playerSlotIds,
+  isHidEntryAvailable,
   isPresentableEntry,
   gamepadHasActivity,
   gamepadHasFreshActivity,
@@ -27,7 +28,9 @@ export {
 } from './manager.js';
 
 export {
+  Controller,
   ControllerUnit,
+  DEFAULT_CONTROLLER_UNAVAILABLE_AFTER_MS,
   DEFAULT_SILENT_AFTER_MS,
   mergeGamepads,
   isXInputPadId,

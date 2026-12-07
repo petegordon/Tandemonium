@@ -6,7 +6,7 @@
 // Game-side rules on top of core's device-identity (shared/, vendored from the
 // lab — not edited here):
 //
-//   - A WebHID binding's vendor:product is the truth. Core's slotIdentity()
+//   - A WebHID binding's vendor:product is the truth. Core's playerControllerSlotIdentity()
 //     tries the slot's Gamepad label first, and a HID slot's label is the
 //     synthetic pad's "HID::<productName>" — no vid:pid — so the registry's
 //     pattern fallback picked the FIRST Steam entry and a Steam Controller on
@@ -54,7 +54,7 @@ export function hidDeviceIdentity(device) {
  * Core's slot identity, corrected so a bound WebHID device's vendor:product
  * wins over the slot's Gamepad label.
  * @param {any} slot a ControllerManager slot
- * @param {(slot: any) => import('../../shared/device-identity.js').DeviceIdentity} coreIdentity mgr.slotIdentity
+ * @param {(slot: any) => import('../../shared/device-identity.js').DeviceIdentity} coreIdentity mgr.playerControllerSlotIdentity
  */
 export function slotIdentityHidFirst(slot, coreIdentity) {
   if (slot && slot.driver && slot.driver.entry) return identityOf(slot.driver.entry);

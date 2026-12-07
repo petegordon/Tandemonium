@@ -161,7 +161,7 @@ console.log('MC-13 / MC-05 DualSense + Switch Pro');
   // A/B swap on either seat (registry quirk is for non-standard mappings).
   const ids = await page.evaluate(() => {
     const m = window.__controllerManager;
-    const id = (sid) => { const x = m.slotIdentity(m.playerControllerSlots.find((s) => s.id === sid) || sid); return { glyph: x.glyphFamily, swapAB: !!x.swapAB }; };
+    const id = (sid) => { const x = m.playerControllerSlotIdentity(m.playerControllerSlots.find((s) => s.id === sid) || sid); return { glyph: x.glyphFamily, swapAB: !!x.swapAB }; };
     return { p1: id('P1'), p2: id('P2'), p1Swap: !!window._game.input._gpSwapAB, p2Swap: !!window._game.lobby._localP2InputManager._gpSwapAB };
   });
   check(ids.p1.glyph === 'playstation' && ids.p2.glyph === 'nintendo' && !ids.p1Swap && !ids.p2Swap, 'MC-13: each slot identifies as its own family (P1 PlayStation, P2 Nintendo), no A/B swap under standard mapping', ids);

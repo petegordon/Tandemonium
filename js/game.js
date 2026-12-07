@@ -326,7 +326,7 @@ class Game {
     // One physical controller is one unit, one seat, whatever it arrives
     // through (WebHID, a frozen Gamepad entry, Steam's XInput twin): core owns
     // that since controller-core 0.7 (#607), fed Steam's slot map each frame.
-    // Four PlayerControllerSlots at most (places P1–P4; the older option was slotIds).
+    // Four PlayerControllerSlots at most (places P1–P4).
     // Every slot is kept while its controller is Unavailable: the lobby unbinds the
     // slot of a controller that stopped reporting itself (the frame loop), and a
     // disconnected controller's slot is kept everywhere, as before.
@@ -356,15 +356,8 @@ class Game {
       if (n === 1 && this.net && this.net.connected) this._sendProfile();
       else if (n === 1 && roomNet && roomNet.connected && this.lobby._roomRole) this.lobby._sendRoomProfile();
     });
-    // Fire-and-forget: pair approved HID devices, auto-request any
-    // remaining via Electron (gated by env detection inside the manager),
-    // and listen for hot-plug events.
+    // Fire-and-forget: pair approved HID devices and listen for hot-plug events.
     this.controllerManager.autoPoolApprovedHid()
-      .then(() => {
-        if (navigator.userAgent.includes('Electron')) {
-          return this.controllerManager.electronAutoRequestDevice();
-        }
-      })
       .then(() => this.controllerManager.wireHidHotplug())
       .catch((err) => console.warn('controller manager init failed', err));
 
