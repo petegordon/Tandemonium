@@ -217,7 +217,7 @@ try {
     await pg.waitForFunction(() => window.__phonePad.status === 'connected', { timeout: 60000 });
     await pg.waitForFunction(() => !document.getElementById('phone-pad-panel').classList.contains('open'), { timeout: 10000 }).catch(() => {});
     let pad = null;
-    if (p2Pad) { pad = await pp.plug('xbox'); await sleep(600); await pp.tap(pad, 'A'); await sleep(800); }
+    if (p2Pad) { pad = await wakePad(pg, 'xbox'); await sleep(1000); }
     return { pg, pp, ph, pad };
   };
   const placesOf = (pg) => pg.evaluate(() => window.__controllerManager.playerControllerSlots.map((x) => x.id + ':' + (x.controller ? x.controller.kind : '?')).sort());
@@ -268,10 +268,10 @@ try {
     return r;
   };
 
-  /** A free pad's press takes Player 1 while a seated Player 2 keeps P2. */
-  const pressTakesP1Seated = async (pg, pp, pad) => {
+  /** A pad waking with its press takes Player 1 while a seated Player 2 keeps P2 (the full team refused it). */
+  const wakeTakesP1Seated = async (pg) => {
     await sleep(400);
-    await pp.tap(pad, 'A');
+    await wakePad(pg, 'dualsense');
     await sleep(1200);
     const pl = await placesOf(pg);
     const r = await pg.evaluate(() => ({ phones: window.__controllerManager.phoneControllers().length, prompt: !!window.__phonePad.promptShown, seated: !!window._game.lobby._localSeatedOnHost }));
@@ -301,8 +301,33 @@ try {
     const { pg, pp, ph } = await pairedGame({ viewport: { width: 960, height: 600 } });
     const t0 = await dropPhone(pg, ph);
     await promptTiming(pg, t0, 'lobby, fresh pad');
-    const pad = await pp.plug('dualsense');
-    await pressTakesP1(pg, pp, pad, 'lobby, fresh pad');
+    await wakePad(pg, 'dualsense');
+    const r = await tookP1(pg, 'lobby, fresh pad (one waking press)');
+    check(r.step === 'lobby-mode', 'MC-15c lobby: the waking press that took Player 1 did not also act on the menu', r.step);
+    await pg.close();
+  }
+
+  console.log('MC-15c lobby: DONE ends the prompt; a later press does not take Player 1');
+  {
+    const { pg, ph } = await pairedGame({ viewport: { width: 960, height: 600 } });
+    const t0 = await dropPhone(pg, ph);
+    await promptTiming(pg, t0, 'lobby, DONE');
+    await clickId(pg, 'btn-ppp-done');
+    await sleep(400);
+    const done = await pg.evaluate(() => ({ prompt: !!window.__phonePad.promptShown, active: !!window.__phonePad.promptActive, held: !!window._game._phoneOnePrompt,
+      panel: document.getElementById('phone-pad-panel').classList.contains('open'), status: window.__phonePad.status }));
+    check(!done.prompt && !done.active && !done.held && !done.panel && done.status !== 'idle' && JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:phone']),
+      'MC-15c DONE: the prompt ends, the phone is not let go, P1 stays kept for it', { places: await placesOf(pg), ...done });
+    await wakePad(pg, 'dualsense');
+    await sleep(1500);
+    const later = await placesOf(pg);
+    check(later.includes('P1:phone') && !later.includes('P1:gamepad'), 'MC-15c DONE: a pad pressed afterwards does not take Player 1', later);
+    await sleep(2000);
+    check(!(await promptUp(pg)), 'MC-15c DONE: the prompt does not come back by itself', await promptUp(pg));
+    await ph.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await pg.waitForFunction(() => window.__phonePad.status === 'connected', { timeout: 15000 }).catch(() => {});
+    const back = await placesOf(pg);
+    check(back.includes('P1:phone') && await pg.evaluate(() => window.__phonePad.status === 'connected'), 'MC-15c DONE: the phone comes back as Player 1', back);
     await pg.close();
   }
 
@@ -328,7 +353,7 @@ try {
     await pg.waitForFunction(() => window.__phonePad.status === 'waiting' && !!window.__phonePad.link, { timeout: 60000 });
     const oldLink = await pg.evaluate(() => window.__phonePad.link);
     await clickId(pg, 'btn-ppp-done');
-    const pad = await pp.plug('xbox'); await sleep(600); await pp.tap(pad, 'A'); await sleep(1000);
+    await wakePad(pg, 'xbox'); await sleep(1000);
     const r = await pg.evaluate(() => ({ status: window.__phonePad.status, pool: document.getElementById('phone-pool-panel').classList.contains('open') }));
     check(JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:gamepad']) && r.status === 'idle' && !r.pool, "#909 review: a pad takes P1 while Player 1's QR is offered (panel closed): the offer is withdrawn, no panel pops up", { places: await placesOf(pg), ...r });
     const late = await openPhone(oldLink);
@@ -354,21 +379,61 @@ try {
     await pg.close();
   }
 
-  console.log('MC-15c host step: a seated Player 2 keeps their pad; a free pad takes Player 1');
-  {
-    const { pg, pp, ph, pad: p2 } = await pairedGame({ viewport: { width: 1280, height: 720 }, p2Pad: true });
+  /** Co-op host step with the P2 pad seated; resolves with that pad. */
+  const seatP2OnHost = async (pg, pp, p2) => {
     await clickId(pg, 'btn-together'); await sleep(500); await clickId(pg, 'btn-captain');
     await pg.waitForFunction(() => document.getElementById('lobby-flow').current === 'lobby-host', { timeout: 15000 }).catch(() => {});
     await sleep(1200);
     if (!(await pg.evaluate(() => !!window._game.lobby._localSeatedOnHost))) { await pp.tap(p2, 'A'); await sleep(1200); }
     const seated = await pg.evaluate(() => ({ seated: !!window._game.lobby._localSeatedOnHost, slot: window._game.lobby._localP2InputManager && window._game.lobby._localP2InputManager.slotId }));
     check(seated.seated && seated.slot === 'P2', 'MC-15c host step: the pad is seated as Player 2', seated);
+  };
+
+  console.log("MC-15c host step: a seated Player 2's press moves them up to Player 1");
+  {
+    const { pg, pp, ph, pad: p2 } = await pairedGame({ viewport: { width: 1280, height: 720 }, p2Pad: true });
+    await seatP2OnHost(pg, pp, p2);
+    const t0 = await dropPhone(pg, ph);
+    await promptTiming(pg, t0, 'host step, seated P2');
+    await pressTakesP1(pg, pp, p2, 'host step, seated P2');
+    const seat = await pg.evaluate(() => ({ seated: !!window._game.lobby._localSeatedOnHost, p2: !!window._game.lobby._localP2InputManager }));
+    check(!seat.seated && !seat.p2, "MC-15c host step: Player 2's seat empties when its pad moves up", seat);
+    await pg.close();
+  }
+
+  console.log('MC-15c host step: a seated Player 2 stays; a pad that wakes with its press takes Player 1');
+  {
+    const { pg, pp, ph, pad: p2 } = await pairedGame({ viewport: { width: 1280, height: 720 }, p2Pad: true });
+    await seatP2OnHost(pg, pp, p2);
     const t0 = await dropPhone(pg, ph);
     await promptTiming(pg, t0, 'host step');
-    await pp.tap(p2, 'A'); await sleep(1000);
-    check(JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:phone', 'P2:gamepad']) && await promptUp(pg), "MC-15c host step: seated Player 2's press does not take Player 1 (the prompt stays)", await placesOf(pg));
-    const fresh = await pp.plug('dualsense');
-    await pressTakesP1Seated(pg, pp, fresh);
+    await wakeTakesP1Seated(pg);
+    await pg.close();
+  }
+
+  console.log("MC-15c co-op ride: Player 2's press takes Player 1 and the ride ends to the lobby");
+  {
+    const { pg, pp, ph, pad: p2 } = await pairedGame({ viewport: { width: 1280, height: 720 }, p2Pad: true });
+    await seatP2OnHost(pg, pp, p2);
+    await clickId(pg, 'btn-host-local-next');
+    await sleep(700);
+    await clickId(pg, 'btn-start-ride');
+    const riding = await waitState(pg, 'playing').then(() => true).catch(() => false);
+    const ride = await pg.evaluate(() => ({ mode: window._game.mode, p2: window._game.inputP2 && window._game.inputP2.slotId }));
+    check(riding && ride.mode === 'local' && ride.p2 === 'P2', 'MC-15c co-op ride: riding with Player 2 on its pad', ride);
+    await sleep(1500);
+    const t0 = await dropPhone(pg, ph);
+    await promptTiming(pg, t0, 'co-op ride');
+    await sleep(400);
+    await pp.tap(p2, 'A');
+    await waitState(pg, 'lobby').catch(() => {});
+    await sleep(1500);
+    const r = await pg.evaluate(() => ({ state: window._game.state, mode: window._game.mode, inputP2: !!window._game.inputP2, seated: !!window._game.lobby._localSeatedOnHost,
+      p2: !!window._game.lobby._localP2InputManager, phone: window.__phonePad.status, prompt: !!window.__phonePad.promptShown, panel: document.getElementById('phone-pad-panel').classList.contains('open') }));
+    const pl = await placesOf(pg);
+    check(JSON.stringify(pl) === JSON.stringify(['P1:gamepad']) && r.phone === 'idle', "MC-15c co-op ride: Player 2's pad took Player 1 (the phone's slot unbound, P2 free)", { pl, ...r });
+    check(r.state === 'lobby' && !r.inputP2 && !r.seated && !r.p2 && !r.prompt && !r.panel, 'MC-15c co-op ride: the ride ended to the lobby and Player 2\'s seat is empty', r);
+    await h.shot(pg, 'mc15c-ride-ends-lobby-1280x720');
     await pg.close();
   }
 
@@ -384,8 +449,7 @@ try {
     const t0 = await dropPhone(pg, ph);
     const st = await promptTiming(pg, t0, tag);
     check(st.paused && st.panel && /DISCONNECTED/.test(st.title), `MC-15c ${tag}: the first 10 s are as before (paused, the phone's QR)`, st);
-    const pad = p2Pad ? p2 : await pp.plug('dualsense');
-    const r = await pressTakesP1(pg, pp, pad, tag);
+    const r = p2Pad ? await pressTakesP1(pg, pp, p2, tag) : (await wakePad(pg, 'dualsense'), await tookP1(pg, tag + ' (one waking press)'));
     check(r.state === 'playing' || r.state === 'countdown', `MC-15c ${tag}: still in the ride (the pause menu waits for the player)`, r.state);
     await pg.close();
   }

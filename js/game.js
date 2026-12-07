@@ -3013,8 +3013,13 @@ class Game {
    * #909 · a controller takes Player 1 from the phone that went away: the phone's kept slot is
    * unbound, the controller's own slot (Player 2's, say) is unbound so the gap closes, and the
    * controller is bound in place P1. The phone is then let go (its page says the game stopped
-   * using it; scanning again joins it as the next player, #908). Whoever the lobby seated with
-   * the place it left gets up.
+   * using it; scanning again joins it as the next player, #908).
+   *
+   * Owner, #909 review: ANY controller's press takes Player 1, a seated or riding Player 2's
+   * too. Player 2's seat empties (in the lobby: the host step or the Versus screen), and a
+   * co-op ride ends to the lobby the way END RIDE does (an abandoned ride: no score posts).
+   * A Versus race keeps its riders: a rider's press does not move it up mid-race.
+   * If the bind in P1 is refused, both slots are bound back where they were.
    * @param {any} c  the controller
    */
   _takePlayerOne(c) {
@@ -3024,44 +3029,56 @@ class Game {
     const from = mgr.playerControllerSlotOf(c);
     const fromId = from ? from.id : null;
     if (fromId === 'P1') return;
-    // #909 review: a controller a seated or riding player holds (co-op Player 2, a Versus
-    // rider) stays theirs: the press must come from a free controller.
-    if (fromId && this._placeSeated(fromId)) return;
-    // A pad already bound elsewhere makes no new bind on its press: unbind it, then bind P1.
-    if (from) mgr.unbindPlayerControllerSlot(from, { reason: 'game', cooldown: false });
+    if (fromId && this._versusRiding(fromId)) return;
+    const coopRide = !!(fromId && this.inputP2 && this.inputP2.slotId === fromId && this.state !== 'lobby');
     const p1 = slotIn(mgr, 'P1');
-    if (p1 && slotIsPhone(p1)) mgr.unbindPlayerControllerSlot(p1, { reason: 'game', cooldown: false });
-    this._takingP1 = true;
+    const phone = p1 && slotIsPhone(p1) ? p1.controller : null;
     let slot = null;
-    try { slot = bindIn(mgr, 'P1', (p) => mgr.bindPlayerControllerSlot(p, c, { how: 'press' })); } finally { this._takingP1 = false; }
-    console.log(`[phone] a controller took Player 1 from the phone that went away${fromId ? ` (moved up from ${fromId})` : ''}: ${slot ? 'bound in P1' : 'bind refused'}`);
+    this._takingP1 = true;
+    try {
+      // A pad already bound elsewhere makes no new bind on its press: unbind it, then bind P1.
+      if (from) mgr.unbindPlayerControllerSlot(from, { reason: 'game', cooldown: false });
+      if (phone) mgr.unbindPlayerControllerSlot(p1, { reason: 'game', cooldown: false });
+      slot = bindIn(mgr, 'P1', (p) => mgr.bindPlayerControllerSlot(p, c, { how: 'press' }));
+      if (!slot) {
+        // Refused: what was unbound goes back (the phone kept in P1, the controller in its place).
+        if (phone) bindControllerIn(mgr, 'P1', phone, { how: 'qr' });
+        if (fromId) bindIn(mgr, fromId, (p) => mgr.bindPlayerControllerSlot(p, c, { how: 'press' }));
+      }
+    } finally { this._takingP1 = false; }
+    console.log(`[phone] a controller took Player 1 from the phone that went away${fromId ? ` (moved up from ${fromId})` : ''}: ${slot ? 'bound in P1' : 'bind refused, slots restored'}${coopRide ? ', the co-op ride ends' : ''}`);
     if (!slot) return;
+    // Whoever the lobby seated with the place it left gets up: that seat is empty now.
+    if (fromId) this._emptySeatOf(fromId);
     st.taken = c;
     this.phonePad.close();   // status 'idle': the phone controller goes, the prompt ends
     this._phoneOnePrompt = st;   // keep waiting for the press to be let go before the panel closes
+    // The co-op ride lost its Player 2 to Player 1's seat: back to the lobby, as END RIDE.
+    if (coopRide) setTimeout(() => { if (this.state !== 'lobby') this._returnToLobby(); }, 0);
   }
 
-  /**
-   * #909 · does a seated or riding player hold the place `id`? Co-op Player 2 (seated on the
-   * host step, or riding), or a Versus rider (on the team screen, or racing).
-   * @param {string} id
-   */
-  _placeSeated(id) {
+  /** #909 · the lobby seat (co-op Player 2, or a Versus seat) held with place `id` gets up. */
+  _emptySeatOf(id) {
     const lb = this.lobby;
-    if (lb && lb._localP2InputManager && lb._localP2InputManager.slotId === id) return true;
-    if (lb && (lb._versusPlayers || []).some((p) => p.slotId === id)) return true;
-    if (this.inputP2 && this.inputP2.slotId === id) return true;
+    if (!lb) return;
+    if (lb._localP2InputManager && lb._localP2InputManager.slotId === id) lb._leaveLocalP2('moved up to Player 1');
+    const p = (lb._versusPlayers || []).find((x) => x.slotId === id && x.input !== lb.input);
+    if (p) lb._versusUnseat(p);
+  }
+
+  /** #909 · does a Versus rider (racing now) hold the place `id`? */
+  _versusRiding(id) {
     for (const rig of this.versusRigs || []) for (const m of rig.members || []) if (m.slotId === id) return true;
     return false;
   }
 
-  /** #909 · a controller (not a phone) here in a place other than P1 that no player is seated with. */
+  /** #909 · a controller (not a phone) here in a place other than P1 (a Versus rider's aside). */
   _waitingController() {
     const mgr = this.controllerManager;
     for (const c of mgr.controllers()) {
       if (c.kind === 'phone' || !c.available) continue;
       const s = mgr.playerControllerSlotOf(c);
-      if (s && s.id !== 'P1' && !this._placeSeated(s.id)) return c;
+      if (s && s.id !== 'P1' && !this._versusRiding(s.id)) return c;
     }
     return null;
   }
