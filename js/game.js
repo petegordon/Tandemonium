@@ -400,7 +400,8 @@ class Game {
       onChange: () => this.lobby?._syncHostJoinQr?.(),
       makeInput: () => new InputManager({ enableKeyboard: false, enableMotion: false, enableTouch: false, phoneOnly: true }),
       p1Input: this.input,
-      p1Free: () => !this.input.gamepadConnected && !this.phonePad.connected,   // #848
+      // #848 · nobody on Player 1. #909 review: by place P1 (a disconnected pad's kept slot is somebody).
+      p1Free: () => !slotIn(this.controllerManager, 'P1') && !this.phonePad.connected,
       manager: this.controllerManager,   // #908 · each joined phone is a phone controller
       onPause: () => { if (!this._optionsOpen && !this._pause) this._pauseOrOptions(); },
     });
