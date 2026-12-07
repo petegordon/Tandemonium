@@ -115,7 +115,7 @@ import { getDisplayTest, setDisplayTest, clearDisplayTest, resolveDisplayTest, r
 import { migrateQualityPref, getQualityPref, setQualityPref, getLearnedAuto, saveLearnedAutoTier, resolveQualityTier, setCurrentTier, tierBelow, autoFloorTier, tierRank, autoStepUpTarget, AutoTierWatcher, clipsOffAtBoot, keepDrawingBuffer, renderPixelRatio } from './quality.js';
 import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 import { ControllerManager } from '../shared/manager.js';
-import { slotHasController, slotIsPhone, slotIn, bindIn, bindControllerIn } from './controller-places.js';
+import { slotHasController, slotIsPhone, slotIn, bindControllerIn, moveControllerToPlace } from './controller-places.js';
 import { TeamRig, TEAM_COLORS } from './versus/team-rig.js';
 import { VersusHud } from './versus/versus-hud.js';
 import { VersusPedalHud } from './versus/versus-pedal-hud.js';
@@ -3031,22 +3031,13 @@ class Game {
     if (fromId === 'P1') return;
     if (fromId && this._versusRiding(fromId)) return;
     const coopRide = !!(fromId && this.inputP2 && this.inputP2.slotId === fromId && this.state !== 'lobby');
-    const p1 = slotIn(mgr, 'P1');
-    const phone = p1 && slotIsPhone(p1) ? p1.controller : null;
-    let slot = null;
-    this._takingP1 = true;
-    try {
-      // A pad already bound elsewhere makes no new bind on its press: unbind it, then bind P1.
-      if (from) mgr.unbindPlayerControllerSlot(from, { reason: 'game', cooldown: false });
-      if (phone) mgr.unbindPlayerControllerSlot(p1, { reason: 'game', cooldown: false });
-      slot = bindIn(mgr, 'P1', (p) => mgr.bindPlayerControllerSlot(p, c, { how: 'press' }));
-      if (!slot) {
-        // Refused: what was unbound goes back (the phone kept in P1, the controller in its place).
-        if (phone) bindControllerIn(mgr, 'P1', phone, { how: 'qr' });
-        if (fromId) bindIn(mgr, fromId, (p) => mgr.bindPlayerControllerSlot(p, c, { how: 'press' }));
-      }
-    } finally { this._takingP1 = false; }
-    console.log(`[phone] a controller took Player 1 from the phone that went away${fromId ? ` (moved up from ${fromId})` : ''}: ${slot ? 'bound in P1' : 'bind refused, slots restored'}${coopRide ? ', the co-op ride ends' : ''}`);
+    // Our own binds: the bound-event listener skips them.
+    const onBind = (fn) => { const was = this._takingP1; this._takingP1 = true; try { return fn(); } finally { this._takingP1 = was; } };
+    const { slot, restore } = moveControllerToPlace(mgr, c, 'P1', { how: 'press', onBind });
+    // Refused: the phone is back in P1 at once; the controller goes back in its place when the
+    // lab next allows it (the frame loop calls restore; the lobby seat it held never got up).
+    if (restore) this._p1Restore = restore;
+    console.log(`[phone] a controller took Player 1 from the phone that went away${fromId ? ` (moved up from ${fromId})` : ''}: ${slot ? 'bound in P1' : 'bind refused, slots restored' + (restore ? ' (its own on the next frame)' : '')}${slot && coopRide ? ', the co-op ride ends' : ''}`);
     if (!slot) return;
     // Whoever the lobby seated with the place it left gets up: that seat is empty now.
     if (fromId) this._emptySeatOf(fromId);
@@ -8867,6 +8858,7 @@ class Game {
     // unbinds the slot of a controller that stopped reporting, below.
     this._slotsUnboundThisFrame.length = 0;
     mgr.ingestFrame(pads, performance.now());
+    if (this._p1Restore && this._p1Restore()) this._p1Restore = null;   // #909 · a refused move up, undone
     if (this._phoneOnePrompt) this._pollPhoneOnePrompt(pads);   // #909
     if (this.state === 'lobby') {
       for (const slot of mgr.playerControllerSlots) {

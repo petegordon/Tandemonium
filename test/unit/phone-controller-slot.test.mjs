@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ControllerManager } from '../../shared/manager.js';
-import { slotIn, slotIsPhone, placeHasPhone, bindControllerIn, bindGamepadIn, slotHasController } from '../../js/controller-places.js';
+import { slotIn, slotIsPhone, placeHasPhone, bindControllerIn, bindGamepadIn, slotHasController, moveControllerToPlace } from '../../js/controller-places.js';
 import { InputManager } from '../../js/input-manager.js';
 import { PhoneEntry } from '../../js/phone-controller/phone-entry.js';
 import { NAV } from '../../js/phone-controller/pad-protocol.js';
@@ -154,4 +154,59 @@ test('a pool phone is a phone controller: Available while here, bound in its sea
   assert.equal(entry.controller, null);
   assert.deepEqual(mgr.phoneControllers(), []);
   assert.deepEqual(mgr.playerControllerSlots.map((s) => s.id), ['P2'], 'the pad keeps its place');
+});
+
+// #909 · Player 1's phone away: a pad's press takes Player 1. Player 2's pad moves up.
+test("moveControllerToPlace: Player 2's pad moves up to P1, the phone's kept slot goes", () => {
+  const mgr = game();
+  const phone = mgr.addPhoneController({ name: 'Phone 1' });
+  bindControllerIn(mgr, 'P1', phone, { how: 'qr' });
+  mgr.setPhoneControllerAvailable(phone, false);
+  frame(mgr, [pad(0)]);
+  frame(mgr, [pad(0, { press: true })]);
+  assert.deepEqual(places(mgr), ['P1:phone', 'P2:gamepad']);
+  const c = slotIn(mgr, 'P2').controller;
+  const r = moveControllerToPlace(mgr, c, 'P1');
+  assert.equal(r.slot && r.slot.id, 'P1');
+  assert.equal(r.fromId, 'P2');
+  assert.equal(r.restore, null);
+  assert.deepEqual(places(mgr), ['P1:gamepad']);
+});
+
+test('moveControllerToPlace: a refused bind in P1 puts both back (the pad when the lab next allows it)', () => {
+  const mgr = game();
+  const phone = mgr.addPhoneController({ name: 'Phone 1' });
+  bindControllerIn(mgr, 'P1', phone, { how: 'qr' });
+  mgr.setPhoneControllerAvailable(phone, false);
+  frame(mgr, [pad(0)]);
+  frame(mgr, [pad(0, { press: true })]);
+  const c = slotIn(mgr, 'P2').controller;
+  // The lab refuses the pad's bind in P1 (it cannot after the checks; forced here).
+  const bind = mgr.bindPlayerControllerSlot.bind(mgr);
+  mgr.bindPlayerControllerSlot = (p, ctl, o) => (ctl === c && p.number === 1 ? null : bind(p, ctl, o));
+  const r = moveControllerToPlace(mgr, c, 'P1');
+  assert.equal(r.slot, null);
+  assert.equal(slotIn(mgr, 'P1').controller, phone, 'the phone is kept in P1 again, at once');
+  // P2 waits for the lab's idle check (the press that left a place cannot take it back at once):
+  // the game calls restore each frame.
+  assert.equal(typeof r.restore, 'function');
+  assert.equal(r.restore(), false, 'not in the same frame');
+  assert.equal(slotIn(mgr, 'P2'), null);
+  frame(mgr, [pad(0, { press: true })]);
+  assert.equal(r.restore(), true, 'the next frame: back in its place');
+  assert.deepEqual(places(mgr), ['P1:phone', 'P2:gamepad']);
+  assert.equal(slotIn(mgr, 'P2').controller, c);
+});
+
+test('moveControllerToPlace: nothing is unbound when P1 holds a controller that is not a phone', () => {
+  const mgr = game();
+  const pads = [pad(0), pad(1)];
+  bindGamepadIn(mgr, 'P1', pads[0], pads);
+  frame(mgr, [pads[0], pad(1)]);
+  frame(mgr, [pads[0], pad(1, { press: true })]);
+  assert.deepEqual(places(mgr), ['P1:gamepad', 'P2:gamepad']);
+  const r = moveControllerToPlace(mgr, slotIn(mgr, 'P2').controller, 'P1');
+  assert.equal(r.slot, null);
+  assert.equal(r.restore, null);
+  assert.deepEqual(places(mgr), ['P1:gamepad', 'P2:gamepad']);
 });
