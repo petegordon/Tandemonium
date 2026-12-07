@@ -3,3 +3,8 @@ shared/ui/** text eol=lf
 shared/identity/** text eol=lf
 shared/rooms/** text eol=lf
 shared/rooms-relay/** text eol=lf
+# controller-core (npm run check:controller-core): the top-level modules, drivers, the stamp and the visualizer source. The .glb models are binary and stay untouched.
+shared/*.js text eol=lf
+shared/drivers/** text eol=lf
+shared/CONTROLLER_CORE_VERSION.json text eol=lf
+shared/visualizer/src/** text eol=lf

@@ -13,7 +13,7 @@
 // disconnect pause holds everything meanwhile.
 // ============================================================
 
-import { PhonePool } from './phone-entry.js';
+import { PhonePool, FIRST_POOL_PHONE, LAST_POOL_PHONE } from './phone-entry.js';
 import qrcode from '../../shared/ui/third_party/qrcode-generator.js';
 
 /**
@@ -75,10 +75,11 @@ const CSS = `
  * @param {(entry: import('./phone-entry.js').PhoneEntry) => void} [deps.onPause]
  * @param {(pool: PhonePool) => void} [deps.onChange]
  * @param {() => boolean} [deps.p1Free]  #848 · nobody is on Player 1 yet, so the QR may seat a phone there
+ * @param {any} [deps.manager]  the ControllerManager: each joined phone is a phone controller in it (#908)
  * @param {string[]} [buttonIds]
- * @returns {{ pool: PhonePool, open: (entry?: any) => void, close: () => void, readonly panelOpen: boolean }}
+ * @returns {{ pool: PhonePool, open: (opts?: {next?: boolean}) => void, close: () => void, readonly panelOpen: boolean }}
  */
-export function installPhonePoolUI({ room, makeInput, p1Input, onPause, onChange, p1Free }, buttonIds = ['btn-versus-join-phone']) {
+export function installPhonePoolUI({ room, makeInput, p1Input, onPause, onChange, p1Free, manager }, buttonIds = ['btn-versus-join-phone']) {
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.appendChild(style);
@@ -102,7 +103,11 @@ export function installPhonePoolUI({ room, makeInput, p1Input, onPause, onChange
   /** The dropped phone the panel is showing, else null (showing the next phone's QR). */
   let dropped = /** @type {import('./phone-entry.js').PhoneEntry|null} */ (null);
 
+  /** #908 · opened from the first page while Player 1 has a controller: one phone, the next player. */
+  let next = false;
+
   const pool = new PhonePool({
+    manager,
     makeInput,
     makePhoneController: (n, opts) => room.addPhoneController(n, opts),
     joinLink: (opts) => room.joinLink(opts),
@@ -142,9 +147,11 @@ export function installPhonePoolUI({ room, makeInput, p1Input, onPause, onChange
       .map((e) => `<span class="ppp-phone${e.present ? ' here' : ''}">${e.identity.name}${e.present ? ' ✓' : ''}</span>`).join('');
     let status;
     if (dropped) status = 'Open the controller page on that phone again (it reconnects by itself), or scan the code.';
+    else if (next && !pool.joinLink() && !pool.pending) status = pool.joinedEntries().length ? 'Phone connected. Choose RIDE TOGETHER to play with it as Player 2.' : '';
     else if (!pool.joinLink() && !pool.pending) status = pool.joinedEntries().length ? 'All 4 player seats are taken.' : '';
     else if (pool.pending && pool.pending.status === 'error') status = 'Can’t reach the phone relay. Retrying…';
     else if ((pool.pending && pool.pending.status === 'connecting') || !pool.joinLink()) status = 'Opening a connection…';
+    else if (next) status = 'Player 1 has a controller, so your phone joins as the next player. Scan the code with your phone’s camera.';
     else status = 'Scan with each phone’s camera to join (several phones can scan this code). Then press OK on the phone to take a seat.';
     $('ppool-status').textContent = status;
   };
@@ -168,12 +175,14 @@ export function installPhonePoolUI({ room, makeInput, p1Input, onPause, onChange
   // Only the panel's own offer is withdrawn when it closes (the host step's
   // inline QR, #563, is the lobby's to switch).
   let offered = false;
-  const open = () => {
+  /** @param {{next?: boolean}} [opts]  next: #908 · the first page's button with a controller on Player 1 */
+  const open = (opts = {}) => {
     panel.classList.add('open');
     if (!dropped && !pool.offering) {
       offered = true;
-      if (p1Free && p1Free()) room.setPhoneControllerOneOffer(true);   // #848 · the first phone is Player 1
-      pool.setOffering(true);
+      next = !!opts.next;
+      if (!next && p1Free && p1Free()) room.setPhoneControllerOneOffer(true);   // #848 · the first phone is Player 1
+      pool.setOffering(true, { last: next ? FIRST_POOL_PHONE : LAST_POOL_PHONE });
     }
     render();
     watchPadClose();
@@ -181,7 +190,7 @@ export function installPhonePoolUI({ room, makeInput, p1Input, onPause, onChange
   const close = () => {
     panel.classList.remove('open');
     dropped = null;
-    if (offered) { offered = false; pool.setOffering(false); room.setPhoneControllerOneOffer(false); }
+    if (offered) { offered = false; next = false; pool.setOffering(false); room.setPhoneControllerOneOffer(false); }
   };
 
   wireJoinEntry(buttonIds, () => { dropped = null; open(); });

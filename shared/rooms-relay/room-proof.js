@@ -71,8 +71,7 @@ export async function readToken(token, secret, graceSeconds = 0) {
 
 /** A player's place in a room stays theirs this long after they leave (a dropped connection, a reload, an app restart). */
 export const ROOM_PLAYER_HOLD_MS = 10 * 60 * 1000;
-/** @deprecated since 0.2: use ROOM_PLAYER_HOLD_MS. The same value. Removed with the next major version (lab #176). */
-export const SEAT_HOLD_MS = ROOM_PLAYER_HOLD_MS;
+
 
 /** How long a pair proof lets the two riders post their ride. */
 export const PAIR_PROOF_TTL_S = 6 * 3600;

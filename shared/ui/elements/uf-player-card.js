@@ -28,8 +28,7 @@ export class UfPlayerCard extends UfElement {
     avatar: prop.string(''),
     subtitle: prop.string(''),
     badge: prop.string(''),
-    // 'captain' / 'stoker': deprecated tone names (kit ≤ 0.8), the same colours as 'first' / 'second'.
-    tone: prop.enum(/** @type {const} */ (['first', 'second', 'team-a', 'team-b', 'accent', 'captain', 'stoker']), 'first'),
+    tone: prop.enum(/** @type {const} */ (['first', 'second', 'team-a', 'team-b', 'accent']), 'first'),
     state: prop.enum(/** @type {const} */ (['here', 'waiting', 'away']), 'here'),
   };
 
@@ -37,7 +36,7 @@ export class UfPlayerCard extends UfElement {
     uf-player-card { --_tone: var(--uf-color-first); position: relative; display: grid; gap: var(--uf-space-3); align-content: start; min-width: 0;
       padding: var(--uf-space-4); border-radius: var(--uf-radius-lg); border: 2px solid color-mix(in srgb, var(--_tone) 55%, transparent);
       background: color-mix(in srgb, var(--_tone) 7%, var(--uf-color-surface-3)); font-family: var(--uf-font-ui); color: var(--uf-color-fg); }
-    uf-player-card[tone="second"], uf-player-card[tone="stoker"] { --_tone: var(--uf-color-second); } uf-player-card[tone="team-a"] { --_tone: var(--uf-color-team-a); }
+    uf-player-card[tone="second"] { --_tone: var(--uf-color-second); } uf-player-card[tone="team-a"] { --_tone: var(--uf-color-team-a); }
     uf-player-card[tone="team-b"] { --_tone: var(--uf-color-team-b); } uf-player-card[tone="accent"] { --_tone: var(--uf-color-accent); }
     uf-player-card[state="waiting"] { border-style: dashed; background: transparent; }
     uf-player-card[state="away"] { opacity: .55; }
@@ -68,8 +67,8 @@ export class UfPlayerCard extends UfElement {
   /** @param {string} v */ set subtitle(v) { this.set('subtitle', v); }
   /** @returns {string} */ get badge() { return this.get('badge'); }
   /** @param {string} v */ set badge(v) { this.set('badge', v); }
-  /** @returns {'first' | 'second' | 'team-a' | 'team-b' | 'accent' | 'captain' | 'stoker'} */ get tone() { return this.get('tone'); }
-  /** @param {'first' | 'second' | 'team-a' | 'team-b' | 'accent' | 'captain' | 'stoker'} v */ set tone(v) { this.set('tone', v); }
+  /** @returns {'first' | 'second' | 'team-a' | 'team-b' | 'accent'} */ get tone() { return this.get('tone'); }
+  /** @param {'first' | 'second' | 'team-a' | 'team-b' | 'accent'} v */ set tone(v) { this.set('tone', v); }
   /** @returns {'here' | 'waiting' | 'away'} */ get state() { return this.get('state'); }
   /** @param {'here' | 'waiting' | 'away'} v */ set state(v) { this.set('state', v); }
 

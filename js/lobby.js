@@ -104,7 +104,7 @@ import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 import { GyroTip, gyroOptionAvailable } from './gyro-tip.js';
 import { isHidEntryAvailable } from '../shared/manager.js';
 import { identityOf, identifyGamepadId, identifyHidDevice, KEYBOARD_IDENTITY } from '../shared/device-identity.js';
-import { slotIn, slotHasController, placeNumber, backToOneTeam, bindGamepadIn, bindHidDeviceIn, bindFirstAvailableGamepadIn, leavePlace } from './controller-places.js';
+import { slotIn, slotHasController, slotIsPhone, placeNumber, backToOneTeam, bindGamepadIn, bindHidDeviceIn, bindFirstAvailableGamepadIn, leavePlace } from './controller-places.js';
 import { prettyGamepadName, prettyHidName, hidDeviceIdentity, slotIdentityHidFirst, fixRosterRow, versusJoinSeat, lowestFreePlayerNumber } from './lobby/controller-labels.js';
 import { ROSTER_LABELS } from './lobby/roster-labels.js';
 import { isJoinPress } from './lobby/join-poll.js';
@@ -597,7 +597,8 @@ export class Lobby {
     // old detectGamepad behavior of "P1 auto-claims on pad plug-in".
     let attempts = 0;
     const pollForPad = () => {
-      if (slotHasController(slotIn(this.controllerManager, 'P1'))) return;
+      // #908 · a phone controller's slot takes place P1 too, here or kept while it is away.
+      if (slotIn(this.controllerManager, 'P1')) return;
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
       const claimed = bindFirstAvailableGamepadIn(this.controllerManager, 'P1', pads);
       if (claimed) return;
@@ -621,6 +622,7 @@ export class Lobby {
     let joystickShown = false;
     const mgrP1 = this.controllerManager;
     const onP1Slot = (slot, reason) => {
+      if (slotIsPhone(slot)) return;   // #908 · Player 1's phone: none of a pad's toggles
       if (reason === 'claimed') {
         if (!joystickShown) {
           joystickShown = true;
@@ -3352,7 +3354,9 @@ export class Lobby {
       // device into its pool and attaches it to P1's slot; slot events
       // (hid-bound) will flip motion UI state via the subscriber in
       // _runDesktopGamepadDetection.
-      if (this.controllerManager) {
+      // #909 review: Player 1's phone shows a menu pad (gamepadConnected), but its place takes no
+      // WebHID device: nothing to connect for it.
+      if (this.controllerManager && !this.input.phoneSlot) {
         this._publishHeldHidDevices();
         this.controllerManager.connectHidDevice({ playerControllerSlot: 'P1' }).catch((err) => {
           console.warn('Gyro connect failed:', err);
@@ -3733,7 +3737,8 @@ export class Lobby {
   _p1Identity() {
     const mgr = this.controllerManager;
     const slot = mgr ? slotIn(mgr, 'P1') : null;
-    const claimed = !!(slotHasController(slot) && mgr.playerControllerSlotIdentity);
+    // #908 · Player 1's phone controller is no pad: no pad identity (as before it had a slot).
+    const claimed = !!(slotHasController(slot) && !slotIsPhone(slot) && mgr.playerControllerSlotIdentity);
     // #458: a WebHID binding's vid:pid names the pad (a Puck-paired Steam
     // Controller was "direct USB-C"); core's label-first lookup is the fallback.
     const hidId = claimed ? (slot.driver && slot.driver.entry ? identityOf(slot.driver.entry) : hidDeviceIdentity(slot.hidDevice)) : null;
@@ -6732,7 +6737,8 @@ export class Lobby {
     // frame the user arrives at the host page (ControllerManager only
     // auto-claims on user input), and pressing A on what the UI labels
     // "P2" would end up claiming P1 instead. See #204 repro.
-    if (this.input && this.input.gamepadIndex === null && this.controllerManager) {
+    // #908 · never while a phone controller holds place P1 (bindIn refuses a taken place too).
+    if (this.input && this.input.gamepadIndex === null && !this.input.phoneSlot && this.controllerManager) {
       bindFirstAvailableGamepadIn(this.controllerManager, 'P1', gamepads);
     }
 
@@ -6829,6 +6835,7 @@ export class Lobby {
       //    siblings are not controllers (see isHidEntryAvailable).
       for (const s of mgr.playerControllerSlots) {
         if (s === p1Slot) continue;
+        if (slotIsPhone(s)) continue;   // #908 · a phone joins through the phone list, not as a pad
         if (s.gamepadIndex != null && s.gamepadIndex === p1GpIndex) continue;
         // The slot's WebHID source (the controller's entry), when it has one.
         const hid = (s.hidDevice && s.controller && s.controller.entry) || null;
@@ -7165,6 +7172,8 @@ export class Lobby {
       `hid=${hidDevice ? (hidDevice.productName || 'device') : '-'} slot=${opts.slotId || '-'}`, 'join-fired');
     // Guard: if the monitor hasn't seen a P2 path, bail.
     if (sourceType !== 'gamepad' && sourceType !== 'keyboard') return;
+    // #909 review · Player 1's phone-or-controller prompt is up: a press takes Player 1, it seats nobody.
+    if (this.seatHold && this.seatHold()) { this._diag('[local] JOIN held: the phone-or-controller prompt is up', 'join-held'); return; }
     // The stoker seat is taken: by the online partner, or by a local Player 2.
     if (this.net && this.net.connected) return;
     if (this._localSeatedOnHost && this._localP2InputManager) return;
@@ -7185,7 +7194,8 @@ export class Lobby {
     if (sourceType === 'gamepad' && opts.phone) {
       // #562 · a phone: its own InputManager is Player 2's. It is "connected"
       // while the phone is, so the drop pause treats it like a pad.
-      this._localP2InputManager = opts.phone.attach('Player 2');
+      // #908 · its phone controller is bound in place P2, so no press takes that place.
+      this._localP2InputManager = opts.phone.attach('Player 2', 'P2');
       this._localP2Type = 'gamepad';
     } else if (sourceType === 'gamepad') {
       // Seat the pad now, in the slot the detection found it in (a manager
@@ -7350,7 +7360,8 @@ export class Lobby {
     // Give P1 one last chance to bind a visible pad BEFORE suspending
     // auto-claim (pads plugged in pre-launch never fire gamepadconnected;
     // same rationale as _detectLocalP2State's forced claim).
-    if (this.input && this.input.gamepadIndex === null && this.controllerManager) {
+    // #908 · never while a phone controller holds place P1 (bindIn refuses a taken place too).
+    if (this.input && this.input.gamepadIndex === null && !this.input.phoneSlot && this.controllerManager) {
       const pads = (navigator.getGamepads ? navigator.getGamepads() : []) || [];
       bindFirstAvailableGamepadIn(this.controllerManager, 'P1', pads);
     }
@@ -7839,6 +7850,8 @@ export class Lobby {
    * no slot involved).
    */
   _versusJoinCandidate(c) {
+    // #909 review · Player 1's phone-or-controller prompt is up: a press takes Player 1, it seats nobody.
+    if (this.seatHold && this.seatHold()) return;
     const mgr = this.controllerManager;
     const p1 = this._versusPlayers[0];
     const seatsLeft = this._versusPlayers.length < 4;
@@ -7894,7 +7907,8 @@ export class Lobby {
       // #562 · a phone brings its own InputManager; no slot. It never takes
       // over a keyboard Player 1 (that seat is bound to slot P1).
       if (!seatsLeft) { this._diag(`[versus] join ignored (roster full): ${c.name}`); return; }
-      input = c.entry.attach();
+      // #908 · its phone controller takes a place like a pad's (never P1, as regular joiners).
+      input = c.entry.attach(undefined, ['P2', 'P3', 'P4'].filter((id) => !usedSlots.has(id)));
     } else if (c.kind === 'hid') {
       let slot = null;
       if (seatsLeft) {
@@ -8117,7 +8131,10 @@ export class Lobby {
       get() { const t = this.player && this.player.team; return t ? (t.number === 2 ? 'B' : 'A') : this._teamLetter; },
     });
     if (!mgr || !this._versusLab) return member;
-    const slot = member.slotId ? slotIn(mgr, member.slotId) : null;
+    // #908 · a phone rider's player is its phone controller's slot's (the member keeps no slotId).
+    const phoneEntry = !member.slotId && member.input && member.input.phoneOnly && this.phonePool ? this.phonePool.entryForInput(member.input) : null;
+    const phonePlace = phoneEntry ? phoneEntry.placeId : null;
+    const slot = member.slotId ? slotIn(mgr, member.slotId) : (phonePlace ? slotIn(mgr, phonePlace) : null);
     const team = letter ? this._versusLabTeam(letter) : null;
     let player = slot ? slot.player : null;
     if (!player) {

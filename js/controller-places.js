@@ -40,6 +40,21 @@ export function slotHasController(slot) {
 }
 
 /**
+ * Does this slot hold a phone controller (controller-core 0.15: a Controller whose kind is
+ * 'phone')? Its slot takes a place like any other, so a press never takes that place; what
+ * the game reads from it is the phone's own input (relay), never a pad's. True while the
+ * slot is kept for a disconnected phone too.
+ */
+export function slotIsPhone(slot) {
+  if (!slot || !slot.exists) return false;
+  const c = slot.controller;
+  return !!(c && c.kind === 'phone');
+}
+
+/** Is there a phone controller in the place `id` (bound, here or kept while it is away)? */
+export const placeHasPhone = (mgr, id) => slotIsPhone(slotIn(mgr, id));
+
+/**
  * Bind a slot in the place `id` with `run(player)` (one of the manager's
  * bindPlayerControllerSlot… calls). Refused (null) when a slot already takes the
  * place, when the player of that number already has a slot elsewhere, or when no
@@ -117,6 +132,10 @@ export function backToOneTeam(mgr) {
   mgr.configureTeams({ maxTeams: 1, maxPlayersPerTeam: 2 });
 }
 
+/** Bind the place to a controller the manager already holds (a phone controller). */
+export const bindControllerIn = (mgr, id, controller, { how = 'code', ...opts } = {}) =>
+  (controller ? bindIn(mgr, id, (p) => mgr.bindPlayerControllerSlot(p, controller, { how }), opts) : null);
+
 /** Bind the place to an exact Gamepad API pad. */
 export const bindGamepadIn = (mgr, id, gp, pads, opts) =>
   (gp ? bindIn(mgr, id, (p) => mgr.bindPlayerControllerSlotToGamepad(p, gp, pads || [gp]), opts) : null);
@@ -128,6 +147,45 @@ export const bindHidDeviceIn = (mgr, id, device, opts) =>
 /** Bind the place to the one clean Gamepad API pad in no slot. */
 export const bindFirstAvailableGamepadIn = (mgr, id, pads, opts) =>
   bindIn(mgr, id, (p) => mgr.bindPlayerControllerSlotToFirstAvailableGamepad(p, pads), opts);
+
+/**
+ * #909 · move controller `c` into place `to`, putting out the phone controller held there.
+ * A controller has one slot at a time, so its own slot (if any) is unbound first, then the
+ * phone's, then `c` is bound in `to`. Nothing is unbound when the move cannot work: `to`
+ * holds a controller that is not a phone, or waits for its last controller to be seen idle.
+ *
+ * If the lab still refuses the bind, what was unbound goes back: the phone at once (a phone
+ * place never waits for idle), and `c` into the place it left. The lab binds nothing in that
+ * place until its idle check has run on a frame (the press that left a place cannot take it
+ * back at once), so `restore` is returned: call it each frame until it returns true. It returns true once `c`
+ * is back (or has a slot again, or is gone).
+ * @param {any} mgr  the ControllerManager
+ * @param {any} c  the controller to move
+ * @param {string} to  the place, 'P1'
+ * @param {{how?: string, onBind?: (fn: () => any) => any}} [opts]  `onBind` wraps each bind
+ *   (the game marks its own binds so its bound-event listener skips them)
+ * @returns {{slot: any, fromId: string|null, restore: (() => boolean)|null}}
+ */
+export function moveControllerToPlace(mgr, c, to, { how = 'press', onBind = (fn) => fn() } = {}) {
+  const from = mgr && c ? mgr.playerControllerSlotOf(c) : null;
+  const fromId = from ? from.id : null;
+  const there = slotIn(mgr, to);
+  if (!mgr || !c || fromId === to || (there && !slotIsPhone(there)) || placeAwaitsIdle(mgr, to)) return { slot: null, fromId, restore: null };
+  const phone = there ? there.controller : null;
+  return onBind(() => {
+    if (from) mgr.unbindPlayerControllerSlot(from, { reason: 'game', cooldown: false });
+    if (there) mgr.unbindPlayerControllerSlot(there, { reason: 'game', cooldown: false });
+    const slot = bindIn(mgr, to, (p) => mgr.bindPlayerControllerSlot(p, c, { how }));
+    if (slot) return { slot, fromId, restore: null };
+    if (phone) bindControllerIn(mgr, to, phone, { how: 'qr' });
+    if (!fromId) return { slot: null, fromId, restore: null };
+    const restore = () => onBind(() => {
+      if (mgr.playerControllerSlotOf(c) || !mgr.controllers().includes(c)) return true;
+      return !!bindIn(mgr, fromId, (p) => mgr.bindPlayerControllerSlot(p, c, { how }));
+    });
+    return { slot: null, fromId, restore: restore() ? null : restore };
+  });
+}
 
 /**
  * The player leaves the place on purpose (B on a joined player, Back out of a

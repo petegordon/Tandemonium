@@ -13,9 +13,9 @@
 //                 ("Xbox 360 Controller (XInput STANDARD GAMEPAD)", no vid:pid,
 //                 mirrors the hardware's presses a few ms late)
 //
-// A ControllerUnit is that physical controller. The ControllerManager builds
-// and maintains units every frame (manager.js `_reconcileUnits`); binding, the
-// roster and join lists operate on units, so one controller is one row, one
+// A Controller is that physical controller. The ControllerManager builds
+// and maintains them every frame (manager.js `_reconcileUnits`); binding, the
+// roster and join lists operate on them, so one controller is one row, one
 // card and one slot whatever it arrives through. The design and the platform
 // facts behind it: docs/controller-units.md.
 // ============================================================
@@ -27,28 +27,24 @@ import { identityOf, identifyGamepadId, identifyHidDevice, connectionOf } from '
  * that reports continuously is Unavailable after this long without a report.
  */
 export const DEFAULT_CONTROLLER_UNAVAILABLE_AFTER_MS = 4000;
-/** @deprecated The older name of DEFAULT_CONTROLLER_UNAVAILABLE_AFTER_MS (removed in step 8 of lab #176). */
-export const DEFAULT_SILENT_AFTER_MS = DEFAULT_CONTROLLER_UNAVAILABLE_AFTER_MS;
-
 /**
  * A controller is Available (`controller.available`) or Unavailable. That is
- * its only state in the model (docs/CONTROLLERS-AND-PLAYERS.md). `presence` is
- * the older, finer name: 'present' is Available, and the other three are the
- * causes of Unavailable that `controller.unavailableBecause` reports
- * ('never-reported', 'stopped-reporting', 'disconnected').
+ * its only state in the model (docs/CONTROLLERS-AND-PLAYERS.md).
+ * `controller.unavailableBecause` gives the cause, for diagnostics:
  *
- * @typedef {'discovered' | 'present' | 'silent' | 'gone'} UnitPresence
- *   discovered  found and connected, but never heard from: a receiver interface
- *            that has never streamed (an idle Puck slot). Not listed, can't be
- *            bound. Called 'latent' before 0.10.
- *   present  connected (and, for a controller that streams while idle,
- *            reporting within silentAfterMs)
- *   silent   connected device, but a controller that streams while idle has
- *            sent nothing for silentAfterMs: switched off (a Steam Controller
- *            body on a Puck that stays plugged in)
- *   gone     every source disconnected (the unit is about to be dropped)
+ * @typedef {'never-reported' | 'stopped-reporting' | 'disconnected' | null} UnavailableBecause
+ *   null               Available: connected (and, for a controller that
+ *                      streams while idle, reporting within the detection time)
+ *   never-reported     found and connected, but never heard from: a receiver
+ *                      interface that has never streamed (an idle Puck slot).
+ *                      Not listed, can't be bound.
+ *   stopped-reporting  connected device, but a controller that streams while
+ *                      idle has sent nothing for the detection time: switched
+ *                      off (a Steam Controller body on a Puck that stays
+ *                      connected)
+ *   disconnected       every source disconnected (the record is about to be
+ *                      dropped)
  */
-
 /**
  * @typedef {object} UnitSource
  * @property {'webhid' | 'gamepad' | 'steam-xinput'} kind
@@ -84,16 +80,16 @@ export function lastReportOf(entry) {
 }
 
 /**
- * Presence of a WebHID source, by the rules in the typedef above.
- * @returns {UnitPresence}
+ * Why a WebHID source is Unavailable (null: it is Available), by the rules in
+ * the typedef above.
+ * @returns {UnavailableBecause}
  */
-export function hidPresence(entry, now, silentAfterMs = DEFAULT_SILENT_AFTER_MS) {
+export function hidUnavailableBecause(entry, now, controllerUnavailableAfterMs = DEFAULT_CONTROLLER_UNAVAILABLE_AFTER_MS) {
   const last = lastReportOf(entry);
-  if (!last) return isFanoutEntry(entry) ? 'discovered' : 'present';
-  if (streamsWhileIdle(entry) && now - last > silentAfterMs) return 'silent';
-  return 'present';
+  if (!last) return isFanoutEntry(entry) ? 'never-reported' : null;
+  if (streamsWhileIdle(entry) && now - last > controllerUnavailableAfterMs) return 'stopped-reporting';
+  return null;
 }
-
 // ── Steam's XInput slot map (fed by the app: window.steam.input.getXInputMap) ──
 
 const XINPUT_ID = /xinput/i;
@@ -173,8 +169,6 @@ export function mergeGamepads(sources) {
   return { id, index: -1, mapping, connected: true, timestamp: Math.max(0, ...list.map((s) => s.timestamp || 0)), buttons, axes, _isUnitFrame: true };
 }
 
-/** presence → controller.unavailableBecause */
-const UNAVAILABLE_BECAUSE = { discovered: 'never-reported', silent: 'stopped-reporting', gone: 'disconnected' };
 
 let _nextUnitId = 1;
 
@@ -183,7 +177,7 @@ let _nextUnitId = 1;
  * current by the ControllerManager; apps read it, they never construct one.
  * It knows nothing about players.
  */
-export class ControllerUnit {
+export class Controller {
   constructor(mgr) {
     this._mgr = mgr;
     /** Stable for the unit's lifetime in this page. */
@@ -202,42 +196,57 @@ export class ControllerUnit {
     this.twinPadId = null;
     /** @type {{index:number, handle:string, type:string}|null} Steam's XInput slot for this controller, when known */
     this.steamSlot = null;
-    /** @type {UnitPresence} */
-    this.presence = 'present';
+    /** @type {UnavailableBecause} set by the manager; read `available` / `unavailableBecause` */
+    this._unavailableBecause = null;
     this.createdAt = 0;
-    /** When presence last changed. */
-    this.presenceSince = 0;
+    /**
+     * A phone controller's own fields (mgr.addPhoneController), else null. A
+     * phone reaches the game through the game's own relay, not WebHID or the
+     * Gamepad API, so the game tells the manager whether it is connected
+     * (mgr.setPhoneControllerAvailable). Core never reads its buttons.
+     * @type {{ name: string }|null}
+     */
+    this._phone = null;
   }
+
+  /**
+   * What kind of controller this is: `'phone'` (a phone controller the game
+   * added, mgr.addPhoneController), `'webhid'` (read over WebHID, with or
+   * without a Gamepad API pad) or `'gamepad'` (a Gamepad API pad only).
+   * @returns {'phone' | 'webhid' | 'gamepad'}
+   */
+  get kind() { return this._phone ? 'phone' : (this.entry ? 'webhid' : 'gamepad'); }
 
   /** Stable string for UI keys / maps. */
   get key() { return 'u' + this.id; }
   get device() { return this.entry ? this.entry.device : null; }
   /** Available: connected and reporting. The controller's only state. */
-  get available() { return this.presence === 'present'; }
+  get available() { return this._unavailableBecause === null; }
   /**
    * Why it is Unavailable, for diagnostics; null while Available.
    * @returns {'never-reported' | 'stopped-reporting' | 'disconnected' | null}
    */
-  get unavailableBecause() { return UNAVAILABLE_BECAUSE[this.presence] || null; }
+  get unavailableBecause() { return this._unavailableBecause; }
   /**
    * Time since its last report, in ms, as of the last ingestFrame: a WebHID
    * report, or the last change of its Gamepad API pad. Infinity when it has
    * never reported. A game reads this to react before the detection time
-   * (controllerUnavailableAfterMs) has passed.
+   * (controllerUnavailableAfterMs) has passed. A phone controller reports to
+   * the game, not to core: 0 while it is Available, Infinity while not.
    */
   get msSinceLastReport() {
+    if (this._phone) return this.available ? 0 : Infinity;
     const now = this._mgr._frameNow || 0;
     let last = lastReportOf(this.entry);
     const info = this.padIndex != null ? this._mgr._padInfo.get(this.padIndex) : null;
     if (info && !this.padFrozen && info.changedAt > last) last = info.changedAt;
     return last ? Math.max(0, now - last) : Infinity;
   }
-  /** The older name of `available`. */
-  get connected() { return this.presence === 'present'; }
+
   /** When its WebHID source last delivered a report (0 = never / no WebHID). Never zeroed. */
   get lastReportAt() { return lastReportOf(this.entry); }
-  /** The pre-made place (`Slot`, the older API) holding this controller, or null. New code: mgr.playerControllerSlotOf(controller). */
-  get slot() { return this._mgr._playerControllerSlotForUnit(this); }
+  /** Private: the manager's pre-made place holding this controller, or null. Apps: mgr.playerControllerSlotOf(controller). */
+  get _place() { return this._mgr._playerControllerSlotForUnit(this); }
 
   /** @returns {UnitSource[]} */
   get sources() {
@@ -250,6 +259,7 @@ export class ControllerUnit {
 
   /** What to call it (driver entry first: a GameSir that presents itself as a Sony pad is named by its HID driver). */
   get identity() {
+    if (this._phone) return identityOf(null, this._phone.name);
     const e = this.entry;
     if (e && e.driver && e.driver.entry) return identityOf(e.driver.entry);
     if (this.padId) {
@@ -260,6 +270,7 @@ export class ControllerUnit {
   }
 
   get connection() {
+    if (this._phone) return 'phone';
     if (this.entry) return connectionOf({ driver: this.entry.driver, device: this.entry.device });
     return 'gamepad';
   }
@@ -285,8 +296,3 @@ export class ControllerUnit {
   }
 }
 
-/**
- * The Controller of the model, under its own name (0.13). `ControllerUnit` is
- * the older name of the same class, removed in step 8 of lab #176.
- */
-export { ControllerUnit as Controller };

@@ -15,6 +15,9 @@
 //   entry.hasFreshButtonPress()
 //   entry.identity             { kind: 'phone', name: 'Phone 2', glyphFamily }
 //   entry.attach() / release() a seat takes / gives back the phone
+//   entry.controller           #908 · its lab phone controller (controller-core 0.15):
+//                              Available while the phone is here, bound in the
+//                              seat's place while a seat holds it
 //   entry.destroy()            the phone is let go (its phone controller in the pad room closes)
 //
 // All phones share ONE pad room (PhonePadHost): Phone N is the room's phone
@@ -25,7 +28,8 @@
 // own input, the room's phone controller 1).
 // ============================================================
 
-import { mergePhoneNavPad } from '../input-manager.js';
+import { phoneNavPad } from '../input-manager.js';
+import { bindControllerIn } from '../controller-places.js';
 
 /** What a pool phone shows once it joins: the game is on the big screen, not here. */
 export const PHONE_CONTROLLER_NOTE = 'You’re the controller — watch the TV';
@@ -58,7 +62,7 @@ export function makePhoneSynthetic(n) {
  * @param {{left?: boolean, right?: boolean}} [pedals]
  */
 export function applyNavToSynthetic(gp, nav, pedals = {}) {
-  const merged = mergePhoneNavPad(null, nav, false);
+  const merged = phoneNavPad(nav, false);
   for (let i = 0; i < gp.buttons.length; i++) {
     const on = !!(merged.buttons[i] && merged.buttons[i].pressed);
     gp.buttons[i].pressed = on; gp.buttons[i].touched = on; gp.buttons[i].value = on ? 1 : 0;
@@ -99,8 +103,9 @@ export class PhoneEntry {
    * @param {(entry: PhoneEntry) => void} [deps.onLink]    its link changed
    * @param {(entry: PhoneEntry) => void} [deps.onPause]   Pause on the phone while riding
    * @param {(entry: PhoneEntry) => void} [deps.onHandOff] it asked to play on itself, or that failed (#563)
+   * @param {any} [deps.manager]  the ControllerManager its phone controller belongs to (#908)
    */
-  constructor(n, { makeInput, makePhoneController, onArrive, onDrop, onReturn, onLink, onPause, onHandOff }) {
+  constructor(n, { makeInput, makePhoneController, onArrive, onDrop, onReturn, onLink, onPause, onHandOff, manager }) {
     this.n = n;
     this.identity = { kind: 'phone', name: `Phone ${n}`, shortName: `Phone ${n}`, glyphFamily: 'generic' };
     this.synthetic = makePhoneSynthetic(n);
@@ -114,6 +119,10 @@ export class PhoneEntry {
     /** #563: the phone chose "Play on this phone": it's leaving, not a controller. */
     this.handedOff = false;
     this._initialPressedMask = /** @type {Set<number>|null} */ (null);
+    /** #908 · the manager, and this phone's controller in it while a phone is joined (else null). */
+    this.manager = manager || null;
+    /** @type {any} */
+    this.controller = null;
     this.host = makePhoneController(n, {
       input: this.input,
       label: this.identity.name,
@@ -138,6 +147,7 @@ export class PhoneEntry {
 
   /** #848 · no phone here any more: put this phone controller back on the shared QR. */
   reoffer() {
+    this._dropController();
     this.everJoined = false;
     this.present = false;
     this.handedOff = false;
@@ -156,6 +166,14 @@ export class PhoneEntry {
     this.present = s === 'connected';
     this.input.phonePresent = this.present;
     if (!this.present) { resetPhoneSynthetic(this.synthetic); this._initialPressedMask = null; }
+    // #908 · its phone controller: made when a phone first joins, Available while it is here.
+    // A seated phone that drops keeps its slot (the game keeps every slot), so no press takes
+    // its place while it is away.
+    const mgr = this.manager;
+    if (mgr && mgr.addPhoneController) {
+      if (!this.controller && this.present) this.controller = mgr.addPhoneController({ name: this.identity.name });
+      else if (this.controller) mgr.setPhoneControllerAvailable(this.controller, this.present);
+    }
     if (this.present && !was && !this.everJoined) {
       this.everJoined = true;
       this._onArrive?.(this);
@@ -183,22 +201,45 @@ export class PhoneEntry {
   /**
    * A seat takes this phone: its InputManager becomes the seat's input.
    * @param {string} [label]  what the phone shows now (e.g. "Player 3")
+   * @param {string|string[]} [places]  the seat's place ('P2'), or the places it may take (#908)
+   *   in order (the first free one): its phone controller is bound there, so the place is taken
+   *   like any controller's (a press goes elsewhere)
    * @returns {any} the InputManager
    */
-  attach(label) {
+  attach(label, places) {
     this.attached = true;
     if (label) this.host.setLabel(label);
+    const mgr = this.manager;
+    if (places && mgr && this.controller && !mgr.playerControllerSlotOf(this.controller)) {
+      for (const id of [].concat(places)) if (bindControllerIn(mgr, id, this.controller)) break;
+    }
     return this.input;
+  }
+
+  /** #908 · the place its phone controller is bound in, or null. */
+  get placeId() {
+    const s = this.manager && this.controller ? this.manager.playerControllerSlotOf(this.controller) : null;
+    return s ? s.id : null;
   }
 
   /** The seat gave the phone back: it's a free controller again. */
   release() {
     this.attached = false;
     this.host.setLabel(this.identity.name);
+    const mgr = this.manager;
+    const s = mgr && this.controller ? mgr.playerControllerSlotOf(this.controller) : null;
+    if (s) mgr.unbindPlayerControllerSlot(s, { reason: 'game', cooldown: false });
+  }
+
+  /** #908 · no phone joined as this phone controller any more: its lab controller goes. */
+  _dropController() {
+    if (this.controller && this.manager) this.manager.removePhoneController(this.controller);
+    this.controller = null;
   }
 
   /** Let the phone go for good (its phone controller in the pad room closes). */
   destroy() {
+    this._dropController();
     this.attached = false;
     this.present = false;
     this.input.phonePresent = false;
@@ -224,6 +265,7 @@ export class PhonePool {
    * @param {(entry: PhoneEntry) => void} [deps.onDrop]   a SEATED phone went away
    * @param {(entry: PhoneEntry) => void} [deps.onReturn]
    * @param {(entry: PhoneEntry) => void} [deps.onPause]
+   * @param {any} [deps.manager]  the ControllerManager each joined phone is a phone controller in (#908)
    */
   constructor(deps) {
     this.deps = deps;
@@ -268,6 +310,7 @@ export class PhonePool {
     for (let n = FIRST_POOL_PHONE; n <= this.last; n++) {
       if (this.entries.has(n)) continue;
       const entry = new PhoneEntry(n, {
+        manager: d.manager,
         makeInput: d.makeInput,
         makePhoneController: d.makePhoneController,
         onArrive: () => this._changed(),
