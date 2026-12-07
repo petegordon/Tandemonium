@@ -213,7 +213,7 @@ try {
     await tap(phoneA, 'ok');
     const seated = await until(game, () => {
       const l = window._game.lobby;
-      return l._localSeatedOnHost && l._localP2InputManager?.remoteOnly ? { name: l._localP2Name, stoker: document.getElementById('host-seat-stoker').who } : null;
+      return l._localSeatedOnHost && l._localP2InputManager?.phoneOnly ? { name: l._localP2Name, stoker: document.getElementById('host-seat-stoker').who } : null;
     });
     check(!!seated, 'MC-16: OK on the phone seats it as Player 2 (the stoker)', seated);
     const label = await until(phoneA, () => /Player 2/.test(document.getElementById('seat-label').textContent) && document.getElementById('seat-label').textContent);
@@ -275,10 +275,10 @@ try {
     const stays = await game.evaluate(() => document.getElementById('ppool-qr').dataset.link);
     check(stays === link, 'MC-17: the panel QR stays put');
     await clickId(game, 'btn-ppool-done');
-    const players = () => game.evaluate(() => window._game.lobby._versusPlayers.map((p) => ({ n: p.n, team: p.team, name: p.name, phone: !!p.input?.remoteOnly })));
+    const players = () => game.evaluate(() => window._game.lobby._versusPlayers.map((p) => ({ n: p.n, team: p.team, name: p.name, phone: !!p.input?.phoneOnly })));
     await tap(phoneB, 'ok');
     await tap(phoneC, 'ok');
-    const v = await until(game, () => window._game.lobby._versusPlayers.filter((p) => p.input?.remoteOnly).length === 2 && true);
+    const v = await until(game, () => window._game.lobby._versusPlayers.filter((p) => p.input?.phoneOnly).length === 2 && true);
     let ps = await players();
     check(v && ps.length === 3 && new Set(ps.map((p) => p.n)).size === 3, 'MC-17: OK on each phone takes a seat as its own player (Phone 1 + two phones)', ps);
     const roster = await game.evaluate(() => (document.getElementById('versus-roster').rows || []).map((r) => r.name || r.shortName));
@@ -306,8 +306,8 @@ try {
     await game.waitForFunction(() => window._game.state === 'playing' && window._game.mode === 'versus', { timeout: 180000 });
     const read = () => {
       const ms = (window._game.versusRigs || []).flatMap((r) => r.members);
-      const m = ms.find((x) => x.input && x.input.remoteOnly && window.__phonePool.pool.entryForInput(x.input)?.n === 2);
-      const o = ms.find((x) => x.input && x.input.remoteOnly && window.__phonePool.pool.entryForInput(x.input)?.n === 3);
+      const m = ms.find((x) => x.input && x.input.phoneOnly && window.__phonePool.pool.entryForInput(x.input)?.n === 2);
+      const o = ms.find((x) => x.input && x.input.phoneOnly && window.__phonePool.pool.entryForInput(x.input)?.n === 3);
       return { b: !!m && m.input.isPressed('ArrowLeft'), c: !!o && o.input.isPressed('ArrowLeft'), p1: window._game.input.isPressed('ArrowLeft') };
     };
     const vp = await whileHolding(game, phoneB, read, (x) => x.b);

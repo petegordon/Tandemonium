@@ -23,6 +23,7 @@ import type { UfControllerRoster } from './elements/uf-controller-roster.js';
 import type { UfTeam } from './elements/uf-team.js';
 import type { UfControllerGlyph } from './elements/uf-controller-glyph.js';
 import type { UfChip } from './elements/uf-chip.js';
+import type { UfPlayerController } from './elements/uf-player-controller.js';
 import type { UfSeat } from './elements/uf-seat.js';
 import type { UfPerson } from './elements/uf-person.js';
 import type { UfFlow } from './elements/uf-flow.js';
@@ -51,6 +52,8 @@ declare global {
     'uf-team': UfTeam;
     'uf-controller-glyph': UfControllerGlyph;
     'uf-chip': UfChip;
+    'uf-player-controller': UfPlayerController;
+    /** @deprecated Use 'uf-player-controller'. */
     'uf-seat': UfSeat;
     'uf-person': UfPerson;
     'uf-flow': UfFlow;

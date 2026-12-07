@@ -1,4 +1,4 @@
-// Phone remote (#421): wire format, pairing link, relay routing, and the
+// Phone controller (#421): wire format, pairing link, relay routing, and the
 // InputManager hooks a remote phone drives.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -144,7 +144,7 @@ function feed(im, deg, n) {
   const realNow = performance.now;
   let t = im.__t || 1000;
   performance.now = () => t;
-  try { for (let i = 0; i < n; i++) { t += 1000 / 30; im.feedRemoteTilt(deg); } }
+  try { for (let i = 0; i < n; i++) { t += 1000 / 30; im.feedPhoneTilt(deg); } }
   finally { performance.now = realNow; im.__t = t; }
 }
 
@@ -162,17 +162,17 @@ test('a remote phone tilt turns motion on and steers through the normal pipeline
 
 test('remote pedals press, taps survive a short press, detach releases everything', () => {
   const im = bare();
-  im.setRemotePedals(true, false);
+  im.setPhonePedals(true, false);
   assert.equal(im.isPressed('ArrowLeft'), true);
   assert.equal(im.isPressed('ArrowRight'), false);
-  im.setRemotePedals(false, false, 0, 1);    // a right tap that came and went between frames
+  im.setPhonePedals(false, false, 0, 1);    // a right tap that came and went between frames
   assert.equal(im.isPressed('ArrowRight'), true, 'buffered tap');
   im.consumeTaps();
   assert.equal(im.isPressed('ArrowRight'), false);
 
   feed(im, 0, 10); feed(im, 30, 60);
-  im.setRemotePedals(true, true);
-  atTime(im.__t, () => im.detachRemote());
+  im.setPhonePedals(true, true);
+  atTime(im.__t, () => im.detachPhone());
   assert.equal(im.isPressed('ArrowLeft'), false);
   atTime(im.__t + REMOTE_LEAN_EASE_MS + 1, () => assert.equal(im.getMotionLean(), 0, 'lean has eased out'));
   assert.equal(im.motionEnabled, false, 'a desktop host falls back to keyboard steering');
@@ -182,16 +182,16 @@ test('detach keeps motion on when the host device tilts by itself', () => {
   const im = bare();
   im.motionReady = true;           // this device has its own motion listeners
   feed(im, 0, 10);
-  im.detachRemote();
+  im.detachPhone();
   assert.equal(im.motionEnabled, true);
 });
 
 // ── Phase 2: menu pad, modes, drop / return, pause ──
-import { mergeRemoteNavPad } from '../../js/input-manager.js';
+import { mergePhoneNavPad } from '../../js/input-manager.js';
 import { PhonePadHost } from '../../js/remote/phone-pad-host.js';
 
 test('the phone menu pad is a standard gamepad: d-pad, A/B (with the swap), Start', () => {
-  const pad = mergeRemoteNavPad(null, NAV.up | NAV.ok | NAV.pause, false);
+  const pad = mergePhoneNavPad(null, NAV.up | NAV.ok | NAV.pause, false);
   assert.equal(pad.buttons.length, 17);
   assert.equal(pad.buttons[12].pressed, true);
   assert.equal(pad.buttons[0].pressed, true, 'OK = A');
@@ -199,29 +199,29 @@ test('the phone menu pad is a standard gamepad: d-pad, A/B (with the swap), Star
   assert.equal(pad.buttons[1].pressed, false);
   assert.deepEqual(pad.axes, [0, 0, 0, 0], 'stick centred: no gamepad lean');
   assert.equal(pad.buttons[4].pressed || pad.buttons[6].pressed, false, 'no pedal buttons');
-  const swapped = mergeRemoteNavPad(null, NAV.back, true);
+  const swapped = mergePhoneNavPad(null, NAV.back, true);
   assert.equal(swapped.buttons[0].pressed, true, 'Back = B, which is button 0 on a swapped pad');
 });
 
 test('a real pad keeps its buttons and stick; the phone only adds presses', () => {
   const real = { id: 'X', index: 0, axes: [0.7, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === 5, touched: i === 5, value: i === 5 ? 1 : 0 })) };
-  const pad = mergeRemoteNavPad(real, NAV.down, false);
+  const pad = mergePhoneNavPad(real, NAV.down, false);
   assert.equal(pad.buttons[5].pressed, true);
   assert.equal(pad.buttons[13].pressed, true);
   assert.equal(pad.axes[0], 0.7);
 });
 
-test('setRemoteNav makes the seat look like a gamepad only while the phone shows its menu', () => {
+test('setPhoneNav makes the seat look like a gamepad only while the phone shows its menu', () => {
   const im = bare();
   assert.equal(im.gamepadConnected, false);
-  im.setRemoteNav(true, NAV.left);
+  im.setPhoneNav(true, NAV.left);
   assert.equal(im.gamepadConnected, true);
   assert.equal(im.getGamepadState().buttons[14].pressed, true);
-  im.setRemoteNav(false);
+  im.setPhoneNav(false);
   assert.equal(im.gamepadConnected, false, 'riding: ride-time pad checks are unchanged');
   assert.equal(im.getGamepadState(), null);
-  im.setRemoteNav(true, 0);
-  im.detachRemote();
+  im.setPhoneNav(true, 0);
+  im.detachPhone();
   assert.equal(im.gamepadConnected, false);
 });
 
@@ -229,11 +229,11 @@ test('setRemoteNav makes the seat look like a gamepad only while the phone shows
 function hostWithFakes(hooks = {}) {
   const calls = [];
   const input = {
-    feedRemoteTilt: (t) => calls.push(['tilt', t]),
-    setRemotePedals: (...a) => calls.push(['pedals', ...a]),
-    setRemoteNav: (on, nav) => calls.push(['nav', on, nav]),
+    feedPhoneTilt: (t) => calls.push(['tilt', t]),
+    setPhonePedals: (...a) => calls.push(['pedals', ...a]),
+    setPhoneNav: (on, nav) => calls.push(['nav', on, nav]),
     startTiltCalibration: () => calls.push(['recenter']),
-    detachRemote: () => calls.push(['detach']),
+    detachPhone: () => calls.push(['detach']),
   };
   const host = new PhonePadHost({ input, relay: 'ws://127.0.0.1:1', siteBase: 'http://127.0.0.1/', ...hooks });
   const sent = [];
@@ -391,7 +391,7 @@ test('detach puts a gyro pad\'s motion back as it was', () => {
   im.motionEnabled = false;                // the player had pad motion off
   feed(im, 0, 10);
   assert.equal(im.motionEnabled, true);
-  im.detachRemote();
+  im.detachPhone();
   assert.equal(im.motionEnabled, false);
 });
 
@@ -443,7 +443,7 @@ test("a dropped phone's lean eases to 0 instead of snapping", () => {
   const lean = im.getMotionLean(), visual = im.getMotionLeanVisual();
   assert.ok(lean > 0 && visual > 0);
   const t = im.__t;
-  atTime(t, () => im.detachRemote());
+  atTime(t, () => im.detachPhone());
   atTime(t, () => assert.ok(Math.abs(im.getMotionLean() - lean) < 1e-9, 'no snap at the drop'));
   atTime(t + REMOTE_LEAN_EASE_MS / 2, () => {
     assert.ok(Math.abs(im.getMotionLean() - lean / 2) < 1e-6, 'halfway');
@@ -456,11 +456,11 @@ test("a dropped phone's lean eases to 0 instead of snapping", () => {
 test('the phone coming back, or a lean reset, cancels the ease', () => {
   const im = bare();
   feed(im, 0, 10); feed(im, 30, 60);
-  atTime(im.__t, () => im.detachRemote());
+  atTime(im.__t, () => im.detachPhone());
   im.resetLeanState();
   atTime(im.__t + 10, () => assert.equal(im.getMotionLean(), 0, 'reset'));
   feed(im, 30, 60);
-  atTime(im.__t, () => im.detachRemote());
+  atTime(im.__t, () => im.detachPhone());
   feed(im, 0, 1);   // the phone is back
   assert.equal(im._leanEase, null);
 });
@@ -737,11 +737,11 @@ function seatInput() {
   const calls = [];
   return {
     calls,
-    feedRemoteTilt: (t) => calls.push(['tilt', t]),
-    setRemotePedals: (...a) => calls.push(['pedals', ...a]),
-    setRemoteNav: (on, nav) => calls.push(['nav', on, nav]),
+    feedPhoneTilt: (t) => calls.push(['tilt', t]),
+    setPhonePedals: (...a) => calls.push(['pedals', ...a]),
+    setPhoneNav: (on, nav) => calls.push(['nav', on, nav]),
     startTiltCalibration: () => calls.push(['recenter']),
-    detachRemote: () => calls.push(['detach']),
+    detachPhone: () => calls.push(['detach']),
   };
 }
 

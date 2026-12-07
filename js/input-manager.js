@@ -42,19 +42,20 @@ export function setControllerManager(mgr) {
 
 // Debug: what the ControllerManager thinks each physical controller is. Run
 // `__whyNotHid()` in DevTools while a pad is missing: one row per unit with its
-// sources and presence (controller-core 0.7, docs/controller-units.md in the lab).
+// sources and whether it is Available (controller-core 0.11, docs/controller-units.md in the lab).
 if (typeof window !== 'undefined') {
   window.__whyNotHid = () => {
     const mgr = _controllerManager;
     if (!mgr) return { managerWired: false, hint: 'setControllerManager() never ran' };
-    if (typeof mgr.allUnits !== 'function') return { managerWired: true, units: null };
+    if (typeof mgr.allControllers !== 'function') return { managerWired: true, units: null };
     const now = performance.now();
     return {
       managerWired: true,
-      units: mgr.allUnits().map((u) => ({
+      units: mgr.allControllers().map((u) => ({
         key: u.key,
         name: u.identity.name,
-        presence: u.presence,
+        available: u.available,
+        unavailableBecause: u.unavailableBecause,
         slot: u.slot ? u.slot.id : null,
         sources: u.sources.map((s) => s.kind + (s.index != null ? ':' + s.index : '') + (s.frozen ? ' (frozen)' : '')),
         msSinceReport: u.lastReportAt > 0 ? Math.round(now - u.lastReportAt) : null,
@@ -115,8 +116,8 @@ export function steamTargetForEntry(entry) {
   const u = mgr && typeof mgr.unitForDevice === 'function' ? mgr.unitForDevice(entry.device) : null;
   const padIndex = u && u.twinPadIndex != null ? u.twinPadIndex : null;
   let handle = u && u.steamSlot ? String(u.steamSlot.handle) : null;
-  if (!handle && mgr && typeof mgr.allUnits === 'function') {
-    const steamUnits = mgr.allUnits().filter((x) => x.entry && x.entry.driver?.constructor?.needsSiblingFanout && x.presence === 'present');
+  if (!handle && mgr && typeof mgr.allControllers === 'function') {
+    const steamUnits = mgr.allControllers().filter((x) => x.entry && x.entry.driver?.constructor?.needsSiblingFanout && x.available);
     const fam = (steamXInputMap() || []).filter((e) => isSteamFamilyType(e.type));
     if (steamUnits.length <= 1 && fam.length === 1) handle = String(fam[0].handle);
   }
@@ -174,9 +175,9 @@ export const ZERO_GIVE_UP_MS = 3000;
 // reads the slot's effective gamepad + fusion orientation each frame and
 // turns them into tilt/lean/trigger state for the game loop.
 
-// Phone remote NAV bits (js/remote/pad-protocol.js NAV) → standard-mapping
+// Phone controller NAV bits (js/remote/pad-protocol.js NAV) → standard-mapping
 // gamepad buttons: 12-15 d-pad, A/B (honouring the GameSir A/B swap), 9 Start.
-/** #424 · how long a dropped phone remote's lean takes to ease back to 0. */
+/** #424 · how long a dropped phone controller's lean takes to ease back to 0. */
 export const REMOTE_LEAN_EASE_MS = 300;
 
 const NAV_BUTTONS = [[1, 12], [2, 13], [4, 14], [8, 15], [128, 9]];
@@ -190,7 +191,7 @@ const _RELEASED = Object.freeze({ pressed: false, touched: false, value: 0 });
  * @param {any} real  a Gamepad-like snapshot, or null
  * @param {number} nav @param {boolean} swapAB
  */
-export function mergeRemoteNavPad(real, nav, swapAB) {
+export function mergePhoneNavPad(real, nav, swapAB) {
   const n = Math.max(17, real ? real.buttons.length : 0);
   const buttons = new Array(n);
   for (let i = 0; i < n; i++) buttons[i] = (real && real.buttons[i]) || _RELEASED;
@@ -249,10 +250,10 @@ export class InputManager {
    * @param {boolean} [options.enableKeyboard=true]
    * @param {boolean} [options.enableTouch=true]
    * @param {boolean} [options.enableMotion=true]
-   * @param {boolean} [options.remoteOnly=false]  #562 · a phone controller's
-   *   seat: driven only by its phone (feedRemoteTilt / setRemotePedals /
-   *   setRemoteNav). It never reads Steam Input, and it is "connected" while
-   *   its phone is (remotePresent), so seat drop checks treat it like a pad.
+   * @param {boolean} [options.phoneOnly=false]  #562 · a phone controller's
+   *   seat: driven only by its phone (feedPhoneTilt / setPhonePedals /
+   *   setPhoneNav). It never reads Steam Input, and it is "connected" while
+   *   its phone is (phonePresent), so seat drop checks treat it like a pad.
    */
   constructor(options = {}) {
     const {
@@ -260,11 +261,11 @@ export class InputManager {
       enableKeyboard = true,
       enableTouch = true,
       enableMotion = true,
-      remoteOnly = false,
+      phoneOnly = false,
     } = options;
-    this.remoteOnly = !!remoteOnly;
-    /** #562 · the phone driving a remoteOnly seat is here. */
-    this.remotePresent = false;
+    this.phoneOnly = !!phoneOnly;
+    /** #562 · the phone driving a phoneOnly seat is here. */
+    this.phonePresent = false;
     this._slot = slot;
     this._slotUnsubscribe = null;
     this.keyboardActive = enableKeyboard;
@@ -394,14 +395,14 @@ export class InputManager {
   // Read-only getters that delegate to the attached slot. ControllerManager
   // owns the lifecycle; InputManager is a pure consumer.
   get gamepadConnected() {
-    if (this.remoteOnly) return this.remotePresent;
+    if (this.phoneOnly) return this.phonePresent;
     // A switched-off Steam Controller keeps its slot mid-ride (the Puck stays
     // plugged in) but is not connected (#581): the ride's disconnect pause and
     // the versus freeze read this, and its first report back reconnects it.
     // controller-core 0.7 tracks that presence (slot.connected).
     if (this._slot?.state === 'claimed') return this._slot.connected !== false;
-    // A phone remote showing its menu pad (#421) is a gamepad to the menus.
-    if (this._remoteMenu) return true;
+    // A phone controller showing its menu pad (#421) is a gamepad to the menus.
+    if (this._phoneMenu) return true;
     return false;
   }
   get gamepadIndex() { return this._slot?.gamepadIndex ?? null; }
@@ -695,7 +696,7 @@ export class InputManager {
 
   /**
    * One orientation-derived raw tilt sample (degrees), from this device's
-   * deviceorientation event or from a phone remote (#421). Time-based low-pass
+   * deviceorientation event or from a phone controller (#421). Time-based low-pass
    * pre-filter on the raw angle, so TUNE.lowPassK works on this path too (the
    * same frame-rate-independent formula as the devicemotion fallback), then
    * the shared tilt pipeline.
@@ -720,44 +721,44 @@ export class InputManager {
     this._applyTilt(this._filteredRawTilt);
   }
 
-  // ── Phone remote (#421) ──
+  // ── Phone controller (#421) ──
   // A phone on another device steers this InputManager: it sends the same raw
   // tilt angle this device's own sensors would produce, and its pedal halves.
   // The tilt pipeline (calibration, drift, curve, speed scaling) runs here.
 
-  /** A tilt sample from a phone remote. @param {number} rawTilt degrees */
-  feedRemoteTilt(rawTilt) {
-    if (!this._remoteTilt) this._motionBeforeRemote = this.motionEnabled;
-    this._remoteTilt = true;
+  /** A tilt sample from a phone controller. @param {number} rawTilt degrees */
+  feedPhoneTilt(rawTilt) {
+    if (!this._phoneTilt) this._motionBeforePhone = this.motionEnabled;
+    this._phoneTilt = true;
     this._leanEase = null;   // the phone is back: it steers again
     this._onOrientationTilt(rawTilt);
   }
 
   /**
-   * Pedal state from a phone remote. `tapsL`/`tapsR` are presses since the
+   * Pedal state from a phone controller. `tapsL`/`tapsR` are presses since the
    * last frame, so a tap shorter than a frame still pedals.
    * @param {boolean} left @param {boolean} right
    * @param {number} [tapsL] @param {number} [tapsR]
    */
-  setRemotePedals(left, right, tapsL = 0, tapsR = 0) {
+  setPhonePedals(left, right, tapsL = 0, tapsR = 0) {
     if (tapsL > 0) this._leftTapped = true;
     if (tapsR > 0) this._rightTapped = true;
-    if (left !== !!this._remoteLeft || right !== !!this._remoteRight || tapsL || tapsR) this._markActive();
-    this._remoteLeft = left;
-    this._remoteRight = right;
+    if (left !== !!this._phoneLeft || right !== !!this._phoneRight || tapsL || tapsR) this._markActive();
+    this._phoneLeft = left;
+    this._phoneRight = right;
   }
 
   /**
-   * The phone remote's menu pad (#421): while `active`, the phone shows a
+   * The phone controller's menu pad (#421): while `active`, the phone shows a
    * D-pad + OK/Back and this InputManager reports a gamepad whose buttons are
-   * the phone's (see mergeRemoteNavPad), so every menu, overlay and the
+   * the phone's (see mergePhoneNavPad), so every menu, overlay and the
    * "tap to start" screen work from the phone with no per-screen code.
    * Off while riding, so ride-time "is a pad here?" checks are unchanged.
    * @param {boolean} active @param {number} [nav] NAV bits held right now
    */
-  setRemoteNav(active, nav = 0) {
-    this._remoteMenu = !!active;
-    this._remoteNav = active ? nav : 0;
+  setPhoneNav(active, nav = 0) {
+    this._phoneMenu = !!active;
+    this._phoneNav = active ? nav : 0;
   }
 
   /**
@@ -777,14 +778,14 @@ export class InputManager {
     this.motionLeanVisual = 0;
   }
 
-  /** The phone remote went away: release its pedals and its lean. */
-  detachRemote() {
-    this._remoteMenu = false;
-    this._remoteNav = 0;
-    this._remoteLeft = false;
-    this._remoteRight = false;
-    if (!this._remoteTilt) return;
-    this._remoteTilt = false;
+  /** The phone controller went away: release its pedals and its lean. */
+  detachPhone() {
+    this._phoneMenu = false;
+    this._phoneNav = 0;
+    this._phoneLeft = false;
+    this._phoneRight = false;
+    if (!this._phoneTilt) return;
+    this._phoneTilt = false;
     // #424 · design §3.3: ease the lean back to 0 instead of snapping it, so
     // a dropped phone doesn't yank the bike upright. The getters fade this out.
     const lean = this.getMotionLean(), visual = this.getMotionLeanVisual();
@@ -797,12 +798,12 @@ export class InputManager {
     // Steering falls back to keyboard / pad, unless this device tilts itself.
     // Motion goes back to what it was before the phone (a gyro pad's own
     // on/off choice, or this device's tilt).
-    this.motionEnabled = !!this._motionBeforeRemote || this.motionReady;
+    this.motionEnabled = !!this._motionBeforePhone || this.motionReady;
   }
 
   /**
    * #531 · re-take phone tilt's centre at the start of a ride (the 3-2-1
-   * countdown). Phone tilt only (this device's or a phone remote's);
+   * countdown). Phone tilt only (this device's or a phone controller's);
    * controller gyro has its own recenter.
    *
    * #716 · the countdown starts on a tap, so the phone is still in the
@@ -813,7 +814,7 @@ export class InputManager {
    * @returns {boolean} whether a re-centre started
    */
   recenterTiltForRide() {
-    const phoneTilt = this._remoteTilt || (this.motionEnabled && !this.gyroConnected && this.motionOffset !== null);
+    const phoneTilt = this._phoneTilt || (this.motionEnabled && !this.gyroConnected && this.motionOffset !== null);
     if (!phoneTilt) return false;
     this.startTiltCalibration();
     this._rideCentring = true;
@@ -1108,9 +1109,9 @@ export class InputManager {
       }
     }
 
-    // A phone remote steers this seat (#421): it owns the lean, so a gyro
+    // A phone controller steers this seat (#421): it owns the lean, so a gyro
     // controller on the same seat doesn't fight it for motionLean.
-    if (this._remoteTilt) return;
+    if (this._phoneTilt) return;
 
     // Orientation → tilt projection. The slot's HidEntry ingests gyro at
     // HID-report frequency (100–250Hz) independently; we read the output
@@ -1261,7 +1262,7 @@ export class InputManager {
    */
   getGamepadState() {
     const real = this._realGamepadState();
-    return this._remoteMenu ? mergeRemoteNavPad(real, this._remoteNav || 0, !!this._gpSwapAB) : real;
+    return this._phoneMenu ? mergePhoneNavPad(real, this._phoneNav || 0, !!this._gpSwapAB) : real;
   }
 
   _realGamepadState() {
@@ -1283,8 +1284,8 @@ export class InputManager {
     // "release" the keyboard to another instance (local MP: P1 on gamepad
     // stops reading keys when P2 is on keyboard).
     const keyDown = this.keyboardActive && !!this.keys[code];
-    if (code === 'ArrowLeft') return keyDown || this.touchLeft || !!this._remoteLeft || this._leftTapped || this._gpTriggerLeftPressed;
-    if (code === 'ArrowRight') return keyDown || this.touchRight || !!this._remoteRight || this._rightTapped || this._gpTriggerRightPressed;
+    if (code === 'ArrowLeft') return keyDown || this.touchLeft || !!this._phoneLeft || this._leftTapped || this._gpTriggerLeftPressed;
+    if (code === 'ArrowRight') return keyDown || this.touchRight || !!this._phoneRight || this._rightTapped || this._gpTriggerRightPressed;
     return keyDown;
   }
 

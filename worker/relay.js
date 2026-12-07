@@ -9,7 +9,7 @@
 // (wrangler.toml binds TANDEM_ROOM to the class TandemRoom), its room codes, the sites
 // that may call it, and its name.
 
-import relay, { Room, cleanDevice, seatDecision, cleanName, isRoomCode as sharedIsRoomCode } from '../shared/rooms-relay/relay.js';
+import relay, { Room, cleanDevice, decideRoomPlayerEntry, cleanName, isRoomCode as sharedIsRoomCode } from '../shared/rooms-relay/relay.js';
 
 /** A room code as the game makes them: TNDM- and 4 letters/digits. */
 const ROOM_CODE_PATTERN = '^TNDM-[A-Z0-9]{4}$';
@@ -22,7 +22,10 @@ const SETTINGS = {
     RELAY_NAME: 'Tandemonium',
 };
 
-export { cleanDevice, seatDecision, cleanName };
+// decideRoomPlayerEntry was seatDecision before @usersfirst/rooms-relay 0.2 (lab #176). Each role's
+// place in the room (the Captain's or the Stoker's seat) is still stored under the key `seats`, with
+// `releasedAt`: the package maps those at the edge, and nothing stored or on the wire changed.
+export { cleanDevice, decideRoomPlayerEntry, cleanName };
 export function isRoomCode(v) { return sharedIsRoomCode(v, ROOM_CODE_PATTERN); }
 
 /** The Durable Object, under the name wrangler.toml already uses (the rooms' storage is keyed to it). */

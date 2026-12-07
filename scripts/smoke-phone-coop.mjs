@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// smoke:phone-coop · the phone remote next to a gamepad (docs/test-script.md
+// smoke:phone-coop · the phone controller next to a gamepad (docs/test-script.md
 // PR-06, MC-15).
 //
 //   PR-06  with a pad as P1, B and Start on the pad close the QR panel (a pad
-//          has no Escape key); "Stop using phone" lets the phone go: the game
+//          has no Escape key); "Disconnect" (Disconnect phone) lets the phone go: the game
 //          stops reading it and the phone page is told the game has left.
 //   MC-15  a phone next to a pad: the first page's phone drives the same seat as
 //          the pad (P1). A phone as Player 2 joins from the co-op screen
@@ -116,13 +116,13 @@ try {
   const p2 = await game.evaluate(() => ({ p2Input: !!window._game.lobby._localP2InputManager, phoneOnP1: window.__phonePad.input === window._game.input }));
   check(p2.phoneOnP1, 'MC-15: the phone host is bound to P1\'s input', p2);
 
-  // ── PR-06: "Stop using phone" lets the phone go ──
+  // ── PR-06: "Disconnect" lets the phone go ──
   console.log('PR-06 stop using phone');
   await openPanel();
   await clickId(game, 'btn-ppp-stop');
   await game.waitForFunction(() => window.__phonePad.status !== 'connected', { timeout: 30000 }).catch(() => {});
-  const g = await game.evaluate(() => ({ status: window.__phonePad.status, panel: document.getElementById('phone-pad-panel').classList.contains('open'), remoteMenu: !!window._game.input._remoteMenu, remoteTilt: !!window._game.input._remoteTilt }));
-  check(g.status !== 'connected' && !g.panel && !g.remoteMenu && !g.remoteTilt, 'PR-06: "Stop using phone" closes the panel and the game stops reading the phone', g);
+  const g = await game.evaluate(() => ({ status: window.__phonePad.status, panel: document.getElementById('phone-pad-panel').classList.contains('open'), remoteMenu: !!window._game.input._phoneMenu, remoteTilt: !!window._game.input._phoneTilt }));
+  check(g.status !== 'connected' && !g.panel && !g.remoteMenu && !g.remoteTilt, 'PR-06: "Disconnect" closes the panel and the game stops reading the phone', g);
   // The phone page hears that the game left.
   await phone.waitForFunction(() => !window.__pad.hostHere, { timeout: 10000 }).catch(() => {});
   const ph = await phone.evaluate(() => ({ host: window.__pad.hostHere, gone: !!window.__pad.closedForGood, status: document.getElementById('status')?.textContent || '' }));

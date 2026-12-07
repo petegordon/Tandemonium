@@ -55,13 +55,13 @@ async function join(pads, model, index) {
 
 const roster = (page) => page.evaluate(() => {
   const l = window._game.lobby;
-  const seats = (team) => Array.from(document.querySelectorAll(`#versus-team-${team} > uf-seat`))
+  const seats = (team) => Array.from(document.querySelectorAll(`#versus-team-${team} > uf-player-controller`))
     .filter((s) => s.state === 'joined').map((s) => ({ badge: s.badge, who: s.who }));
   const strip = document.getElementById('versus-roster');
   return {
     players: l._versusPlayers.map((p) => ({ n: p.n, team: p.team, type: p.type, slotId: p.slotId })),
     seatsA: seats('a'), seatsB: seats('b'),
-    rows: (strip && strip.rows ? strip.rows : []).filter((r) => r.state === 'seated').map((r) => ({ player: r.player, glyph: r.glyphFamily, short: r.shortName })),
+    rows: (strip && strip.rows ? strip.rows : []).filter((r) => r.slotted && r.position).map((r) => ({ player: r.player, glyph: r.glyphFamily, short: r.shortName })),
     kbShown: document.getElementById('btn-versus-join-kb').style.display !== 'none',
     canContinue: !document.getElementById('btn-versus-continue').disabled,
     p1Slot: window.__controllerManager.getSlot('P1').state,

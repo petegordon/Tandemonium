@@ -43,7 +43,7 @@ const seats = (page) => page.evaluate(() => {
   const l = window._game.lobby;
   const m = window.__controllerManager;
   const slot = (id) => { const s = m.getSlot(id); return { state: s.state, index: s.gamepadIndex }; };
-  const rows = (document.getElementById('host-roster')?.rows || []).map((r) => ({ player: r.player, role: r.seat?.role || null, glyph: r.glyphFamily, swapAB: !!r.swapAB, state: r.state }));
+  const rows = (document.getElementById('host-roster')?.rows || []).map((r) => ({ player: r.player, role: r.position?.role || null, glyph: r.glyphFamily, swapAB: !!r.swapAB, slotted: !!r.slotted }));
   const p2 = l._localP2InputManager;
   return {
     step: document.getElementById('lobby-flow').current,

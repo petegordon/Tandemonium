@@ -7,7 +7,7 @@
 //
 //   static tag     'uf-button'                       — registered name
 //   static props   { label: prop.string(''), … }     — the typed attribute/property surface
-//   static styles  '…css…'                           — injected once per tag
+//   static styles  '…css…'                           — injected once per page
 //   static shadow  false                             — light DOM by default (see below)
 //   render()       → html string                     — full re-render
 //   update(changed) (optional)                       — targeted patch instead of render()
@@ -80,6 +80,8 @@ export function coerce(spec, v, name = '') {
 /** Escape text for interpolation into an html string. */
 export const esc = (/** @type {unknown} */ s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c));
 
+// Light-DOM sheets already in the page, by their text: a deprecated alias tag
+// (UfSeat extends UfPlayerController) shares its parent's sheet, once.
 const injected = new Set();
 
 export class UfElement extends Base {
@@ -145,7 +147,7 @@ export class UfElement extends Base {
     if (ctor.styles) {
       const host = ctor.shadow ? this.shadowRoot : null;
       if (host) { if (!host.querySelector('style[data-uf]')) { const st = document.createElement('style'); st.dataset.uf = ctor.tag; st.textContent = ctor.styles; host.prepend(st); } }
-      else if (!injected.has(ctor.tag)) { injected.add(ctor.tag); const st = document.createElement('style'); st.dataset.uf = ctor.tag; st.textContent = ctor.styles; document.head.appendChild(st); }
+      else if (!injected.has(ctor.styles)) { injected.add(ctor.styles); const st = document.createElement('style'); st.dataset.uf = ctor.tag; st.textContent = ctor.styles; document.head.appendChild(st); }
     }
     this.#rendered = false;
     this.requestUpdate();

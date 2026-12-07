@@ -46,7 +46,7 @@ const CSS = `
 const NOTE_MS = 4000;
 
 /**
- * Wire the mode-screen button to a phone remote for `input` (Player 1).
+ * Wire the mode-screen button to a phone controller for `input` (Player 1).
  * @param {import('../input-manager.js').InputManager} input
  * @param {{onDrop?: () => void, onReturn?: () => void, onPause?: () => void, onTakeover?: () => void}} [hooks]
  * @returns {PhonePadHost}
@@ -67,7 +67,7 @@ export function installPhonePadUI(input, hooks = {}) {
       <div class="ppp-status" id="ppp-status"></div>
       <div class="ppp-row">
         <uf-button variant="accent" id="btn-ppp-done">DONE</uf-button>
-        <uf-button variant="ghost" size="sm" id="btn-ppp-stop">Stop using phone</uf-button>
+        <uf-button variant="ghost" size="sm" id="btn-ppp-stop" title="Disconnect phone" aria-label="Disconnect phone">Disconnect</uf-button>
       </div>
     </div>`;
   document.body.appendChild(panel);

@@ -11,22 +11,30 @@
 //   RELAY_NAME         the word in the health line ("<name> Relay OK")
 // and, as before: RELAY_SECRET, TURN_KEY_ID, TURN_KEY_API_TOKEN, ANALYTICS, RELAY_IP_LIMITER.
 //
-// Who may sit in a room (2026-11-17): each seat (captain, stoker) belongs to the first
-// connection that takes it — known by its account (a valid relay token) or, for a guest,
-// the device it dialled from. While the seat is held, and for SEAT_HOLD_MS after it
-// leaves, only that account or device may take it again (its own reconnects and re-dials
-// replace the old socket as before). Anyone else is told the room is full and closed.
-// A relay token that is present must be genuine and for this room and seat.
-// With both seats taken the room hands both riders a pair proof (room-proof.js) for their
+// Who may be in a room (2026-11-17): a room has two players, one in each role (captain,
+// stoker). A role's place in the room belongs to the first connection that enters in it —
+// known by its account (a valid relay token) or, for a guest, the device it dialled from.
+// While that player is connected, and for ROOM_PLAYER_HOLD_MS after it leaves, only that
+// account or device may enter in that role again (its own reconnects and re-dials replace
+// the old socket as before). Anyone else is told the room is full and closed.
+// A relay token that is present must be genuine and for this room and role.
+// With both players here the room hands them a pair proof (room-proof.js) for their
 // score posts, and a P2P key so only they can find each other's peer ids.
-// TURN credentials go only to a seat holder (its device) while both seats are here: the
-// direct connection they are for needs two riders. They last an hour.
+// TURN credentials go only to a player in the room while both players are here: the
+// direct connection they are for needs two players. They last an hour.
+//
+// Words (lab #176, docs/CONTROLLERS-AND-PLAYERS.md). The relay knows players and their
+// roles; it knows nothing about controllers. What 0.1 called a "seat" is a player's place
+// in the room in one role, and its record is a RoomPlayer. Nothing on the wire or in
+// storage changed with the words: the stored record keeps its 0.1 names (key 'seats',
+// field 'releasedAt') and is mapped where it is read and written, in
+// roomPlayersFromStorage() and roomPlayersToStorage() below.
 //
 // Each socket has a frame size limit and a message budget. Only the relay itself speaks in
-// text control frames ('partner-ready', 'waiting', 'disconnect'), so a rider's text frame is
-// forwarded only in the one form riders ever used: {type:'relay', data:[bytes]}.
+// text control frames ('partner-ready', 'waiting', 'disconnect'), so a player's text frame is
+// forwarded only in the one form players ever used: {type:'relay', data:[bytes]}.
 
-import { guestKey, readToken, signPairProof, SEAT_HOLD_MS } from './room-proof.js';
+import { guestKey, readToken, signPairProof, ROOM_PLAYER_HOLD_MS } from './room-proof.js';
 
 const ROOM_TTL_MS = 30 * 60 * 1000; // 30 minutes
 /** A relay token's signature is what matters; one that expired during a long ride still names its account. */
@@ -40,7 +48,7 @@ const MSG_RATE = 240;
 const MSG_BURST = 480;
 /** The room's expiry is pushed back at most this often: it is a storage write. */
 const ALARM_REFRESH_MS = 60 * 1000;
-/** Close code + reason for "both seats are taken". */
+/** Close code + reason for "both players' places are taken". */
 // (Not exported: a Worker's main module may export only handlers and classes.)
 const ROOM_FULL_CODE = 4009;
 const ROOM_FULL_REASON = 'room-full';
@@ -51,18 +59,76 @@ export function cleanDevice(raw) {
 }
 
 /**
- * May this connection take `role`'s seat? `seat` is what the room stored for it (or null),
- * `open` whether a socket holds it now. → 'owner' (it's theirs), 'free' (a new holder), 'full'.
+ * The room's record of the player in one role.
+ * @typedef {object} RoomPlayer
+ * @property {string|null} sub      the account (from a relay token), or null for a guest
+ * @property {number|null} [lid]    #783: the login the player entered with
+ * @property {string|null} device   the device it dialled from
+ * @property {string|null} gk       a guest's key (room-proof.js)
+ * @property {number|null} leftAt   when its last socket closed; null while it is connected
  */
-export function seatDecision(seat, open, who, now) {
-    if (seat) {
-        const mine = (who.sub && seat.sub && String(who.sub) === String(seat.sub))
-            || (who.device && seat.device && who.device === seat.device);
+
+/**
+ * STORAGE → JS, the one place the stored names are read. The Durable Object's record keeps
+ * its 0.1 names, because rooms written by a deployed relay must stay readable: the storage
+ * key is 'seats' (see Room._readRoomPlayers) and each role's record has `releasedAt`.
+ * In JS that field is `leftAt`. Everything else (the roles, `p2p`) passes as it is.
+ * @param {object|null|undefined} stored  { captain?: {…, releasedAt}, stoker?: {…, releasedAt}, p2p? }
+ * @returns {{captain?: RoomPlayer, stoker?: RoomPlayer, p2p?: string}}
+ */
+export function roomPlayersFromStorage(stored) {
+    const roomPlayers = {};
+    for (const [key, value] of Object.entries(stored || {})) {
+        if (value && typeof value === 'object') {
+            const { releasedAt, ...rest } = value;
+            roomPlayers[key] = { ...rest, leftAt: releasedAt ?? null };
+        } else roomPlayers[key] = value;
+    }
+    return roomPlayers;
+}
+
+/**
+ * JS → STORAGE, the one place the stored names are written: `leftAt` goes back to
+ * `releasedAt`. The opposite of roomPlayersFromStorage().
+ * @param {{captain?: RoomPlayer, stoker?: RoomPlayer, p2p?: string}} roomPlayers
+ */
+export function roomPlayersToStorage(roomPlayers) {
+    const stored = {};
+    for (const [key, value] of Object.entries(roomPlayers || {})) {
+        if (value && typeof value === 'object') {
+            const { leftAt, ...rest } = value;
+            stored[key] = { ...rest, releasedAt: leftAt ?? null };
+        } else stored[key] = value;
+    }
+    return stored;
+}
+
+/**
+ * May this connection enter the room in a role? `roomPlayer` is the room's record for that
+ * role (or null), `connected` whether a socket is open in it now.
+ * → 'owner' (the place is theirs), 'free' (a new player), 'full' (it is someone else's).
+ * @param {RoomPlayer|null} roomPlayer
+ * @param {boolean} connected
+ * @param {{sub?: string|null, device?: string|null}} who
+ * @param {number} now
+ */
+export function decideRoomPlayerEntry(roomPlayer, connected, who, now) {
+    if (roomPlayer) {
+        const mine = (who.sub && roomPlayer.sub && String(who.sub) === String(roomPlayer.sub))
+            || (who.device && roomPlayer.device && who.device === roomPlayer.device);
         if (mine) return 'owner';
-        const held = open || (seat.releasedAt != null && now - seat.releasedAt < SEAT_HOLD_MS);
+        const held = connected || (roomPlayer.leftAt != null && now - roomPlayer.leftAt < ROOM_PLAYER_HOLD_MS);
         if (held) return 'full';
     }
     return 'free';
+}
+
+/**
+ * @deprecated since 0.2: use decideRoomPlayerEntry(). The same decision, for a record in its
+ * stored shape (`releasedAt`). Removed with the next major version (lab #176).
+ */
+export function seatDecision(seat, open, who, now) {
+    return decideRoomPlayerEntry(seat ? roomPlayersFromStorage({ seat }).seat : null, open, who, now);
 }
 
 const DEFAULT_ROOM_CODE = /^[A-Z0-9-]{4,16}$/;
@@ -78,9 +144,9 @@ export function isRoomCode(v, pattern) {
 }
 
 /**
- * What to forward for a rider's frame, or null to drop it. Binary frames pass as they are, up
+ * What to forward for a player's frame, or null to drop it. Binary frames pass as they are, up
  * to the size limit. A text frame passes only as {type:'relay', data:[bytes]}, rebuilt here,
- * so nothing a rider sends can read as one of the relay's own control frames.
+ * so nothing a player sends can read as one of the relay's own control frames.
  */
 export function relayFrame(message) {
     if (typeof message === 'string') {
@@ -105,7 +171,7 @@ function randomKey() {
     const b = crypto.getRandomValues(new Uint8Array(12));
     return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 }
-// #694 · the room remembers when it was last used and when each seat was last here (and the
+// #694 · the room remembers when it was last used and when each role's player was last here (and the
 // name it gave), for a week, so a joiner or a rejoin can hear "Room ABCD hasn't been used for
 // 2 h" or "Pete was here 3 min ago" even on a device with no history. Only a few small fields;
 // an old client ignores them (they ride on the 'waiting' message it already reads by type).
@@ -158,34 +224,38 @@ export class Room {
         try { await this.state.storage.put('meta', this._meta); } catch (e) { /* the record is a nicety */ }
     }
 
-    /** Who holds each seat: { captain?: { sub, device, gk, releasedAt }, stoker?: …, p2p? } */
-    async _readSeats() {
-        if (this._seats === undefined) {
-            try { this._seats = (await this.state.storage.get('seats')) || {}; } catch (e) { this._seats = {}; }
+    /**
+     * The player in each role, and the room's P2P key: { captain?: RoomPlayer, stoker?: …, p2p? }.
+     * Stored under the key 'seats' (its 0.1 name, kept: see roomPlayersFromStorage).
+     */
+    async _readRoomPlayers() {
+        if (this._roomPlayers === undefined) {
+            try { this._roomPlayers = roomPlayersFromStorage(await this.state.storage.get('seats')); } catch (e) { this._roomPlayers = {}; }
         }
-        return this._seats;
+        return this._roomPlayers;
     }
 
-    async _writeSeats() {
-        try { await this.state.storage.put('seats', this._seats); } catch (e) { /* kept in memory */ }
+    async _writeRoomPlayers() {
+        try { await this.state.storage.put('seats', roomPlayersToStorage(this._roomPlayers)); } catch (e) { /* kept in memory */ }
     }
 
-    _seatOpen(role, except = null) {
+    /** Is a socket open in this role now? */
+    _roleConnected(role, except = null) {
         return this.state.getWebSockets(role).some((s) => s !== except && s.readyState === 1);
     }
 
     /**
-     * GET /turn on the room: TURN credentials for a seat holder whose partner is here too.
-     * The proof is the room's P2P key, which the relay hands only to the two connected seats
-     * (in partner-ready) and replaces when a seat changes hands.
+     * GET /turn on the room: TURN credentials for a player in the room whose partner is here too.
+     * The proof is the room's P2P key, which the relay hands only to the two connected players
+     * (in partner-ready) and replaces when a new player takes a role.
      */
     async _turn(url) {
         const role = url.searchParams.get('role');
         const key = url.searchParams.get('key') || '';
-        const seats = await this._readSeats();
-        const seat = (role === 'captain' || role === 'stoker') ? seats[role] : null;
+        const roomPlayers = await this._readRoomPlayers();
+        const roomPlayer = (role === 'captain' || role === 'stoker') ? roomPlayers[role] : null;
         const partner = role === 'captain' ? 'stoker' : 'captain';
-        if (!seat || !seats.p2p || !sameText(key, seats.p2p) || !this._seatOpen(role) || !this._seatOpen(partner)) {
+        if (!roomPlayer || !roomPlayers.p2p || !sameText(key, roomPlayers.p2p) || !this._roleConnected(role) || !this._roleConnected(partner)) {
             return new Response(JSON.stringify({ error: 'Not in this room' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
         }
         const resp = await fetch(
@@ -208,7 +278,7 @@ export class Room {
         }
         const room = url.searchParams.get('room') || this.state.id.toString();
 
-        // A relay token, when sent, must be genuine and for this room and seat.
+        // A relay token, when sent, must be genuine and for this room and role.
         let sub = null;
         let lid = null;
         const token = url.searchParams.get('token');
@@ -221,18 +291,18 @@ export class Room {
                 return new Response('Token mismatch', { status: 403 });
             }
             sub = payload.sub != null ? String(payload.sub) : null;
-            lid = Number.isInteger(payload.lid) ? payload.lid : null;   // #783: the login in this seat
+            lid = Number.isInteger(payload.lid) ? payload.lid : null;   // #783: the login this player entered with
         }
         const device = cleanDevice(url.searchParams.get('device'));
         const gk = !sub && device && this.env.RELAY_SECRET ? await guestKey(this.env.RELAY_SECRET, device) : null;
 
-        // Whose seat is it? (Decided before the stale sockets close; see below.)
-        const seats = await this._readSeats();
-        const decision = seatDecision(seats[role] || null, this._seatOpen(role), { sub, device }, Date.now());
+        // Whose place is it? (Decided before the stale sockets close; see below.)
+        const roomPlayers = await this._readRoomPlayers();
+        const decision = decideRoomPlayerEntry(roomPlayers[role] || null, this._roleConnected(role), { sub, device }, Date.now());
 
         // #694: what the room knew BEFORE this connection (read first: touching it changes it).
         // Read before the stale sockets close: from there to acceptWebSocket must not await, or a
-        // replaced socket's close sees no seat-holder and tells the partner "disconnect" (#620).
+        // replaced socket's close sees no socket in the role and tells the partner "disconnect" (#620).
         const prior = await this._readMeta();
         const partnerRoleForMeta = role === 'captain' ? 'stoker' : 'captain';
         const partnerSeen = prior && prior.seen && prior.seen[partnerRoleForMeta];
@@ -241,23 +311,23 @@ export class Room {
         const [client, server] = Object.values(pair);
 
         if (decision === 'full') {
-            // Someone else holds this seat: say so and close. Nothing of the room is sent.
+            // The place is another player's: say so and close. Nothing of the room is sent.
             server.accept();
             try { server.send(JSON.stringify({ type: ROOM_FULL_REASON })); } catch (e) {}
             server.close(ROOM_FULL_CODE, ROOM_FULL_REASON);
             return new Response(null, { status: 101, webSocket: client });
         }
-        const prev = seats[role];
-        const newHolder = decision === 'free';
-        seats[role] = {
-            sub: sub || (newHolder ? null : prev.sub || null),
-            lid: sub ? lid : (newHolder ? null : prev.lid ?? null),
-            device: device || (newHolder ? null : prev.device || null),
-            gk: sub ? null : (gk || (newHolder ? null : prev.gk || null)),
-            releasedAt: null,
+        const prev = roomPlayers[role];
+        const newPlayer = decision === 'free';
+        roomPlayers[role] = {
+            sub: sub || (newPlayer ? null : prev.sub || null),
+            lid: sub ? lid : (newPlayer ? null : prev.lid ?? null),
+            device: device || (newPlayer ? null : prev.device || null),
+            gk: sub ? null : (gk || (newPlayer ? null : prev.gk || null)),
+            leftAt: null,
         };
-        // A new rider in a seat: a new P2P key, so an earlier holder can't find the peers.
-        if (newHolder || !seats.p2p) seats.p2p = randomKey();
+        // A new player in a role: a new P2P key, so an earlier player can't find the peers.
+        if (newPlayer || !roomPlayers.p2p) roomPlayers.p2p = randomKey();
 
         // Close stale sockets for same role (reconnection dedup)
         const existing = this.state.getWebSockets(role);
@@ -267,7 +337,7 @@ export class Room {
 
         this.state.acceptWebSocket(server, [role]);
         const myName = cleanName(url.searchParams.get('name'));
-        await this._writeSeats();          // after accept: safe to await
+        await this._writeRoomPlayers();          // after accept: safe to await
         await this._touch(role, myName);
 
         // Reset room TTL on new connection
@@ -283,14 +353,14 @@ export class Room {
         }
 
         if (partnerReady.length > 0) {
-            // Both seats taken: a pair proof for their score posts, the P2P key, and each
+            // Both players here: a pair proof for their score posts, the P2P key, and each
             // side's guest key (a guest partner's pair record is found by it, never by device id).
-            const cap = seats.captain || {};
-            const sto = seats.stoker || {};
+            const cap = roomPlayers.captain || {};
+            const sto = roomPlayers.stoker || {};
             const proof = this.env.RELAY_SECRET
                 ? await signPairProof(this.env.RELAY_SECRET, room, { u: cap.sub, l: cap.lid, g: cap.gk }, { u: sto.sub, l: sto.lid, g: sto.gk })
                 : null;
-            const extra = (r) => ({ pair: proof, p2p: seats.p2p, partnerGuest: (r === 'captain' ? cap : sto).gk || null });
+            const extra = (r) => ({ pair: proof, p2p: roomPlayers.p2p, partnerGuest: (r === 'captain' ? cap : sto).gk || null });
             // Tell the new joiner their partner is here
             // #694: with the name each gave the relay (null when none), so both screens can say
             // "Sam (your Stoker) joined" at once instead of waiting for the profile message.
@@ -305,7 +375,7 @@ export class Room {
         } else {
             // No partner yet — confirm room is valid
             // #694: plus what the room remembers: when it was last used (null = never, before
-            // this connection) and when the partner's seat was last here, with their name.
+            // this connection) and when the partner was last here, with their name.
             try {
                 server.send(JSON.stringify({
                     type: 'waiting',
@@ -347,17 +417,17 @@ export class Room {
         const senderRole = tags[0];
         const targetRole = senderRole === 'captain' ? 'stoker' : 'captain';
 
-        // Another socket already holds this seat (a re-dial replaced this one): the player is
+        // Another socket is already open in this role (a re-dial replaced this one): the player is
         // still here, so don't tell the partner they left. That notice made the partner re-dial
         // too, and the two sides could chase each other (TV playtest 2026-11-06, #620).
         const stillHere = this.state.getWebSockets(senderRole).some((s) => s !== ws && s.readyState === 1);
         if (stillHere) return;
 
-        // The seat stays theirs for SEAT_HOLD_MS (a reload, a dropped connection).
-        const seats = await this._readSeats();
-        if (seats[senderRole]) {
-            seats[senderRole].releasedAt = Date.now();
-            await this._writeSeats();
+        // The place stays theirs for ROOM_PLAYER_HOLD_MS (a reload, a dropped connection).
+        const roomPlayers = await this._readRoomPlayers();
+        if (roomPlayers[senderRole]) {
+            roomPlayers[senderRole].leftAt = Date.now();
+            await this._writeRoomPlayers();
         }
 
         // Notify partner
@@ -384,7 +454,7 @@ export class Room {
             } else {
                 await this.state.storage.deleteAll();
                 this._meta = null;
-                this._seats = undefined;
+                this._roomPlayers = undefined;
             }
         } else {
             // Still active — reschedule
@@ -450,7 +520,7 @@ export default {
 
         writeMetric(env, isTurn ? 'turn_credentials' : 'relay_connect', room);
 
-        // Route to Durable Object by room code (TURN credentials too: only a seat holder gets them)
+        // Route to Durable Object by room code (TURN credentials too: only a player in the room gets them)
         const rooms = env[env.ROOM_BINDING || 'ROOM'];
         const id = rooms.idFromName(room);
         const obj = rooms.get(id);

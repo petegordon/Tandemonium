@@ -388,7 +388,7 @@ console.log('WD-08 four players editing at 1280×720');
     // gamepad whose buttons are the phone's OK (A) / Back (B) and D-pad.
     const btn = () => ({ pressed: false, value: 0 });
     const pad = { id: 'phone', mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, btn) };
-    const phone = { remoteOnly: true, remotePresent: true, get gamepadConnected() { return this.remotePresent; }, getGamepadState: () => pad, _gpSwapAB: false };
+    const phone = { phoneOnly: true, phonePresent: true, get gamepadConnected() { return this.phonePresent; }, getGamepadState: () => pad, _gpSwapAB: false };
     window.__phonePad = pad;
     const r = new live.constructor({ sheet: document.getElementById('dressing-room'), roster: () => [{ n: 2, input: phone, type: 'gamepad', label: 'Phone', team: null, seat: 'Stoker' }], padKeyFor: () => null, controllerManager: null });
     window.__phoneRoom = r;

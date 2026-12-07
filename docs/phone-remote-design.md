@@ -1,4 +1,4 @@
-# Phone as Remote Controller — design (issue #421)
+# Phone as controller — design (issue #421)
 
 Status: **Signed off 2026-10-18 (D1–D10 as recommended; D3 landscape grip).**
 Phase 1 is built on this branch: see §10.
@@ -16,14 +16,14 @@ player's **phone is the controller**. The phone shows no game, only a pad:
    so you never need the keyboard.
 
 The first goal is a demo that plays as a **Discord Activity** with phones as
-controllers. A phone remote also helps anywhere a big screen has no gamepad:
+controllers. A phone controller also helps anywhere a big screen has no gamepad:
 Steam on a TV, a party laptop, a booth at a show (GDEX).
 
 ## 2. Is this the same as RIDE TOGETHER / local co-op?
 
 **No, but it uses the same plumbing.**
 
-| | RIDE TOGETHER (today) | Phone remote (new) |
+| | RIDE TOGETHER (today) | Phone controller (new) |
 |---|---|---|
 | What the phone runs | the whole game: renders, physics, its own view | a pad page only (no three.js, no world) |
 | What travels | bike state, lean, pedal events, level sync (`bike-codec.js`) | about 12 bytes of input, 30 times a second |
@@ -32,9 +32,9 @@ Steam on a TV, a party laptop, a booth at a show (GDEX).
 | Relay | `TandemRoom` DO, roles captain/stoker only | new `PadRoom` DO, roles host + pad-1..4 |
 
 The two work together. Two friends in RIDE TOGETHER can each steer from their
-own phone, so it's two game screens with a phone remote on each. That is the
+own phone, so it's two game screens with a phone controller on each. That is the
 Discord case, because every Discord participant runs their own copy of the
-Activity. Also, **inside Discord the phone remote is the only way to steer by
+Activity. Also, **inside Discord the phone controller is the only way to steer by
 motion**: Discord blocks motion sensors in Activities (§7).
 
 ## 3. How it works
@@ -57,13 +57,13 @@ motion**: Discord blocks motion sensors in Activities (§7).
   is the same orientation-to-angle mapping `InputManager` uses when the game
   runs on a phone; it was split out so both sides share it.
 - The game runs that angle through its **own** tilt pipeline:
-  `InputManager.feedRemoteTilt()` → low-pass → `_applyTilt`, which covers
+  `InputManager.feedPhoneTilt()` → low-pass → `_applyTilt`, which covers
   calibration, drift, the response curve and the steering-feel tuning from
   #399.
   - This changed from the first draft, where the phone sent a finished lean.
     The game side is where it belongs: the curve scales with bike speed, and
     the tutorial and countdown calibrations already run there.
-  - The upshot: a phone remote steers exactly like playing on a phone, and
+  - The upshot: a phone controller steers exactly like playing on a phone, and
     the tutorial's tilt lesson works unchanged.
 - Pedals: the whole screen is two halves. A tap counter per pedal goes in
   every frame, so a quick tap between frames is never lost (same idea as
@@ -195,11 +195,11 @@ across join links like `demo` via `CARRIED_PARAMS`.
 ## 7. Discord Activity (P5): what the dice/roulette Activities taught us
 
 These are facts from `discord-activity-dice` and `discord-activity-roulette`,
-which already ship a phone remote inside Discord.
+which already ship a phone controller inside Discord.
 
 - **Motion does not work inside a Discord Activity.** Discord's iframe doesn't
   pass the accelerometer and gyroscope permissions through, on desktop or on
-  Discord mobile. So a phone remote is **required** for motion steering in
+  Discord mobile. So a phone controller is **required** for motion steering in
   Discord. Even a player running the Activity on their phone has to steer
   from a page opened in the phone's normal browser.
   - On Discord mobile, an **"Open on this phone"** button calls
@@ -244,7 +244,7 @@ which already ship a phone remote inside Discord.
   e2e uses a stand-in `DeviceMotionEvent` (dice `scripts/e2e-remote.mjs`).
 - **Each Discord participant runs their own Activity.** Two friends in a
   voice channel means two game screens, so co-op there is **RIDE TOGETHER
-  between the two Activity instances, each with a phone remote**. One shared
+  between the two Activity instances, each with a phone controller**. One shared
   screen with two phones would be couch co-op (P4) and needs only one
   Activity.
 - **Reusable code:** the dice relay DO (`worker/src/index.ts`, `peers.ts`,
@@ -268,7 +268,7 @@ which already ship a phone remote inside Discord.
 
 | # | Question | Recommendation |
 |---|---|---|
-| D1 | Phone remote is its own thing (pad room), separate from RIDE TOGETHER, and works alongside it? | **Yes** |
+| D1 | Phone controller is its own thing (pad room), separate from RIDE TOGETHER, and works alongside it? | **Yes** |
 | D2 | Menus from the phone: **D-pad + OK/Back** (works everywhere now) or **mirror the menu buttons as a tappable list** on the phone (nicer, but every screen needs work)? | **D-pad + OK/Back** for v1; mirror later if playtests want it |
 | D3 | Ride grip: phone held **landscape like handlebars**, thumbs on the two halves (same as playing on the phone today)? | **Yes** |
 | D4 | Phone-first only in the Activity/demo build, with Auto staying the default in the full game? | **Yes** |
@@ -285,7 +285,7 @@ which already ship a phone remote inside Discord.
 |---|---|
 | Wire format, pairing link, codes, secret hash | `js/remote/pad-protocol.js` |
 | Tilt mapping shared by game + phone | `js/tilt-math.js` (`InputManager` now uses it) |
-| Remote hooks on the seat's input | `InputManager.feedRemoteTilt / setRemotePedals / detachRemote` |
+| Phone hooks on the seat's input | `InputManager.feedPhoneTilt / setPhonePedals / detachPhone` |
 | Game side | `js/remote/phone-pad-host.js`, panel `js/remote/phone-pad-ui.js` |
 | Phone page | `remote/index.html` + `js/remote/phone-pad.js` |
 | Relay | `worker/pad-relay.js` + `worker/wrangler-pad.toml` |
@@ -313,7 +313,7 @@ connect.
   - **riding** in `countdown`, `calibrating`, `playing` and the finish cinematics: the pedals pedal, the arrows/OK/BACK do nothing;
   - **menus** everywhere else, and whenever the options overlay is open (that overlay is the pause): the arrows/OK/BACK are a gamepad. The pedals still count as ←/→ pedal keys, as touch pedals do when the game runs on a phone.
   - Pause and Recenter work in both.
-- The phone sends menu buttons as *held* bits. In menus, `InputManager.setRemoteNav` makes Player 1's input report a gamepad: `mergeRemoteNavPad` maps the D-pad to 12–15, OK/BACK to A/B (honouring the A/B swap) and Pause to Start.
+- The phone sends menu buttons as *held* bits. In menus, `InputManager.setPhoneNav` makes Player 1's input report a gamepad: `mergePhoneNavPad` maps the D-pad to 12–15, OK/BACK to A/B (honouring the A/B swap) and Pause to Start.
   - So every lobby step, overlay and the "tap to start" screen work through the existing `FocusController`, with no per-screen phone code.
   - While riding, the phone is *not* a pad, so ride-time checks such as the "Alternate LB/RB" hint are unchanged.
 - **Held-button rule:** buttons held when the mode switches are ignored until they're released, so the Pause press that opens the menu can't also press Start and close it.
@@ -347,12 +347,12 @@ connect.
 - `finish` (victory / versus results).
 
 **Tests.**
-- `phone-pad.test.mjs` covers the protocol, the relay routing, the InputManager remote paths and the host (drops, stalls, relay blips, latches, redial).
+- `phone-pad.test.mjs` covers the protocol, the relay routing, the InputManager phone paths and the host (drops, stalls, relay blips, latches, redial).
 - `smoke:phone-pad` now drives the whole SOLO run from the phone: D-pad + OK through the lobby, START RIDE, pedals, Pause/BACK, a mid-ride drop with reconnect, a refused host without the room key, a blip on the game's relay link that keeps the phone paired, and release on close.
 
 **Review fixes (2026-10-19, three rounds).**
 - **Liveness:** both ends ping every 5 s. If nothing comes back (not even a pong) for two pings, the socket is treated as dead and redialled, even if it still says "open". A dial that hasn't opened in 8 s is abandoned and retried. The game also redials when the phone goes silent, because from the game's side a dead socket and a silent phone look the same.
 - **After a drop,** only a real frame brings the phone back. A relay socket left over from an asleep phone doesn't flap the panel.
 - **Back from a lock,** the phone pings first and redials only if the relay doesn't answer within 1.5 s.
-- **Stop using phone** sends `bye`. The phone says the game stopped using it and stops redialling, so the room can expire.
+- **Disconnect** sends `bye`. The phone says the game stopped using it and stops redialling, so the room can expire.
 - **The QR panel takes B / Start** from a gamepad or TV remote. The game, the options overlay and the lobby skip their own pad polling while the panel is open.

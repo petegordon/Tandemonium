@@ -18,14 +18,14 @@
 //   entry.destroy()            the phone is let go (its relay seat closes)
 //
 // All phones share ONE pad room (PhonePadHost): Phone N is the room's seat N
-// (2..4), with its own InputManager (remoteOnly), which becomes the seat's
+// (2..4), with its own InputManager (phoneOnly), which becomes the seat's
 // input when the phone sits down. Ride-time tilt and pedals flow host → that
-// InputManager (feedRemoteTilt / setRemotePedals), exactly as the Player 1
+// InputManager (feedPhoneTilt / setPhonePedals), exactly as the Player 1
 // phone does. Phone 1 is the first page's "Phone as controller" (Player 1's
 // own input, the room's seat 1).
 // ============================================================
 
-import { mergeRemoteNavPad } from '../input-manager.js';
+import { mergePhoneNavPad } from '../input-manager.js';
 
 /** What a pool phone shows once it joins: the game is on the big screen, not here. */
 export const PHONE_SEAT_NOTE = 'You’re the controller — watch the TV';
@@ -58,7 +58,7 @@ export function makePhoneSynthetic(n) {
  * @param {{left?: boolean, right?: boolean}} [pedals]
  */
 export function applyNavToSynthetic(gp, nav, pedals = {}) {
-  const merged = mergeRemoteNavPad(null, nav, false);
+  const merged = mergePhoneNavPad(null, nav, false);
   for (let i = 0; i < gp.buttons.length; i++) {
     const on = !!(merged.buttons[i] && merged.buttons[i].pressed);
     gp.buttons[i].pressed = on; gp.buttons[i].touched = on; gp.buttons[i].value = on ? 1 : 0;
@@ -91,7 +91,7 @@ export class PhoneEntry {
   /**
    * @param {number} n  phone number = its relay seat (2..4)
    * @param {object} deps
-   * @param {() => any} deps.makeInput  a remoteOnly InputManager for this phone
+   * @param {() => any} deps.makeInput  a phoneOnly InputManager for this phone
    * @param {(n: number, opts: any) => PhoneHostLike} deps.makeSeat  its seat in the shared pad room
    * @param {(entry: PhoneEntry) => void} [deps.onArrive]  first join
    * @param {(entry: PhoneEntry) => void} [deps.onDrop]    a joined phone went away
@@ -141,7 +141,7 @@ export class PhoneEntry {
     this.everJoined = false;
     this.present = false;
     this.handedOff = false;
-    this.input.remotePresent = false;
+    this.input.phonePresent = false;
     resetPhoneSynthetic(this.synthetic);
     this._initialPressedMask = null;
     return this.host.reoffer();
@@ -154,7 +154,7 @@ export class PhoneEntry {
   _onStatus(s) {
     const was = this.present;
     this.present = s === 'connected';
-    this.input.remotePresent = this.present;
+    this.input.phonePresent = this.present;
     if (!this.present) { resetPhoneSynthetic(this.synthetic); this._initialPressedMask = null; }
     if (this.present && !was && !this.everJoined) {
       this.everJoined = true;
@@ -201,7 +201,7 @@ export class PhoneEntry {
   destroy() {
     this.attached = false;
     this.present = false;
-    this.input.remotePresent = false;
+    this.input.phonePresent = false;
     this.host.close();
     resetPhoneSynthetic(this.synthetic);
   }

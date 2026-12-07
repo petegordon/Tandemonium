@@ -4,7 +4,7 @@
 // ============================================================
 //
 // One join card per physical controller, polling every source of it at once,
-// comes from controller-core's units since 0.7 (#607: mgr.units(),
+// comes from controller-core's controllers since 0.7 (#607: mgr.controllers(),
 // unit.frame()). The frozen-DualSense merge (mergedPollGp, #590) and the
 // held-twin filter (withoutHeldTwins, #601) that lived here moved into core.
 

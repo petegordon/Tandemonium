@@ -3,15 +3,15 @@
 // PLAYERS (#646) — who is playing on this screen, their controllers, and each controller's settings
 // ============================================================
 //
-// Replaces the Controls sheet (bar pill → <uf-sheet id="players-sheet">). One row per seat on
+// Replaces the Controls sheet (bar pill → <uf-sheet id="players-sheet">). One row per player on
 // THIS screen (P1–P4; an online partner stays on the room screen):
 //   who        signed in (picture + name) or Guest · Sign in with Discord / Sign out
 //              (Steam build P1: no Sign out, they launched from their own Steam library)
 //   controller the bound pad's model, its light colour, Buzz (rumble + flash, js/player-led.js)
 //   settings   that controller's Stick steering, Gyro steering (+ Steering feel, Recalibrate) and
-//              Button prompts. They follow the controller (js/controller-settings.js), not the seat.
-// Below: Available controllers (connected, not seated). Picking one seats it through the step's
-// own join path (co-op stoker / versus), which claims a ControllerManager slot as any join does.
+//              Button prompts. They follow the controller (js/controller-settings.js), not the player.
+// Below: Available controllers (connected, no player yet). Picking one seats it through the step's
+// own join path (co-op stoker / versus), which binds a PlayerControllerSlot as any join does.
 // Then "Use your phone instead".
 //
 // Only Player 1's pad drives the sheet (like every lobby menu); a mouse can click anything.
@@ -21,15 +21,16 @@ import { PROMPT_LABELS, nextPrompt } from './controller-settings.js';
 import { playerLooks, ledRgb } from './player-look.js';
 import { findMe } from './player-led.js';
 import qrcode from '../shared/ui/third_party/qrcode-generator.js';
+import { ROSTER_LABELS } from './lobby/roster-labels.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 const TONES = ['captain', 'stoker', 'team-a', 'team-b'];
 
 /**
- * Apply one controller's settings to a seat's InputManager (players 2–4; Player 1's go through
+ * Apply one controller's settings to a player's InputManager (players 2–4; Player 1's go through
  * the lobby's toggles). stick/gyro null = automatic: gyro stays as the join armed it, and the
  * stick is on unless the gyro is live (#576).
- * @param {any} input the seat's InputManager
+ * @param {any} input the player's InputManager
  * @param {{stick: boolean|null, gyro: boolean|null}} s
  * @param {object|null} tune feelTuning(s.feel) for this pad
  * @param {boolean} hasGyro the pad's motion sensors are bound
@@ -169,7 +170,7 @@ export class PlayersSheet {
     const steamP1 = n === 1 && !!lobby._isSteam;
     const look = playerLooks.get(n);
     const rgb = ledRgb(look.led);
-    const isPhone = !!(p.input && p.input.remoteOnly);
+    const isPhone = !!(p.input && p.input.phoneOnly);
     const kind = p.type === 'keyboard' ? 'keyboard' : isPhone ? 'phone' : (id ? 'pad' : 'none');
     const s = kind === 'pad' ? lobby.seatPadSettings(n) : null;
     const st = kind === 'pad' ? lobby.seatSteering(n) : null;
@@ -289,8 +290,9 @@ export class PlayersSheet {
     const sig = JSON.stringify([list.map((c) => [c.key, c.name, c.detail, !!c.assign]), note]);
     if (sig === this._availSig) return;
     this._availSig = sig;
+    this.availEl.labels = ROSTER_LABELS;   // ui 0.8: CONNECTED, not the kit's default AVAILABLE
     this.availEl.selectable = list.some((c) => !!c.assign);
-    this.availEl.rows = list.map((c) => ({ key: c.key, name: c.name, shortName: c.name, state: 'connected', connection: c.connection, detail: c.detail, glyphFamily: c.glyphFamily || 'generic' }));
+    this.availEl.rows = list.map((c) => ({ key: c.key, name: c.name, shortName: c.name, slotted: false, connection: c.connection, detail: c.detail, glyphFamily: c.glyphFamily || 'generic' }));
     // Nothing spare: one quiet line instead of the roster's "No controllers yet" (they are all seated).
     this.availEl.style.display = list.length ? '' : 'none';
     const text = list.length ? (note || '') : 'Available controllers: none. Every connected controller has a seat.';

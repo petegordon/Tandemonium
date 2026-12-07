@@ -70,7 +70,7 @@ const CSS = `
  * buttons to it.
  * @param {object} deps
  * @param {import('./phone-pad-host.js').PhonePadHost} deps.room  the shared pad room (Player 1's phone is its seat 1)
- * @param {() => any} deps.makeInput  a remoteOnly InputManager
+ * @param {() => any} deps.makeInput  a phoneOnly InputManager
  * @param {any} deps.p1Input  Player 1's InputManager (its B / Start close the panel)
  * @param {(entry: import('./phone-entry.js').PhoneEntry) => void} [deps.onPause]
  * @param {(pool: PhonePool) => void} [deps.onChange]
