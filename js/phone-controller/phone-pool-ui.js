@@ -147,7 +147,7 @@ export function installPhonePoolUI({ room, makeInput, p1Input, onPause, onChange
       .map((e) => `<span class="ppp-phone${e.present ? ' here' : ''}">${e.identity.name}${e.present ? ' ✓' : ''}</span>`).join('');
     let status;
     if (dropped) status = 'Open the controller page on that phone again (it reconnects by itself), or scan the code.';
-    else if (next && !pool.joinLink() && !pool.pending) status = pool.joinedEntries().length ? 'Phone connected. It joins as the next player on the RIDE TOGETHER screens.' : '';
+    else if (next && !pool.joinLink() && !pool.pending) status = pool.joinedEntries().length ? 'Phone connected. Choose RIDE TOGETHER to play with it as Player 2.' : '';
     else if (!pool.joinLink() && !pool.pending) status = pool.joinedEntries().length ? 'All 4 player seats are taken.' : '';
     else if (pool.pending && pool.pending.status === 'error') status = 'Can’t reach the phone relay. Retrying…';
     else if ((pool.pending && pool.pending.status === 'connecting') || !pool.joinLink()) status = 'Opening a connection…';
