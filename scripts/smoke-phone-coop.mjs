@@ -137,8 +137,10 @@ try {
   await game.waitForFunction(() => document.getElementById('phone-pad-panel').classList.contains('open'), { timeout: 15000 }).catch(() => {});
   await clickId(game, 'btn-ppp-stop');
   await game.waitForFunction(() => window.__phonePad.status !== 'connected', { timeout: 30000 }).catch(() => {});
-  const g = await game.evaluate(() => ({ status: window.__phonePad.status, panel: document.getElementById('phone-pad-panel').classList.contains('open'), phoneMenu: !!window._game.input._phoneMenu, phoneTilt: !!window._game.input._phoneTilt, phones: window.__controllerManager.phoneControllers().length }));
-  check(g.status !== 'connected' && !g.panel && !g.phoneMenu && !g.phoneTilt && g.phones === 0, 'PR-06: "Disconnect" closes the panel, the game stops reading the phone and its phone controller goes', g);
+  const g = await game.evaluate(() => ({ status: window.__phonePad.status, prompt: !!window.__phonePad.promptShown, phoneMenu: !!window._game.input._phoneMenu, phoneTilt: !!window._game.input._phoneTilt, phones: window.__controllerManager.phoneControllers().length, text: document.getElementById('ppp-status').textContent }));
+  check(g.status !== 'connected' && !g.phoneMenu && !g.phoneTilt && g.phones === 0, 'PR-06: "Disconnect": the game stops reading the phone and its phone controller goes', g);
+  // #909 review: a pad waits in P2 (it pressed while the phone was Player 1), so the prompt shows now.
+  check(g.prompt && /press a button on a controller to play as Player 1/.test(g.text), 'MC-15c: right after Disconnect, with a pad waiting in P2, the prompt shows (a fresh code for a phone)', g);
   check(JSON.stringify(await places()) === JSON.stringify(['P2:gamepad']), 'PR-06: place P1 is free again', await places());
   // The phone page hears that the game left.
   await phone1.waitForFunction(() => !window.__pad.hostHere, { timeout: 10000 }).catch(() => {});
@@ -148,17 +150,14 @@ try {
   check(gone === false, 'PR-06: the phone no longer pedals the game', gone);
   await phone1.close();
 
-  // ── a pad on Player 1: unplug and plug it back, its press takes the first free place ──
-  await pads.unplug(i);
-  await sleep(800);
-  await game.evaluate(() => { const m = window.__controllerManager; for (const s of m.playerControllerSlots) m.unbindPlayerControllerSlot(s, { reason: 'game' }); });
-  await pads.replug(i);
-  await sleep(500);
+  // ── MC-15c: the pad waiting in P2 presses: it moves up to Player 1, P2 is free ──
+  await sleep(400);
   await pads.tap(i, 'A');
   await game.waitForFunction(() => window.__controllerManager.playerControllerSlots.some((s) => s.id === 'P1'), { timeout: 15000 }).catch(() => {});
-  // The press may have acted on the menu: back to the first page.
-  if (await step() !== 'lobby-mode') { await game.evaluate(() => window._game.lobby._showStep(window._game.lobby.modeStep)); await sleep(500); }
-  check(JSON.stringify(await places()) === JSON.stringify(['P1:gamepad']), 'a pad is Player 1', await places());
+  await sleep(800);
+  const up = await game.evaluate(() => ({ prompt: !!window.__phonePad.promptShown, panel: document.getElementById('phone-pad-panel').classList.contains('open'), phone: window.__phonePad.status, step: document.getElementById('lobby-flow').current }));
+  check(JSON.stringify(await places()) === JSON.stringify(['P1:gamepad']) && !up.prompt && !up.panel && up.phone === 'idle', 'MC-15c: after Disconnect, the pad that waited in P2 moves up to Player 1 (P2 free, the prompt and its code go)', { places: await places(), ...up });
+  check(up.step === 'lobby-mode', 'MC-15c: that press did not also act on the menu', up.step);
 
   // ── PR-06: B and Start close the QR panel; the menu under it stays put ──
   // With a pad on Player 1 the first page's button opens the join QR (#908).
@@ -255,6 +254,16 @@ try {
     return r;
   };
 
+  /** A free pad's press takes Player 1 while a seated Player 2 keeps P2. */
+  const pressTakesP1Seated = async (pg, pp, pad) => {
+    await sleep(400);
+    await pp.tap(pad, 'A');
+    await sleep(1200);
+    const pl = await placesOf(pg);
+    const r = await pg.evaluate(() => ({ phones: window.__controllerManager.phoneControllers().length, prompt: !!window.__phonePad.promptShown, seated: !!window._game.lobby._localSeatedOnHost }));
+    check(JSON.stringify(pl) === JSON.stringify(['P1:gamepad', 'P2:gamepad']) && r.phones === 0 && !r.prompt && r.seated, 'MC-15c host step: a free pad\'s press (refused by the full team) takes Player 1; Player 2 stays seated', { pl, ...r });
+  };
+
   console.log('MC-15c lobby: phone away, then back (TV size)');
   {
     const { pg, ph } = await pairedGame({ viewport: { width: 1920, height: 1080 } });
@@ -292,6 +301,45 @@ try {
     await h.shot(pg, 'mc15c-prompt-phone-844x390');
     const r = await pressTakesP1(pg, pp, pad, "lobby, P2's pad");
     check(r.step === 'lobby-mode', "MC-15c lobby: the press that took Player 1 did not also act on the menu", r.step);
+    await pg.close();
+  }
+
+  console.log("#909 review: Player 1's QR closed with DONE, then a pad takes P1");
+  {
+    const pg = await h.gamePage({ viewport: { width: 960, height: 600 }, storage: { tandemonium_tutorial_done: 'smoke' },
+      query: `?padRelay=${encodeURIComponent(RELAY)}`, before: (x) => installFakeGamepads(x, { atBoot: [] }) });
+    const pp = fakePads(pg);
+    await pg.waitForFunction(() => !!window.__phonePad && !!window.__controllerManager, { timeout: 30000 });
+    await clickId(pg, 'btn-mode-phone');
+    await pg.waitForFunction(() => window.__phonePad.status === 'waiting' && !!window.__phonePad.link, { timeout: 60000 });
+    const oldLink = await pg.evaluate(() => window.__phonePad.link);
+    await clickId(pg, 'btn-ppp-done');
+    const pad = await pp.plug('xbox'); await sleep(600); await pp.tap(pad, 'A'); await sleep(1000);
+    const r = await pg.evaluate(() => ({ status: window.__phonePad.status, pool: document.getElementById('phone-pool-panel').classList.contains('open') }));
+    check(JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:gamepad']) && r.status === 'idle' && !r.pool, "#909 review: a pad takes P1 while Player 1's QR is offered (panel closed): the offer is withdrawn, no panel pops up", { places: await placesOf(pg), ...r });
+    const late = await openPhone(oldLink);
+    await sleep(5000);
+    const after = await pg.evaluate(() => ({ status: window.__phonePad.status, phones: window.__controllerManager.phoneControllers().length }));
+    check(after.status !== 'connected' && after.phones === 0 && JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:gamepad']), "#909 review: a phone scanning that old QR later is not Player 1 (it drives nobody, so it is not taken)", after);
+    await late.close();
+    await pg.close();
+  }
+
+  console.log('MC-15c host step: a seated Player 2 keeps their pad; a free pad takes Player 1');
+  {
+    const { pg, pp, ph, pad: p2 } = await pairedGame({ viewport: { width: 1280, height: 720 }, p2Pad: true });
+    await clickId(pg, 'btn-together'); await sleep(500); await clickId(pg, 'btn-captain');
+    await pg.waitForFunction(() => document.getElementById('lobby-flow').current === 'lobby-host', { timeout: 15000 }).catch(() => {});
+    await sleep(1200);
+    if (!(await pg.evaluate(() => !!window._game.lobby._localSeatedOnHost))) { await pp.tap(p2, 'A'); await sleep(1200); }
+    const seated = await pg.evaluate(() => ({ seated: !!window._game.lobby._localSeatedOnHost, slot: window._game.lobby._localP2InputManager && window._game.lobby._localP2InputManager.slotId }));
+    check(seated.seated && seated.slot === 'P2', 'MC-15c host step: the pad is seated as Player 2', seated);
+    const t0 = await dropPhone(pg, ph);
+    await promptTiming(pg, t0, 'host step');
+    await pp.tap(p2, 'A'); await sleep(1000);
+    check(JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:phone', 'P2:gamepad']) && await promptUp(pg), "MC-15c host step: seated Player 2's press does not take Player 1 (the prompt stays)", await placesOf(pg));
+    const fresh = await pp.plug('dualsense');
+    await pressTakesP1Seated(pg, pp, fresh);
     await pg.close();
   }
 
