@@ -384,7 +384,7 @@ console.log('WD-08 four players editing at 1280×720');
   const ph = await p.evaluate(() => {
     const live = window._game.lobby._room;
     live.close('test');
-    // The phone seat's InputManager in menu mode, as js/remote/phone-pad-host.js leaves it: a
+    // The phone seat's InputManager in menu mode, as js/phone-controller/phone-pad-host.js leaves it: a
     // gamepad whose buttons are the phone's OK (A) / Back (B) and D-pad.
     const btn = () => ({ pressed: false, value: 0 });
     const pad = { id: 'phone', mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, btn) };

@@ -42,7 +42,8 @@ const toHostStep = (page) => page.evaluate(() => {
 const seats = (page) => page.evaluate(() => {
   const l = window._game.lobby;
   const m = window.__controllerManager;
-  const slot = (id) => { const s = m.getSlot(id); return { state: s.state, index: s.gamepadIndex }; };
+  // A place in this smoke's words: 'claimed' when a PlayerControllerSlot takes it, else 'empty'.
+  const slot = (id) => { const s = m.playerControllerSlots.find((x) => x.id === id); return { state: s ? 'claimed' : 'empty', index: s ? s.gamepadIndex : null }; };
   const rows = (document.getElementById('host-roster')?.rows || []).map((r) => ({ player: r.player, role: r.position?.role || null, glyph: r.glyphFamily, swapAB: !!r.swapAB, slotted: !!r.slotted }));
   const p2 = l._localP2InputManager;
   return {
@@ -160,7 +161,7 @@ console.log('MC-13 / MC-05 DualSense + Switch Pro');
   // A/B swap on either seat (registry quirk is for non-standard mappings).
   const ids = await page.evaluate(() => {
     const m = window.__controllerManager;
-    const id = (sid) => { const x = m.slotIdentity(m.getSlot(sid)); return { glyph: x.glyphFamily, swapAB: !!x.swapAB }; };
+    const id = (sid) => { const x = m.slotIdentity(m.playerControllerSlots.find((s) => s.id === sid) || sid); return { glyph: x.glyphFamily, swapAB: !!x.swapAB }; };
     return { p1: id('P1'), p2: id('P2'), p1Swap: !!window._game.input._gpSwapAB, p2Swap: !!window._game.lobby._localP2InputManager._gpSwapAB };
   });
   check(ids.p1.glyph === 'playstation' && ids.p2.glyph === 'nintendo' && !ids.p1Swap && !ids.p2Swap, 'MC-13: each slot identifies as its own family (P1 PlayStation, P2 Nintendo), no A/B swap under standard mapping', ids);
@@ -275,7 +276,7 @@ console.log('MC-03 versus keyboard placeholder');
   const vs = () => page.evaluate(() => ({
     step: document.getElementById('lobby-flow').current,
     players: window._game.lobby._versusPlayers.map((p) => ({ n: p.n, type: p.type, team: p.team, slotId: p.slotId || null })),
-    p1: window.__controllerManager.getSlot('P1').state,
+    p1: window.__controllerManager.playerControllerSlots.some((s) => s.id === 'P1') ? 'claimed' : 'empty',
     p1Pad: !!window._game.input.gamepadConnected,
   }));
   let v = await vs();

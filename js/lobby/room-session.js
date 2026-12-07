@@ -48,6 +48,9 @@ export const CONNECT_SETTLE_MS = 1000;
 // #694: the stale-rejoin timer (STALE_ROOM_MS / STALE_WAITING_MS) became RoomWait's views C/D/E,
 // which say who, how long, and offer the way out on their own clocks (js/lobby/room-wait.js).
 import { RoomWait, ROOM_WAIT_MS, ROOM_WAIT_COPY } from './room-wait.js';
+// Rooms wire version 2 (lab #176): the transport dials with the wire's role (first / second).
+// Everything else here, and the saved room, keeps the game's 'captain' / 'stoker'.
+import { wireRoleOf } from '../net/wire-role.js';
 
 /** #694 · the partner as the connected line names them: { name (from the relay, or null), role }. */
 const partnerOf = (net, myRole) => ({ name: (net && net.partnerName) || null, role: myRole === 'captain' ? 'stoker' : 'captain' });
@@ -189,19 +192,19 @@ export class RoomSession {
         const freshToken = await this._auth.getRelayToken(code, 'captain');
         if (!live()) return;
         if (freshToken) net._relayToken = freshToken;
-        net.enterRoom(code, 'captain');
+        net.enterRoom(code, wireRoleOf('captain'));
       } else {
         // The relay also takes a connection with no valid token (worker/relay.js), and a refused
         // socket is usually the network: keep dialling (the transport backs off). Only on the
         // host step queue "sign in, then make the room" — mid-ride that would replace the ride's
         // transport once a login lands.
         host.status('host', 'Reconnecting...');
-        net.enterRoom(code, 'captain');
+        net.enterRoom(code, wireRoleOf('captain'));
         if (host.onStep('host')) this.pendingCreate = true;
       }
     };
 
-    net.enterRoom(code, 'captain');
+    net.enterRoom(code, wireRoleOf('captain'));
     return code;
   }
 
@@ -276,7 +279,7 @@ export class RoomSession {
       }
     };
 
-    net.enterRoom(code, 'stoker');
+    net.enterRoom(code, wireRoleOf('stoker'));
   }
 
   // ── rejoin (a Recent Rooms entry, same seat) ──────────────
@@ -334,7 +337,7 @@ export class RoomSession {
 
     // A refused socket (usually the network): keep dialling; the transport backs off.
     net.onAuthError = () => { if (!net._destroyed) net.retryWithToken(net._relayToken); };
-    net.enterRoom(saved.roomCode, role);
+    net.enterRoom(saved.roomCode, wireRoleOf(role));
   }
 
   /**

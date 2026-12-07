@@ -39,7 +39,7 @@ test('a never-used room says fresh; the next joiner hears when it was used and w
   let now = 1_000_000; Date.now = () => now;
   try {
     const R = room();
-    const cap = await R.connect('captain', 'Pete');
+    const cap = await R.connect('first', 'Pete');
     assert.deepEqual(cap.sent[0], { type: 'waiting', fresh: true, lastUsedAt: null, partnerSeenAt: null, partnerName: null });
     now += 5000;
     cap.readyState = 3; R.socks.splice(R.socks.indexOf(cap), 1);
@@ -47,7 +47,7 @@ test('a never-used room says fresh; the next joiner hears when it was used and w
     now += 2 * 3600_000;
     // a new instance (the DO was evicted): the record comes back from storage
     const R2 = { ...R, r: R.fresh() };
-    const sto = await (async () => { const q = new URLSearchParams({ room: 'TNDM-ABCD', role: 'stoker', device: 'device-stoker' }); await R2.r.fetch({ url: 'https://relay/?' + q }); return R.socks.at(-1); })();
+    const sto = await (async () => { const q = new URLSearchParams({ room: 'TNDM-ABCD', role: 'second', device: 'device-stoker' }); await R2.r.fetch({ url: 'https://relay/?' + q }); return R.socks.at(-1); })();
     assert.deepEqual(sto.sent[0], { type: 'waiting', fresh: false, lastUsedAt: 1_005_000, partnerSeenAt: 1_005_000, partnerName: 'Pete' });
   } finally { Date.now = realNow; }
 });
@@ -57,7 +57,7 @@ test('the empty room keeps its record for a week, then is forgotten', async () =
   let now = 5_000_000; Date.now = () => now;
   try {
     const R = room();
-    const cap = await R.connect('captain');
+    const cap = await R.connect('first');
     cap.readyState = 3; R.socks.length = 0;
     await R.r.webSocketClose(cap);
     now += 31 * 60_000;
@@ -72,8 +72,8 @@ test('the empty room keeps its record for a week, then is forgotten', async () =
 
 test('relaying messages never writes the record (connect and leave do)', async () => {
   const R = room();
-  const cap = await R.connect('captain');
-  const sto = await R.connect('stoker');
+  const cap = await R.connect('first');
+  const sto = await R.connect('second');
   let puts = 0; const put = R.r.state.storage.put; R.r.state.storage.put = async (...a) => { puts++; return put(...a); };
   for (let i = 0; i < 50; i++) await R.r.webSocketMessage(cap, 'x');
   assert.equal(puts, 0);
@@ -89,12 +89,12 @@ test('cleanName trims, drops control characters, caps at 32', () => {
 
 test('#620 still holds: a re-dial never tells the partner "disconnect" (no await between closing the old socket and seating the new)', async () => {
   const R = room();
-  const sto = await R.connect('stoker');
-  const cap1 = await R.connect('captain');
+  const sto = await R.connect('second');
+  const cap1 = await R.connect('first');
   // the runtime delivers the replaced socket's close as a separate event: model it as a microtask
   cap1.close = () => { cap1.readyState = 3; queueMicrotask(() => R.r.webSocketClose(cap1)); };
   sto.sent.length = 0;
-  await R.connect('captain');
+  await R.connect('first');
   await new Promise((r) => setTimeout(r, 10));
   assert.ok(!sto.sent.some((m) => m.type === 'disconnect'), JSON.stringify(sto.sent));
 });
@@ -102,13 +102,13 @@ test('#620 still holds: a re-dial never tells the partner "disconnect" (no await
 test('#694 partner-ready names each side to the other (null when a side gave no name)', async () => {
   const pick = ({ type, role, name }) => ({ type, role, name });   // (2026-11-17 adds pair / p2p / partnerGuest: relay-seats.test.mjs)
   const R = room();
-  const cap = await R.connect('captain', 'Pete');
-  const sto = await R.connect('stoker', 'Sam');
-  assert.deepEqual(pick(sto.sent[0]), { type: 'partner-ready', role: 'captain', name: 'Pete' });
-  assert.deepEqual(pick(cap.sent.at(-1)), { type: 'partner-ready', role: 'stoker', name: 'Sam' });
+  const cap = await R.connect('first', 'Pete');
+  const sto = await R.connect('second', 'Sam');
+  assert.deepEqual(pick(sto.sent[0]), { type: 'partner-ready', role: 'first', name: 'Pete' });
+  assert.deepEqual(pick(cap.sent.at(-1)), { type: 'partner-ready', role: 'second', name: 'Sam' });
   const R2 = room();
-  const cap2 = await R2.connect('captain');
-  const sto2 = await R2.connect('stoker', 'Sam');
-  assert.deepEqual(pick(sto2.sent[0]), { type: 'partner-ready', role: 'captain', name: null });
-  assert.deepEqual(pick(cap2.sent.at(-1)), { type: 'partner-ready', role: 'stoker', name: 'Sam' });
+  const cap2 = await R2.connect('first');
+  const sto2 = await R2.connect('second', 'Sam');
+  assert.deepEqual(pick(sto2.sent[0]), { type: 'partner-ready', role: 'first', name: null });
+  assert.deepEqual(pick(cap2.sent.at(-1)), { type: 'partner-ready', role: 'second', name: 'Sam' });
 });

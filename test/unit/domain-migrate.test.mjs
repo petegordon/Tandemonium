@@ -37,14 +37,14 @@ test('continue target must stay on this site', () => {
 test('resolved target never leaves the site, even with parser tricks', () => {
   const o = 'https://tandemonium.housetandem.com';
   assert.equal(resolveTarget('/?daily=2026-10-25', o), o + '/?daily=2026-10-25');
-  assert.equal(resolveTarget('/remote/?pad=AB#k=x', o), o + '/remote/?pad=AB#k=x');
+  assert.equal(resolveTarget('/phone/?code=AB#k=x', o), o + '/phone/?code=AB#k=x');
   for (const evil of ['/\t/evil.example/', '/\n/evil.example/', '//evil.example', '/\\evil.example', 'javascript:alert(1)']) {
     assert.equal(resolveTarget(evil, o), o + '/', JSON.stringify(evil));
   }
 });
 
 test('payload round-trips, including unicode and big JSON', async () => {
-  const data = { v: 1, to: '/remote/?pad=AB#k=xyz', ls: { tandemonium_records: JSON.stringify({ name: 'Lady Victoria 🦢', t: Array(5000).fill(1.25) }) } };
+  const data = { v: 1, to: '/phone/?code=AB#k=xyz', ls: { tandemonium_records: JSON.stringify({ name: 'Lady Victoria 🦢', t: Array(5000).fill(1.25) }) } };
   const enc = await encodePayload(data);
   assert.match(enc, /^z[A-Za-z0-9_-]+$/);
   assert.deepEqual(await decodePayload(enc), data);

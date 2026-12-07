@@ -4,7 +4,7 @@
 // ============================================================
 //
 // A button on the mode screen opens a panel with a QR for Player 1's phone
-// remote and its live status. If a connected phone drops, the panel comes back
+// controller and its live status. If a connected phone drops, the panel comes back
 // as "Phone disconnected" (the game pauses, see game.js) and closes itself
 // when the phone returns. The phone-first flow (D4) is Phase 3.
 // ============================================================
@@ -72,7 +72,7 @@ export function installPhonePadUI(input, hooks = {}) {
     </div>`;
   document.body.appendChild(panel);
 
-  // #454: a short note when another phone takes the seat over with the QR.
+  // #454: a short note when another phone takes Player 1 over with the QR.
   const note = document.createElement('div');
   note.id = 'phone-pad-note';
   note.setAttribute('role', 'status');
@@ -92,7 +92,7 @@ export function installPhonePadUI(input, hooks = {}) {
   let dropped = false;
   const host = new PhonePadHost({
     input,
-    seat: 1,
+    number: 1,
     onPause: hooks.onPause,
     onDrop: () => {
       dropped = true;
@@ -120,7 +120,7 @@ export function installPhonePadUI(input, hooks = {}) {
     },
     // #424: the relay refused our room and the host moved to a new code. The
     // old QR is dead, so redraw it (shown now if the panel is open, else next open).
-    // #454: the QR is single-use, so it is also redrawn after a phone pairs.
+    // #454: the QR is single-use, so it is also redrawn after a phone gets its own key.
     onLink: (link) => drawLink(link),
     onTakeover: () => {
       showNote('\u{1F4F1} Another phone (or tab) took over Player 1.');

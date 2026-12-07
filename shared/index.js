@@ -11,6 +11,7 @@
 export {
   ControllerManager,
   Player,
+  Team,
   PlayerControllerSlot,
   Slot,
   MAX_CONTROLLERS,

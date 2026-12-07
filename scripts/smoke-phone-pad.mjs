@@ -5,14 +5,19 @@
 // game, opens the game in one headless browser and the phone page in another
 // (two browsers, so neither is a throttled background tab). The "phone" gets a
 // stand-in deviceorientation stream and mouse presses on its pedal halves.
-// Checks: pairing, tilt → the game's lean, pedals → the game's input, a wrong
+// Checks: connecting, tilt → the game's lean, pedals → the game's input, a wrong
 // secret is refused; then (Phase 2) the whole SOLO ride driven from the phone:
 // d-pad + OK through the lobby, pedals while riding, Pause / BACK, a dropped
 // phone pausing the ride and reconnecting, and the phone leaving releasing it.
-// #454: the QR is single-use (an old QR is refused, the paired phone still
+// #454: the QR is single-use (an old QR is refused, the phone still
 // reconnects with its own key), menus send less, a takeover is reported, and
-// the version mixes: this game with an older phone (a script that never says
-// hello) and an older game (a script host) with this phone page.
+// what each side does before the other's hello: this game with a phone (a
+// script) that never says hello, and this phone page with a game (a script
+// host) that never does.
+// lab #188: the wire says "phone controller". What a page, a game or a link
+// from before that does now: its role is refused, its messages register
+// nothing, the former /remote/ address goes on to /phone/, and a link in the
+// older form shows "Link expired".
 //
 //   npm run smoke:phone-pad
 import http from 'node:http';
@@ -20,7 +25,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execSync } from 'node:child_process';
 import puppeteer from 'puppeteer';
-import { encodeFrame, makePadCode, makePadSecret, sha256hex, buildPadLink, PAD_INPUT } from '../js/remote/pad-protocol.js';
+import { encodeFrame, makePadCode, makePadSecret, sha256hex, buildPadLink, PAD_INPUT, PAD_PROTOCOL } from '../js/phone-controller/pad-protocol.js';
+import { movedPhonePage } from '../worker/site-worker.js';
 
 const ROOT = process.cwd();
 const PORT = 8931;
@@ -56,6 +62,9 @@ async function waitForRelay() {
 
 // ── static game server ──
 const server = http.createServer((req, res) => {
+  // As the site's Worker does: the phone page's former address goes on to the new one.
+  const moved = movedPhonePage(new URL(req.url, `http://127.0.0.1:${PORT}`));
+  if (moved) return res.writeHead(302, { Location: moved }).end();
   let u = decodeURIComponent(req.url.split('?')[0]);
   if (u.endsWith('/')) u += 'index.html';
   const f = path.join(ROOT, u);
@@ -111,7 +120,7 @@ try {
   await game.evaluate(() => document.getElementById('btn-mode-phone').click());
   await game.waitForFunction(() => window.__phonePad.status === 'waiting', { timeout: 15000 });
   const link = await game.evaluate(() => window.__phonePad.link);
-  check(/\/remote\/\?pad=[A-Z2-9]{6}&seat=1&relay=.+#k=[0-9a-f]{32}$/.test(link), 'game shows a pad link with the secret in the #fragment', link.replace(/#k=.*/, '#k=…'));
+  check(/\/phone\/\?code=[A-Z2-9]{6}&phoneController=1&relay=.+#k=[0-9a-f]{32}$/.test(link), 'game shows a phone link with the secret in the #fragment', link.replace(/#k=.*/, '#k=…'));
   check(await game.evaluate(() => document.getElementById('phone-pad-panel').classList.contains('open')), 'the QR panel opens');
 
   // ── a phone with the WRONG secret is refused ──
@@ -131,7 +140,11 @@ try {
   const phone = await phoneBrowser.newPage();
   await phone.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: false });
   await wire(phone);
-  await phone.goto(link, { waitUntil: 'domcontentloaded' });
+  // lab #188: the phone opens the page's FORMER address (a QR still on a screen, a link already
+  // shared): it is sent on to /phone/ with its query string, and the browser keeps the #fragment.
+  await phone.goto(link.replace('/phone/?', '/remote/?'), { waitUntil: 'domcontentloaded' });
+  const landed = await phone.evaluate(() => location.pathname + location.search);
+  check(landed === new URL(link).pathname + new URL(link).search, 'the former /remote/ address goes on to /phone/ with its query', landed);
   check(await phone.evaluate(() => !location.hash), 'the phone page removes the secret from the address bar');
   await phone.click('#btn-connect');
   await game.waitForFunction(() => window.__phonePad.status === 'connected', { timeout: 15000 });
@@ -145,7 +158,7 @@ try {
     const g = await game.evaluate(() => ({ link: window.__phonePad.link, phoneV: window.__phonePad.phoneVersion, relayV: window.__phonePad.relayVersion }));
     const keys = await phone.evaluate(() => window.__pad.keys.slice());
     const qrSecret = link.split('#k=')[1];
-    check(g.link !== link && g.phoneV >= 2 && g.relayV >= 2, 'after pairing, the QR moves to a new secret', JSON.stringify({ ...g, link: g.link.replace(/#k=.*/, '#k=…') }));
+    check(g.link !== link && g.phoneV === PAD_PROTOCOL && g.relayV === PAD_PROTOCOL, 'once the phone has its own key, the QR moves to a new secret', JSON.stringify({ ...g, link: g.link.replace(/#k=.*/, '#k=…') }));
     // The QR secret stays as a fallback until the phone's own key has worked once.
     check(keys[0] !== qrSecret && keys[1] === qrSecret, 'the phone holds its own key first, the QR secret as fallback', String(keys.length));
     const reuse = await phoneBrowser.newPage();
@@ -155,7 +168,7 @@ try {
     await sleep(2500);
     const r = await reuse.evaluate(() => window.__pad.hostHere);
     const still = await game.evaluate(() => ({ status: window.__phonePad.status, takeovers: window.__phonePad.takeovers }));
-    check(!r && still.status === 'connected' && still.takeovers === 0, 'the old QR no longer opens the seat; the phone keeps it', JSON.stringify({ reused: r, ...still }));
+    check(!r && still.status === 'connected' && still.takeovers === 0, 'the old QR no longer lets a phone in; the phone keeps its place', JSON.stringify({ reused: r, ...still }));
     await reuse.close();
   }
 
@@ -378,13 +391,13 @@ try {
     check(a === 'refused' && b === 'refused' && st === 'connected', 'a host without the room key is refused; the game keeps its phone', JSON.stringify({ a, b, st }));
   }
 
-  // ── the game's own relay link blips: the phone stays paired ──
+  // ── the game's own relay link blips: the phone stays connected ──
   {
     await game.evaluate(() => window.__phonePad._ws.close());
     await sleep(4000);
     const g = await game.evaluate(() => ({ status: window.__phonePad.status, drops: window.__phonePad.drops.length }));
     const p = await phone.evaluate(() => ({ host: window.__pad.hostHere, gone: window.__pad.closedForGood }));
-    check(g.status === 'connected' && p.host && !p.gone, 'the game reconnects to the relay and the phone stays paired', JSON.stringify({ ...g, ...p }));
+    check(g.status === 'connected' && p.host && !p.gone, 'the game reconnects to the relay and the phone stays connected', JSON.stringify({ ...g, ...p }));
   }
 
   // ── the phone leaves: input is released ──
@@ -392,7 +405,7 @@ try {
   await phone.mouse.move(150, 250); await phone.mouse.down();
   await game.waitForFunction(() => window._game.input.getMotionLean() > 0.1, { timeout: 8000 }).catch(() => {});
   // PR-05 / #424: when the phone goes, the lean eases to 0 over
-  // REMOTE_LEAN_EASE_MS (300) instead of snapping. The ease is read from the
+  // PHONE_CONTROLLER_LEAN_EASE_MS (300) instead of snapping. The ease is read from the
   // clock, so sample it inside the drop itself, at fixed times after it, and
   // the result doesn't depend on the game's frame rate.
   await game.evaluate(() => {
@@ -428,11 +441,26 @@ try {
     ws.onerror = () => rej(new Error('script socket refused: ' + url.replace(/k=[^&]+/, 'k=…')));
   });
 
-  // ── #454 mix: this game + an OLDER phone (never says hello) — also a takeover ──
+  // ── lab #188: a phone page from before the deploy dials with the role it knows: refused ──
   {
     const cur = await game.evaluate(() => ({ link: window.__phonePad.link, code: window.__phonePad.code }));
     const secret = cur.link.split('#k=')[1];
-    const old = await scriptSocket(`${RELAY}/pad?code=${cur.code}&role=pad-1&k=${secret}`);
+    const refused = [];
+    for (const role of ['pad-1', 'remote']) {
+      refused.push(await scriptSocket(`${RELAY}/pad?code=${cur.code}&role=${role}&k=${secret}`).then((ws) => { ws.close(); return 'open'; }, () => 'refused'));
+    }
+    const http400 = (await fetch(`http://127.0.0.1:${RELAY_PORT}/pad?code=${cur.code}&role=pad-1&k=${secret}`)).status;
+    await sleep(500);
+    const g = await game.evaluate(() => ({ status: window.__phonePad.status, takeovers: window.__phonePad.takeovers }));
+    check(refused.every((r) => r === 'refused') && http400 === 400 && g.status === 'waiting' && g.takeovers === 0,
+      'the older roles (pad-1, remote) are refused, even with the right key; the game is not told anything', JSON.stringify({ refused, http400, ...g }));
+  }
+
+  // ── #454: this game + a phone that never says hello — also a takeover ──
+  {
+    const cur = await game.evaluate(() => ({ link: window.__phonePad.link, code: window.__phonePad.code }));
+    const secret = cur.link.split('#k=')[1];
+    const old = await scriptSocket(`${RELAY}/pad?code=${cur.code}&role=phone-controller-1&k=${secret}`);
     let seq = 0;
     const pump = setInterval(() => old.send(encodeFrame({ seq: ++seq & 0xff, tilt: 0, left: false, right: false, tapsL: 0, tapsR: 0, nav: 0 })), 33);
     await game.waitForFunction(() => window.__phonePad.status === 'connected', { timeout: 10000 }).catch(() => {});
@@ -442,34 +470,72 @@ try {
       takeovers: window.__phonePad.takeovers, note: document.getElementById('phone-pad-note')?.classList.contains('on'),
     }));
     const types = old.got.filter((m) => !(m instanceof Uint8Array)).map((m) => m.type);
-    check(g.status === 'connected' && g.phoneV === 1, 'an older phone (no hello) still pairs and drives the game', JSON.stringify({ status: g.status, phoneV: g.phoneV }));
-    check(!types.some((t) => t === 'rekey' || t === 'mode' || t === 'hello') && g.link === cur.link, 'an older phone is sent nothing new, and its QR keeps working', JSON.stringify(types));
-    check(g.takeovers === 1 && g.note, 'it took the seat from the phone that had a key: the game says so', JSON.stringify({ takeovers: g.takeovers, note: g.note }));
+    check(g.status === 'connected' && g.phoneV === 1, 'a phone that says no hello still connects and drives the game', JSON.stringify({ status: g.status, phoneV: g.phoneV }));
+    check(types.includes('phone-controller-label') && !types.some((t) => t === 'rekey' || t === 'mode' || t === 'hello') && g.link === cur.link, 'before its hello it is told its player and nothing else, and its QR keeps working', JSON.stringify(types));
+    check(g.takeovers === 1 && g.note, 'it took over from the phone that had a key: the game says so', JSON.stringify({ takeovers: g.takeovers, note: g.note }));
     clearInterval(pump);
     old.close();
   }
 
-  // ── #454 mix: an OLDER game (a script host: no hello, 'allow' only) + this phone page ──
+  // ── #454: this phone page + a game (a script host) that never says hello ──
   {
     const code = makePadCode(), hostKey = makePadSecret(), secret = makePadSecret();
-    const oldHost = await scriptSocket(`${RELAY}/pad?code=${code}&role=host&k=${hostKey}`);
-    oldHost.send(JSON.stringify({ type: 'allow', seat: 1, hash: await sha256hex(secret) }));
-    // A much older game also told the phone its mode; without hello it must change nothing.
+    const quietHost = await scriptSocket(`${RELAY}/pad?code=${code}&role=host&k=${hostKey}`);
+    quietHost.send(JSON.stringify({ type: 'phone-controller-key', phoneController: 1, qrKeyHash: await sha256hex(secret), phoneControllerKeyHash: null }));
     const p = await phoneBrowser.newPage();
     await p.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: false });
     await wire(p);
     await p.goto(buildPadLink(`http://127.0.0.1:${PORT}/`, code, 1, secret, { relay: RELAY }), { waitUntil: 'domcontentloaded' });
     await p.click('#btn-connect');
-    for (let i = 0; i < 40 && !oldHost.got.some((m) => m.type === 'pad-joined'); i++) await sleep(250);
-    oldHost.send(JSON.stringify({ type: 'to-pad', seat: 1, msg: { type: 'seat', seat: 1, label: 'Player 1' } }));
-    oldHost.send(JSON.stringify({ type: 'to-pad', seat: 1, msg: { type: 'mode', mode: 'menu' } }));
+    for (let i = 0; i < 40 && !quietHost.got.some((m) => m.type === 'from-phone-controller'); i++) await sleep(250);
+    const joined = quietHost.got.find((m) => m.type === 'phone-controller-joined');
+    const hello = quietHost.got.find((m) => m.type === 'from-phone-controller');
+    check(quietHost.got[0]?.type === 'relay' && quietHost.got[0].v === PAD_PROTOCOL && joined?.phoneController === 1 && joined.via === 'qr-key'
+      && hello?.phoneController === 1 && hello.msg.type === 'phone-controller-hello' && hello.msg.v === PAD_PROTOCOL,
+      'the relay tells the host its version and that phone controller 1 joined with the QR key; the phone says phone-controller-hello', JSON.stringify(quietHost.got.filter((m) => !(m instanceof Uint8Array))));
+    quietHost.send(JSON.stringify({ type: 'to-phone-controller', phoneController: 1, msg: { type: 'phone-controller-label', phoneController: 1, label: 'Player 1', color: '#44ff66' } }));
+    // No hello from the game: 'mode' must change nothing.
+    quietHost.send(JSON.stringify({ type: 'to-phone-controller', phoneController: 1, msg: { type: 'mode', mode: 'menu' } }));
     await sleep(500);
-    const from = oldHost.got.length;
+    const from = quietHost.got.length;
     await sleep(1500);
-    const frames = oldHost.got.slice(from).filter((m) => m instanceof Uint8Array);
-    const ph = await p.evaluate(() => ({ host: window.__pad.hostHere, v: window.__pad.hostVersion, keys: window.__pad.keys.length }));
-    check(ph.host && ph.v === 1 && ph.keys === 1, 'this phone page pairs with an older game', JSON.stringify(ph));
-    check(frames.length >= 30 && frames.every((f) => f[0] === 1 && f[1] === PAD_INPUT), 'an older game gets 30 Hz frames in the layout it reads (0x50), even after an old "mode"', `${frames.length} frames in 1.5 s`);
+    const frames = quietHost.got.slice(from).filter((m) => m instanceof Uint8Array);
+    const ph = await p.evaluate(() => ({ host: window.__pad.hostHere, v: window.__pad.hostVersion, keys: window.__pad.keys.length, badge: document.getElementById('player-badge').textContent }));
+    check(ph.host && ph.v === 1 && ph.keys === 1 && ph.badge === 'Player 1', 'this phone page connects to a game that says no hello, and shows its player', JSON.stringify(ph));
+    check(frames.length >= 30 && frames.every((f) => f[0] === 1 && f[1] === PAD_INPUT), 'before the game\'s hello it gets 30 Hz frames (0x50) with the phone controller\'s number in front, even after a "mode"', `${frames.length} frames in 1.5 s`);
+    await p.close();
+    quietHost.close();
+  }
+
+  // ── lab #188: a game from before the deploy (a script host speaking the older names) ──
+  {
+    const code = makePadCode(), hostKey = makePadSecret(), secret = makePadSecret();
+    const hash = await sha256hex(secret);
+    const oldHost = await scriptSocket(`${RELAY}/pad?code=${code}&role=host&k=${hostKey}`);
+    oldHost.send(JSON.stringify({ type: 'allow', seat: 1, hash }));
+    oldHost.send(JSON.stringify({ type: 'pair', seat: 1, qr: hash, phone: null }));
+    await sleep(500);
+    // The link that game shows: the former address, in the former form.
+    const oldLink = `http://127.0.0.1:${PORT}/remote/?pad=${code}&seat=1&relay=${encodeURIComponent(RELAY)}#k=${secret}`;
+    const p = await phoneBrowser.newPage();
+    await p.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: false });
+    await wire(p);
+    await p.goto(oldLink, { waitUntil: 'domcontentloaded' });
+    await sleep(1500);
+    const seen = await p.evaluate(() => ({
+      path: location.pathname, screen: document.querySelector('.screen.on')?.id, text: document.querySelector('.screen.on')?.innerText.replace(/\s+/g, ' ').trim(),
+      dialled: !!window.__pad.ws, link: !!window.__pad.link,
+    }));
+    check(seen.path === '/phone/' && seen.screen === 'screen-bad-link' && !seen.dialled && !seen.link,
+      'a link from a game before the deploy lands on the phone page, which says "Link expired" and never dials', JSON.stringify(seen));
+    // Even a phone page of this version, given the right code and key, can't get in: the older game registered nothing.
+    await p.goto(buildPadLink(`http://127.0.0.1:${PORT}/`, code, 1, secret, { relay: RELAY }), { waitUntil: 'domcontentloaded' });
+    await p.click('#btn-connect');
+    await sleep(6000);
+    const st = await p.evaluate(() => ({ host: window.__pad.hostHere, failed: window.__pad.failed || 0, retry: window.__pad.retry, status: document.getElementById('status').textContent }));
+    const told = oldHost.got.filter((m) => !(m instanceof Uint8Array)).map((m) => m.type);
+    check(!st.host && st.failed >= 3 && st.failed <= 5 && /Reconnecting|Can’t connect/.test(st.status) && told.join() === 'relay',
+      'a game before the deploy registers nothing on this relay: no phone gets in, the phone redials with backoff (0.5, 1, 2, 4, 8 s) and the game hears only the relay\'s hello', JSON.stringify({ ...st, told }));
     await p.close();
     oldHost.close();
   }

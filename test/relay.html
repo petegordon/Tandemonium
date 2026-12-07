@@ -245,7 +245,7 @@
       setTransport('relay');
       startHeartbeat();
       btnSend.disabled = false;
-      if (role === 'captain') btnDisconnectHost.disabled = false;
+      if (role === 'first') btnDisconnectHost.disabled = false;
       else btnDisconnectJoin.disabled = false;
     };
 
@@ -329,7 +329,7 @@
     if (transport === 'p2p') { log('Already on P2P', 'msg-p2p'); return; }
 
     const peerId = roomCode + '-' + role;
-    const partnerPeerId = roomCode + '-' + (role === 'captain' ? 'stoker' : 'captain');
+    const partnerPeerId = roomCode + '-' + (role === 'first' ? 'second' : 'first');
 
     log(`P2P: Registering as ${peerId}...`, 'msg-p2p');
 
@@ -363,12 +363,12 @@
 
     peer.on('open', (id) => {
       log(`P2P: Registered with signaling server as ${id}`, 'msg-p2p');
-      if (role === 'stoker') {
+      if (role === 'second') {
         log(`P2P: Initiating data channel to ${partnerPeerId}...`, 'msg-p2p');
         const conn = peer.connect(partnerPeerId, { reliable: true, serialization: 'binary' });
         setupP2PConn(conn);
       } else {
-        log('P2P: Waiting for stoker to initiate data channel...', 'msg-p2p');
+        log('P2P: Waiting for the second player to initiate data channel...', 'msg-p2p');
       }
     });
 
@@ -471,7 +471,7 @@
     hostRoomCode.innerHTML = `<div class="room-code">${code}</div>`;
     joinCodeInput.value = code;
     log(`Created room: ${code}`, 'msg-info');
-    connectRelay(code, 'captain');
+    connectRelay(code, 'first');
   });
 
   btnJoin.addEventListener('click', () => {
@@ -479,7 +479,7 @@
     if (!code) { log('Enter a room code', 'msg-err'); return; }
     if (!code.startsWith('TNDM-')) code = 'TNDM-' + code;
     log(`Joining room: ${code}`, 'msg-info');
-    connectRelay(code, 'stoker');
+    connectRelay(code, 'second');
   });
 
   joinCodeInput.addEventListener('keydown', (e) => {

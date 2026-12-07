@@ -57,7 +57,7 @@ try {
     before: (p) => installFakeGamepads(p, { atBoot: ['xbox'] }),
   });
   const pads = fakePads(game);
-  await game.waitForFunction(() => !!window.__phonePad && window.__controllerManager?.getSlot('P1').state === 'claimed', { timeout: 30000 });
+  await game.waitForFunction(() => !!window.__phonePad && !!window.__controllerManager?.playerControllerSlots.some((s) => s.id === 'P1'), { timeout: 30000 });
   check(true, 'a pad is P1 at boot');
   const panelOpen = () => game.evaluate(() => document.getElementById('phone-pad-panel').classList.contains('open'));
   const openPanel = async () => {
@@ -90,7 +90,7 @@ try {
   const phone = await phoneBrowser.newPage();
   await phone.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: false });
   // The harness serves index.html only for "/", so name the phone page's file.
-  await phone.goto(link.replace('/remote/?', '/remote/index.html?'), { waitUntil: 'domcontentloaded' });
+  await phone.goto(link.replace('/phone/?', '/phone/index.html?'), { waitUntil: 'domcontentloaded' });
   await phone.click('#btn-connect');
   await game.waitForFunction(() => window.__phonePad.status === 'connected', { timeout: 60000 });
   check(true, 'the phone pairs while a pad is P1');
@@ -121,8 +121,8 @@ try {
   await openPanel();
   await clickId(game, 'btn-ppp-stop');
   await game.waitForFunction(() => window.__phonePad.status !== 'connected', { timeout: 30000 }).catch(() => {});
-  const g = await game.evaluate(() => ({ status: window.__phonePad.status, panel: document.getElementById('phone-pad-panel').classList.contains('open'), remoteMenu: !!window._game.input._phoneMenu, remoteTilt: !!window._game.input._phoneTilt }));
-  check(g.status !== 'connected' && !g.panel && !g.remoteMenu && !g.remoteTilt, 'PR-06: "Disconnect" closes the panel and the game stops reading the phone', g);
+  const g = await game.evaluate(() => ({ status: window.__phonePad.status, panel: document.getElementById('phone-pad-panel').classList.contains('open'), phoneMenu: !!window._game.input._phoneMenu, phoneTilt: !!window._game.input._phoneTilt }));
+  check(g.status !== 'connected' && !g.panel && !g.phoneMenu && !g.phoneTilt, 'PR-06: "Disconnect" closes the panel and the game stops reading the phone', g);
   // The phone page hears that the game left.
   await phone.waitForFunction(() => !window.__pad.hostHere, { timeout: 10000 }).catch(() => {});
   const ph = await phone.evaluate(() => ({ host: window.__pad.hostHere, gone: !!window.__pad.closedForGood, status: document.getElementById('status')?.textContent || '' }));

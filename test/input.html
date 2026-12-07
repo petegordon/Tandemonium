@@ -593,11 +593,13 @@ const GYRO_CALIB_COUNT = 150;
 // ============================================================
 // CONTROLLER MANAGER + INPUT MANAGER (shared with game — no duplication)
 // ============================================================
-const controllerManager = new ControllerManager({ slotIds: ['P1'] });
+const controllerManager = new ControllerManager({ maxPlayerControllerSlots: 1 });
 controllerManager.autoPoolApprovedHid()
   .then(() => controllerManager.wireHidHotplug())
   .catch((err) => console.warn('controller manager init failed', err));
-const im = new InputManager({ slot: controllerManager.getSlot('P1') });
+const im = new InputManager({ manager: controllerManager, slotId: 'P1' });
+// The one PlayerControllerSlot this page can have (it exists from bind to unbind).
+const p1Slot = () => controllerManager.playerControllerSlots[0] || null;
 im.suppressGamepadBadge = true;
 window.input = im; // expose for debugging
 window.controllerManager = controllerManager;
@@ -663,7 +665,7 @@ gyroToggle.addEventListener('change', () => {
 });
 
 gyroRecal.addEventListener('click', () => {
-  const fusion = controllerManager.getSlot('P1')?.fusion;
+  const fusion = p1Slot()?.fusion;
   if (fusion && !fusion.calibrating) {
     im.calibrateGyro();
     gyroStatus.textContent = 'calibrating\u2026';
@@ -672,14 +674,21 @@ gyroRecal.addEventListener('click', () => {
 });
 
 // Clean up UI state when P1 HID unbinds (hot-plug disconnect)
-controllerManager.getSlot('P1').on((slot, reason) => {
-  if (reason !== 'hid-unbound') return;
+const onP1HidGone = () => {
   gyroEnabled = false;
   gyroToggle.checked = false;
   gyroRecal.classList.remove('visible');
   gyroStatus.textContent = '';
   gyroToast.classList.remove('visible');
   updateGyroBarVisibility();
+};
+controllerManager.on('player-controller-slot-bound', ({ slot }) => {
+  let hadHid = !!slot.hidDevice;
+  slot.on((s, event) => {
+    if (event === 'hid-bound') hadHid = true;
+    else if (event === 'hid-unbound') { hadHid = false; onP1HidGone(); }
+    else if (event === 'player-controller-slot-unbound' && hadHid) onP1HidGone();
+  });
 });
 
 window.addEventListener('gamepadconnected', () => updateGyroBarVisibility());
@@ -1030,7 +1039,7 @@ function updateUI(dt, activeLeanSource) {
   // Gyro diagnostics
   const diagGyro = document.getElementById('diag-gyro');
   if (im.gyroConnected) {
-    const fusion = controllerManager.getSlot('P1')?.fusion;
+    const fusion = p1Slot()?.fusion;
     const biasZ = fusion ? fusion.bias.z : 0;
     const corrZ = (((fusion?._lastRawGz || 0) - biasZ) * GYRO_SCALE).toFixed(1);
     const calibProg = im._gyroCalibrating

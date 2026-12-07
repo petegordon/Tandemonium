@@ -15,20 +15,20 @@
 //   entry.hasFreshButtonPress()
 //   entry.identity             { kind: 'phone', name: 'Phone 2', glyphFamily }
 //   entry.attach() / release() a seat takes / gives back the phone
-//   entry.destroy()            the phone is let go (its relay seat closes)
+//   entry.destroy()            the phone is let go (its phone controller in the pad room closes)
 //
-// All phones share ONE pad room (PhonePadHost): Phone N is the room's seat N
-// (2..4), with its own InputManager (phoneOnly), which becomes the seat's
+// All phones share ONE pad room (PhonePadHost): Phone N is the room's phone
+// controller N (2..4), with its own InputManager (phoneOnly), which becomes the seat's
 // input when the phone sits down. Ride-time tilt and pedals flow host → that
 // InputManager (feedPhoneTilt / setPhonePedals), exactly as the Player 1
 // phone does. Phone 1 is the first page's "Phone as controller" (Player 1's
-// own input, the room's seat 1).
+// own input, the room's phone controller 1).
 // ============================================================
 
 import { mergePhoneNavPad } from '../input-manager.js';
 
 /** What a pool phone shows once it joins: the game is on the big screen, not here. */
-export const PHONE_SEAT_NOTE = 'You’re the controller — watch the TV';
+export const PHONE_CONTROLLER_NOTE = 'You’re the controller — watch the TV';
 
 /** Phones the pool hands out: 2..4 (Phone 1 is Player 1's, see phone-pad-ui). */
 export const FIRST_POOL_PHONE = 2;
@@ -39,7 +39,7 @@ export function makePhoneSynthetic(n) {
   const buttons = [];
   for (let i = 0; i < 17; i++) buttons.push({ pressed: false, touched: false, value: 0 });
   return {
-    id: `Phone ${n} (Tandemonium phone remote)`,
+    id: `Phone ${n} (Tandemonium phone controller)`,
     index: -1,
     mapping: 'standard',
     connected: true,
@@ -76,7 +76,7 @@ export function resetPhoneSynthetic(gp) {
 }
 
 /**
- * @typedef {object} PhoneHostLike   the parts of a PadSeat an entry uses
+ * @typedef {object} PhoneHostLike   the parts of a PhoneControllerHost an entry uses
  * @property {() => Promise<string|null>} open
  * @property {() => void} close
  * @property {() => Promise<void>} reoffer
@@ -89,35 +89,35 @@ export function resetPhoneSynthetic(gp) {
 
 export class PhoneEntry {
   /**
-   * @param {number} n  phone number = its relay seat (2..4)
+   * @param {number} n  phone number = its phone controller number in the pad room (2..4)
    * @param {object} deps
    * @param {() => any} deps.makeInput  a phoneOnly InputManager for this phone
-   * @param {(n: number, opts: any) => PhoneHostLike} deps.makeSeat  its seat in the shared pad room
+   * @param {(n: number, opts: any) => PhoneHostLike} deps.makePhoneController  its phone controller in the shared pad room
    * @param {(entry: PhoneEntry) => void} [deps.onArrive]  first join
    * @param {(entry: PhoneEntry) => void} [deps.onDrop]    a joined phone went away
    * @param {(entry: PhoneEntry) => void} [deps.onReturn]  ...and came back
-   * @param {(entry: PhoneEntry) => void} [deps.onLink]    the seat's link changed
+   * @param {(entry: PhoneEntry) => void} [deps.onLink]    its link changed
    * @param {(entry: PhoneEntry) => void} [deps.onPause]   Pause on the phone while riding
    * @param {(entry: PhoneEntry) => void} [deps.onHandOff] it asked to play on itself, or that failed (#563)
    */
-  constructor(n, { makeInput, makeSeat, onArrive, onDrop, onReturn, onLink, onPause, onHandOff }) {
+  constructor(n, { makeInput, makePhoneController, onArrive, onDrop, onReturn, onLink, onPause, onHandOff }) {
     this.n = n;
     this.identity = { kind: 'phone', name: `Phone ${n}`, shortName: `Phone ${n}`, glyphFamily: 'generic' };
     this.synthetic = makePhoneSynthetic(n);
     this.input = makeInput();
     /** A seat holds this phone (its input is that seat's). */
     this.attached = false;
-    /** A phone has joined this seat at least once. */
+    /** A phone has joined as this phone controller at least once. */
     this.everJoined = false;
     /** The phone is connected right now. */
     this.present = false;
     /** #563: the phone chose "Play on this phone": it's leaving, not a controller. */
     this.handedOff = false;
     this._initialPressedMask = /** @type {Set<number>|null} */ (null);
-    this.host = makeSeat(n, {
+    this.host = makePhoneController(n, {
       input: this.input,
       label: this.identity.name,
-      note: PHONE_SEAT_NOTE,
+      note: PHONE_CONTROLLER_NOTE,
       onFrame: (/** @type {any} */ f, /** @type {number} */ nav) => { if (!this.handedOff) applyNavToSynthetic(this.synthetic, nav, f); },
       onStatus: (/** @type {string} */ s) => this._onStatus(s),
       onDrop: () => onDrop?.(this),
@@ -136,7 +136,7 @@ export class PhoneEntry {
   get link() { return this.host.link; }
   get status() { return this.host.status; }
 
-  /** #848 · no phone here any more: put this seat back on the shared QR. */
+  /** #848 · no phone here any more: put this phone controller back on the shared QR. */
   reoffer() {
     this.everJoined = false;
     this.present = false;
@@ -147,7 +147,7 @@ export class PhoneEntry {
     return this.host.reoffer();
   }
 
-  /** Open this phone's seat (offered with the room's shared join QR). */
+  /** Open this phone controller (offered with the room's shared join QR). */
   open() { return this.host.open(); }
 
   /** @param {string} s */
@@ -197,7 +197,7 @@ export class PhoneEntry {
     this.host.setLabel(this.identity.name);
   }
 
-  /** Let the phone go for good (its relay seat closes). */
+  /** Let the phone go for good (its phone controller in the pad room closes). */
   destroy() {
     this.attached = false;
     this.present = false;
@@ -208,16 +208,16 @@ export class PhoneEntry {
 }
 
 /**
- * The extra phones (2..4), all on seats of ONE pad room (#562). While the
- * pool is offering, every free phone number has an open seat registered with
+ * The extra phones (2..4), all phone controllers of ONE pad room (#562). While
+ * the pool is offering, every free phone number is open and registered with
  * the room's join secret, so a single QR (joinLink) on screen stays put and
- * each phone that scans it gets the next free seat.
+ * each phone that scans it gets the next free number.
  */
 export class PhonePool {
   /**
    * @param {object} deps  as PhoneEntry, plus:
    * @param {() => any} deps.makeInput
-   * @param {(n: number, opts: any) => PhoneHostLike} deps.makeSeat
+   * @param {(n: number, opts: any) => PhoneHostLike} deps.makePhoneController
    * @param {(opts: {play?: boolean}) => string|null} [deps.joinLink]  the room's shared QR link
    * @param {() => void} [deps.rotateJoin]  retire that QR (offering stopped)
    * @param {(pool: PhonePool) => void} [deps.onChange]   entries or presence changed
@@ -232,34 +232,34 @@ export class PhonePool {
     /** @type {'menu'|'ride'} */
     this.mode = 'menu';
     this.offering = false;
-    /** #848 · the highest phone seat on offer: 4 for Versus, 2 for co-op. */
+    /** #848 · the highest phone number on offer: 4 for Versus, 2 for co-op. */
     this.last = LAST_POOL_PHONE;
   }
 
-  /** Free seats on offer: open, no phone has joined them yet. @returns {PhoneEntry[]} */
+  /** Free phones on offer: open, no phone has joined as them yet. @returns {PhoneEntry[]} */
   offeredEntries() {
     return [...this.entries.values()].filter((e) => !e.everJoined);
   }
 
-  /** The first free seat on offer, or null (all phones out, or not offering). */
+  /** The first free phone on offer, or null (all phones out, or not offering). */
   get pending() {
     return this.offeredEntries()[0] || null;
   }
 
   /**
    * The shared "Scan to join" link: null until the room is ready, while not
-   * offering, and when every phone seat is taken.
+   * offering, and when every phone number is taken.
    * @param {{play?: boolean}} [opts]  the phone may also offer "Play on this phone" (#563)
    */
   joinLink(opts = {}) {
     const p = this.pending;
-    const open = (p && p.link) || (this.deps.seatOneOpen && this.deps.seatOneOpen());   // #848
+    const open = (p && p.link) || (this.deps.phoneControllerOneOpen && this.deps.phoneControllerOneOpen());   // #848
     if (!this.offering || !open) return null;
     return this.deps.joinLink ? this.deps.joinLink(opts) : p.link;
   }
 
   /**
-   * Open a seat for every free phone number (they all share the join QR).
+   * Open a phone controller for every free phone number (they all share the join QR).
    * @returns {PhoneEntry|null} the first one on offer
    */
   offer() {
@@ -269,13 +269,13 @@ export class PhonePool {
       if (this.entries.has(n)) continue;
       const entry = new PhoneEntry(n, {
         makeInput: d.makeInput,
-        makeSeat: d.makeSeat,
+        makePhoneController: d.makePhoneController,
         onArrive: () => this._changed(),
         onDrop: (e) => {
-          // #563: a phone that went to play on itself is done here; its seat
+          // #563: a phone that went to play on itself is done here; its number
           // goes back on offer.
-          // #848 · co-op has one phone seat: a phone that left without sitting down frees it for the next one.
-          // The seat is offered again in place: closing the room's only seat would close the room and its QR.
+          // #848 · co-op offers one phone number: a phone that left without sitting down frees it for the next one.
+          // It is offered again in place: closing the room's only phone controller would close the room and its QR.
           if (!e.attached && this.offering && this.last < LAST_POOL_PHONE) {
             e.reoffer().then(() => this._changed(), () => {});
             this._changed();
@@ -300,11 +300,11 @@ export class PhonePool {
   }
 
   /**
-   * While on (the join QR is on screen), every free seat is offered. Turning
-   * it off closes the seats no phone has joined and retires the QR (the next
+   * While on (the join QR is on screen), every free phone number is offered. Turning
+   * it off closes the ones no phone has joined and retires the QR (the next
    * offer shows a new one). Joined phones stay. Cheap to call repeatedly.
    * @param {boolean} on
-   * @param {{last?: number}} [opts]  #848 · the highest seat to offer (co-op has two riders)
+   * @param {{last?: number}} [opts]  #848 · the highest phone number to offer (co-op has two riders)
    * @returns {PhoneEntry|null} the first entry on offer
    */
   setOffering(on, { last = LAST_POOL_PHONE } = {}) {

@@ -119,7 +119,7 @@ test('create: opens a captain room, saves it once the relay has us, opens the ro
   const { rs, ns, store, calls, last, t, events } = setup({ token: 'tok' });
   const code = await rs.create();
   const net = ns.net;
-  assert.deepEqual(net.entered, [[code, 'captain']]);
+  assert.deepEqual(net.entered, [[code, 'first']]);
   assert.equal(net._fallbackUrl, 'ws://relay');
   assert.equal('cameraEnabled' in net, false);   // no room camera/mic settings on the transport
   assert.equal('audioEnabled' in net, false);
@@ -143,7 +143,7 @@ test('join: stoker room; a failed join tells the host the code to retry', async 
   const { rs, ns, store, calls, last, t, events } = setup({ step: 'join' });
   await rs.join('TNDM-WXYZ', { viaUrl: true });
   const net = ns.net;
-  assert.deepEqual(net.entered, [['TNDM-WXYZ', 'stoker']]);
+  assert.deepEqual(net.entered, [['TNDM-WXYZ', 'second']]);
   assert.equal(net._relayToken, undefined);
   assert.ok(events.some((e) => e[0] === 'conv' && e[1] === 'stoker_joined_via_url'));
   net.open();
@@ -183,7 +183,7 @@ test('rejoin: same seat and code, the partner\'s early messages buffered for the
   const { rs, ns, store, calls, last, t } = setup();
   await rs.rejoin({ roomCode: 'TNDM-ABCD', role: 'stoker' });
   const net = ns.net;
-  assert.deepEqual(net.entered, [['TNDM-ABCD', 'stoker']]);
+  assert.deepEqual(net.entered, [['TNDM-ABCD', 'second']]);
   assert.deepEqual(calls[1], ['newRoom', 'rejoin']);
   assert.deepEqual(last('join'), ['Rejoining room...', '']);
   net.open();
@@ -305,7 +305,7 @@ test('a create superseded while its token is on its way never touches the newer 
   assert.ok(firstNet._destroyed);
   release(null);
   const code = await second;
-  assert.deepEqual(secondNet.entered, [[code, 'captain']]);
+  assert.deepEqual(secondNet.entered, [[code, 'first']]);
 });
 
 test('a join that is left while its token is on its way does not dial', async () => {
@@ -419,7 +419,7 @@ test('C: rejoin, partner seen 3 min ago: names them, New Room (captain) only aft
   assert.ok(old._destroyed);
   assert.ok(!store.rooms.has('TNDM-ABCD'), 'the stale room is forgotten');
   assert.ok(code && code !== 'TNDM-ABCD');
-  assert.deepEqual(ns.net.entered, [[code, 'captain']]);
+  assert.deepEqual(ns.net.entered, [[code, 'first']]);
 });
 
 test('C for a stoker: the way out is another code (only a captain can make a room)', async () => {

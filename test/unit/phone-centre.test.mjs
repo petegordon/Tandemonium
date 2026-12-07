@@ -61,7 +61,7 @@ test('gyro centring is unchanged: the first 10 samples, moving or not', () => {
   assert.equal(im.motionOffset, 0);
 });
 
-test('ride start re-centres phone tilt (local or remote) and not controller gyro', () => {
+test('ride start re-centres phone tilt (this phone or a phone controller) and not controller gyro', () => {
   const local = phone({ motionOffset: 15 });
   assert.equal(local.recenterTiltForRide(), true);
   assert.equal(local._calibrating, true);
@@ -69,8 +69,8 @@ test('ride start re-centres phone tilt (local or remote) and not controller gyro
   feed(local, Array(10).fill(-2));
   assert.equal(local.motionOffset, -2);
 
-  const remote = phone({ motionOffset: 15, motionEnabled: false, _phoneTilt: true });
-  assert.equal(remote.recenterTiltForRide(), true);
+  const viaRelay = phone({ motionOffset: 15, motionEnabled: false, _phoneTilt: true });
+  assert.equal(viaRelay.recenterTiltForRide(), true);
 
   const gyro = phone({ motionOffset: 3, __gyro: true });
   assert.equal(gyro.recenterTiltForRide(), false);

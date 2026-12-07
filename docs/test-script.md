@@ -231,6 +231,8 @@ real-hardware rows stay manual.
 | ID | Check | Tag | Covered by |
 |---|---|---|---|
 | VS-01 | Team setup: seats fill in join order; teams alternate and balance; a fifth pad is refused | A | `smoke:versus` |
+| VS-01b | Versus teams are the lab's (lab #176): two teams of up to two while the versus step and the race are open; every rider is a lab player on team 1 (blue) or team 2 (red) in player-number order; a team switch moves the lab player; back in the lobby the lab is one team of up to two and no controller lost its slot | A | `smoke:versus` |
+| VS-01c | Back from a versus race with no controller in place P1 (Player 1 on the keyboard) and two joiners' controllers bound: the one team keeps a place, so a press on a free controller is Player 1's in place P1, the forced bind of place P1 works, and the joiner kept on the team is the controller offered as the local second player; nobody lost a slot | A | `smoke:versus`, `test/unit/controller-places` |
 | VS-02 | 1v1, 1v2, 2v2 all start and render two half-width views | A | `smoke:versus` |
 | VS-03 | Keyboard join seats one keyboard player | A | `smoke:versus` |
 | VS-03b | P1 is a keyboard placeholder; the first pad takes P1 (#467) | A | `smoke:versus`, `smoke:local-coop` |
@@ -283,13 +285,13 @@ Two devices on different networks for the M rows.
 
 | ID | Check | Tag | Covered by |
 |---|---|---|---|
-| PR-01 | QR shows from mode select; phone scans and pairs | A / M | `smoke:phone-pad` / real phone |
+| PR-01 | QR shows from mode select; phone scans and connects | A / M | `smoke:phone-pad` / real phone |
 | PR-02 | QR is single-use; a second phone gets refused and the game shows a takeover notice | A | `smoke:phone-pad`, `test/unit/phone-pad` |
 | PR-03 | Phone menu pad drives lobby focus | A | `smoke:phone-pad` |
 | PR-04 | Phone pedal and lean drive a ride | A | `smoke:phone-pad` |
 | PR-05 | Phone drop mid-ride: lean eases to centre over ~300 ms (no snap); reconnect, and the phone drives again | A | `smoke:phone-pad` |
 | PR-06 | With a pad, B / Start close the QR panel (the menu stays put); "Disconnect" (title "Disconnect phone") lets the phone go (game stops reading it, the phone is told) | A | `smoke:phone-coop` |
-| PR-07 | Old Steam build pairs with the newest `/remote/` page; an older phone pairs with this game (`hello {v}`) | A | `smoke:phone-pad`, `test/unit/phone-pad` |
+| PR-07 | Before the other side's hello each side uses the older behaviour (`phone-controller-hello {v}` / `hello {v}`); a page, game or link from before lab #188 fails safely (role refused, `/remote/` goes on to `/phone/`, "Link expired") | A | `smoke:phone-pad`, `test/unit/phone-pad` |
 | PR-08 | Google TV: PR-01, PR-05, PR-06 (deferred from #454) | M | — |
 
 ## 8. Options and quality
@@ -340,7 +342,7 @@ Two devices on different networks for the M rows.
 | LY-05 | A non-gamer can start a ride without help (playtest protocol) | M | `docs/playtests/2026-11-protocol.md` |
 | LY-06 | Level step with a pad: ↓ from Chill Ride → START RIDE; ↓ from the far-left / far-right card → the difficulty row, not the system bar (#517) | A | `smoke:tv-nav` |
 | LY-07 | Slingshot card selects like a level; START RIDE opens its garage (#517) | A | `smoke:tv-nav` |
-| LY-08b | TV music (#567): with autoplay needing activation, the first remote key starts the lobby music (first visit and returning); a phone-remote/pad click alone doesn't, and the Music pill shows it is waiting; a browser that refuses `<audio>` but allows Web Audio plays the music from the AudioContext | A | `smoke:tv-music` |
+| LY-08b | TV music (#567): with autoplay needing activation, the first remote key starts the lobby music (first visit and returning); a phone-controller/pad click alone doesn't, and the Music pill shows it is waiting; a browser that refuses `<audio>` but allows Web Audio plays the music from the AudioContext | A | `smoke:tv-music` |
 | LY-08 | Music pill with a pad: the volume picker is navigable, A picks, B closes (#517) | A | `smoke:tv-nav` |
 | LY-09 | Settings with a pad: starts at the top, walks shown options only, stays on screen, right stick scrolls (#517). On a desktop/TV (#523): every text at least `--uf-size-sm`, options at least `--uf-size-md`, each choice one row (High \| Medium \| Low \| Auto), sections in two columns; → moves along a row, ↓ to the next row in the same column. Couch check: readable from across the room, lobby and in-ride pause | A | `smoke:tv-nav` |
 | LY-10 | Leaderboard is the same sheet as Help (Close, B, Esc, scrim); category headings readable; Quit is the bar's last pill (#517) | A | `smoke:tv-nav` |
@@ -355,7 +357,7 @@ Two devices on different networks for the M rows.
 | TV-02 | TV (1080p): Steering feel's Stable / Responsive at `--uf-size-md` with a bigger track + thumb, on the tutorial finish and in each controller's row in Players (#542, #646) | A | `smoke:tv-sizes` |
 | TV-03 | TV (1080p) first page: dimmed geese-from-behind art fills the stage, the right panel fades into it, the bike chooser sits low with its top level with RIDE TOGETHER, and its arrows read L1 / R1 (LB / RB …) at TV size with a pad (#553) | A | `smoke:tv-sizes` |
 | TV-04 | A TV's built-in browser (Android TV / webOS / Tizen / Fire TV, no touch, 960×540) gets the TV lobby laid out 1920 wide, Phone as controller (Pair hidden: no WebHID on a TV), Auto at Low; on a first visit the boot veil says Press any button to start and a remote key lifts it; the perf readout's display line names the device; a phone is still a phone | A | `smoke:tv-sizes` |
-| TV-04h | Same on a real TV browser: TV lobby, Phone as controller pairs, no Pair link, Low tier, perf readout shows the TV model | M | — |
+| TV-04h | Same on a real TV browser: TV lobby, Phone as controller connects, no Pair link, Low tier, perf readout shows the TV model | M | — |
 | LY-18 | Bike chooser by D-pad (TV layout): ← from RIDE TOGETHER / SOLO RIDE lands on ›, OK changes the bike, → returns; with only a phone controller the chooser shows ‹ › instead of L1 / R1 | A | `smoke:tv-nav` |
 
 ## 12. Data and backend

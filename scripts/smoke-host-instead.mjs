@@ -186,8 +186,8 @@ try {
     await waitFor(cap, () => document.getElementById('lobby-flow').current === 'lobby-level' && !!window._game.lobby.net?.connected, null, 15000);
     const s1 = await room(sto), c1 = await room(cap);
     check(moved && s1.move?.ok && s1.code && s1.code !== code && /^TNDM-\w{4}$/.test(s1.code), 'HI-02 a new room code', { old: code, sto: s1 });
-    check(s1.role === 'captain' && s1.netRole === 'captain' && s1.connected, 'HI-02 the full owner is the captain (the host)', s1);
-    check(c1.move?.ok && c1.code === s1.code && c1.role === 'stoker' && c1.netRole === 'stoker' && c1.connected, 'HI-02 the demo player rejoined automatically as the stoker', c1);
+    check(s1.role === 'captain' && s1.netRole === 'first' && s1.connected, 'HI-02 the full owner is the captain (the host)', s1);
+    check(c1.move?.ok && c1.code === s1.code && c1.role === 'stoker' && c1.netRole === 'second' && c1.connected, 'HI-02 the demo player rejoined automatically as the stoker', c1);
     check(s1.step === 'lobby-level' && c1.step === 'lobby-level', 'HI-02 both on the room\'s level screen', { cap: c1.step, sto: s1.step });
 
     // ── HI-03 a Full game room ──

@@ -4,7 +4,7 @@
 // ============================================================
 //
 // Shared by InputManager (a phone playing the game) and the phone controller
-// (#421), so a remote phone feeds the game the exact same angle it would if
+// (#421), so a phone controller feeds the game the exact same angle it would if
 // the game ran on it. Pure functions; no DOM.
 // ============================================================
 

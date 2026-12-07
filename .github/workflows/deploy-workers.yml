@@ -9,7 +9,7 @@ on:
     # shared/rooms-relay (ride relay and room proofs), tourist-costs.js (API).
     paths:
       - 'worker/**'
-      - 'js/remote/pad-protocol.js'
+      - 'js/phone-controller/pad-protocol.js'
       - 'shared/rooms-relay/**'
       - 'js/tourist-costs.js'
   workflow_dispatch:
@@ -58,7 +58,7 @@ jobs:
 
       # The store Worker (wrangler-store.toml) is on hold and is not deployed from here.
 
-      # Phone-remote relay (#421, #454). Its own Worker, so RIDE TOGETHER's
+      # Phone controller relay (#421, #454; wire names lab #188). Its own Worker, so RIDE TOGETHER's
       # relay is untouched. A deploy drops the open pad rooms' sockets; games
       # and phones redial by themselves.
       - name: Deploy Pad Relay Worker
