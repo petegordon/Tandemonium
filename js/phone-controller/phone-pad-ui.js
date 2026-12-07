@@ -117,6 +117,7 @@ export function installPhonePadUI(input, hooks = {}) {
 
   const titleEl = /** @type {HTMLElement} */ (panel.querySelector('#ppp-title'));
   let dropped = false;
+  const DROP_TEXT = 'Open the controller page on your phone again (it reconnects by itself), or scan the code.';
   // #909 · the phone-or-controller prompt: a timer from the drop, then the prompt itself.
   let promptTimer = 0;
   let prompt = false;
@@ -125,6 +126,15 @@ export function installPhonePadUI(input, hooks = {}) {
     if (!prompt) return;
     prompt = false;
     panel.classList.remove('prompt');
+    // #909 review · ended without the phone back (DONE): the panel says what is true again, the
+    // plain drop message (a press no longer takes Player 1). After Disconnect, the plain panel.
+    if (dropped) {
+      titleEl.textContent = '📱 PHONE DISCONNECTED';
+      statusEl.textContent = DROP_TEXT;
+    } else {
+      titleEl.textContent = '📱 PHONE AS CONTROLLER';
+      statusEl.textContent = STATUS_TEXT[host.status] || '';
+    }
     hooks.onPrompt?.(false);
   };
   /** @param {boolean} [now]  right after Disconnect (no phone away, no timer) (#909) */
@@ -145,7 +155,7 @@ export function installPhonePadUI(input, hooks = {}) {
       dropped = true;
       titleEl.textContent = '📱 PHONE DISCONNECTED';
       open();
-      statusEl.textContent = 'Open the controller page on your phone again (it reconnects by itself), or scan the code.';
+      statusEl.textContent = DROP_TEXT;
       clearTimeout(promptTimer);
       promptTimer = window.setTimeout(showPrompt, PHONE_ONE_PROMPT_MS);
       hooks.onDrop?.();

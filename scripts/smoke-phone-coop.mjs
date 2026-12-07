@@ -318,6 +318,13 @@ try {
       panel: document.getElementById('phone-pad-panel').classList.contains('open'), status: window.__phonePad.status }));
     check(!done.prompt && !done.active && !done.held && !done.panel && done.status !== 'idle' && JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:phone']),
       'MC-15c DONE: the prompt ends, the phone is not let go, P1 stays kept for it', { places: await placesOf(pg), ...done });
+    // Reopened ("Phone as controller"): the plain drop message, not the prompt's words.
+    await clickId(pg, 'btn-mode-phone');
+    await sleep(600);
+    const re = await pg.evaluate(() => ({ panel: document.getElementById('phone-pad-panel').classList.contains('open'), status: document.getElementById('ppp-status').textContent, title: document.getElementById('ppp-title').textContent }));
+    check(re.panel && !/press a button/i.test(re.status) && /scan the code/.test(re.status), 'MC-15c DONE: reopened, the panel shows the plain drop message (no "press a button")', re);
+    await clickId(pg, 'btn-ppp-done');
+    await sleep(300);
     await wakePad(pg, 'dualsense');
     await sleep(1500);
     const later = await placesOf(pg);
