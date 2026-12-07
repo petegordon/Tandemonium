@@ -6,8 +6,8 @@
 //   <uf-team tone="team-a" heading="TEAM BLUE"> <uf-player-controller …></uf-player-controller> <uf-player-controller …></uf-player-controller> </uf-team>
 //   <uf-team tone="coop" heading="YOUR TANDEM"> <uf-player-controller position="First" tone="first" …> <uf-player-controller position="Second" tone="second" …> </uf-team>
 //
-// Keeps its authored children (the <uf-player-controller>s the app renders;
-// the deprecated <uf-seat> tag is laid out the same) and adds a title row.
+// Keeps its authored children (the <uf-player-controller>s the app renders)
+// and adds a title row.
 // `layout` row lays them side by side (TV), column stacks them (narrow), auto
 // picks row unless the box is narrower than ~2 of them.
 // Versus uses two (with a "VS" between them, from the parent layout); local
@@ -56,11 +56,10 @@ import './uf-player-controller.js';   // the places it renders from a lab Team
  */
 /**
  * What one <uf-player-controller> shows (its props).
- * @typedef {{ who?: string, dev?: string, hint?: string, state?: 'open' | 'candidate' | 'joined' | 'ready' | 'locked', tone?: 'first' | 'second' | 'team-a' | 'team-b' | 'captain' | 'stoker', badge?: string, pic?: string, source?: string, position?: string }} PlayerControllerView
+ * @typedef {{ who?: string, dev?: string, hint?: string, state?: 'open' | 'candidate' | 'joined' | 'ready' | 'locked', tone?: 'first' | 'second' | 'team-a' | 'team-b', badge?: string, pic?: string, source?: string, position?: string }} PlayerControllerView
  */
 
-// 'captain' / 'stoker': deprecated tone names (kit ≤ 0.8), the same colours as 'first' / 'second'.
-const PLAYER_TONES = ['first', 'second', 'team-a', 'team-b', 'captain', 'stoker'];
+const PLAYER_TONES = ['first', 'second', 'team-a', 'team-b'];
 
 /**
  * The default view of a lab player: its name (else P<number>), its first
@@ -102,10 +101,10 @@ export class UfTeam extends UfElement {
     uf-team[tone="team-b"] { --_tone: var(--uf-color-team-b); }
     /* The title takes its own line; the players share the next. auto wraps them below ~9 lines of text wide. */
     uf-team > .uf-team__title { flex: 1 0 100%; text-align: center; font: 800 var(--uf-size-sm)/1.1 var(--uf-font-mono); letter-spacing: .16em; text-transform: uppercase; color: var(--_tone); }
-    uf-team > :is(uf-player-controller, uf-seat) { flex: 1 1 calc(var(--uf-size-lg) * 9); min-width: 0; }
+    uf-team > uf-player-controller { flex: 1 1 calc(var(--uf-size-lg) * 9); min-width: 0; }
     /* row: basis 0 keeps every player on the one line after the title. */
-    uf-team[layout="row"] > :is(uf-player-controller, uf-seat) { flex: 1 1 0; }
-    uf-team[layout="column"] > :is(uf-player-controller, uf-seat) { flex-basis: 100%; }
+    uf-team[layout="row"] > uf-player-controller { flex: 1 1 0; }
+    uf-team[layout="column"] > uf-player-controller { flex-basis: 100%; }
   `;
 
   /** @returns {string} */ get heading() { return this.get('heading'); }
@@ -198,11 +197,8 @@ export class UfTeam extends UfElement {
     }
   }
 
-  /** The players in this box (uf-player-controller, and the deprecated uf-seat), in order. @returns {HTMLElement[]} */
-  playerControllers() { return /** @type {HTMLElement[]} */ (Array.from(this.querySelectorAll(':scope > uf-player-controller, :scope > uf-seat'))); }
-
-  /** @deprecated Use `playerControllers()`. @returns {HTMLElement[]} */
-  seats() { return this.playerControllers(); }
+  /** The players in this box (its uf-player-controller children), in order. @returns {HTMLElement[]} */
+  playerControllers() { return /** @type {HTMLElement[]} */ (Array.from(this.querySelectorAll(':scope > uf-player-controller'))); }
 
   /** @type {MutationObserver|null} */ #mo = null;
 

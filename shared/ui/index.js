@@ -27,7 +27,6 @@ export { UfTeam } from './elements/uf-team.js';
 export { UfControllerGlyph, resolveGlyph } from './elements/uf-controller-glyph.js';
 export { UfChip } from './elements/uf-chip.js';
 export { UfPlayerController } from './elements/uf-player-controller.js';
-export { UfSeat } from './elements/uf-seat.js';   // deprecated alias tag of uf-player-controller
 export { UfFlow } from './elements/uf-flow.js';
 export { UfStep } from './elements/uf-step.js';
 export { UfButton } from './elements/uf-button.js';

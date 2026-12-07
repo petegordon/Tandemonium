@@ -4,7 +4,7 @@
 // ============================================================
 //
 //   <uf-controller-roster variant="strip" capacity="4"></uf-controller-roster>
-//   roster.rows = manager.controllerRoster(pads, { seatOf, keyboard: true });
+//   roster.rows = manager.controllerRoster(pads, { positionOf, keyboard: true });
 //
 // Data in, markup out: set `rows` (core's controllerRoster() rows, or anything
 // with the same fields) every frame if you like — it only re-renders when a
@@ -27,19 +27,11 @@
 //   position   a place the game keeps itself, apart from the lab's teams
 //              (Tandemonium's seats today), with `label` + `tone` for the
 //              badge; it wins over the team words. `ready` on top.
-// Rows from an older core carry the same facts as `state`: 'connected' has no
-// slot; 'joined', 'seated' and 'ready' are slotted ('seated' / 'ready' also
-// have a position). Both shapes are read; `slotted` wins when a row has both.
 //
-// Wording. The kit knows slots and nothing about a game's positions, so for
-// rows in the new shape (a boolean `slotted`, what controller-core 0.11
-// sends) it says by default "2 of 4 slots taken", "slots full", SLOTTED and
-// AVAILABLE, and a place is taken by every slotted row. Rows in the older
-// shape only (`state`, no `slotted`) get exactly the 0.6 words and counting
-// by default: "1 of 2 seats taken" (seated and ready rows), "seats full",
-// "joined · ✕ take a seat", CONNECTED, JOINED, and JOINED + SEATED / READY,
-// so a page that has not moved sees no change. A game with positions passes
-// its own words through `labels` (that also replaces the older defaults):
+// Wording. The kit knows slots and nothing about a game's positions, so by
+// default it says "2 of 4 slots taken", "slots full", SLOTTED and AVAILABLE,
+// and a place is taken by every slotted row. A game with positions passes its
+// own words through `labels`:
 //
 //   roster.labels = { slots: 'seats', slotted: 'JOINED', positioned: 'SEATED', takePosition: 'take a seat' };
 //
@@ -76,13 +68,11 @@ import { personTag } from './uf-person.js';
  * @property {string} key
  * @property {string} [shortName]
  * @property {string} [name]
- * @property {boolean} [slotted]  a PlayerControllerSlot exists for the controller (core's controllerRoster() supplies it); read from `state` when absent
+ * @property {boolean} [slotted]  a PlayerControllerSlot exists for the controller (core's controllerRoster() supplies it)
  * @property {boolean} [available]  the controller is Available; only `false` is shown ("Unavailable"), and only on a row that has taken a place
- * @property {'connected' | 'joined' | 'seated' | 'ready'} [state]  the older four steps: connected = no slot; joined / seated / ready = slotted (seated / ready have a position)
- * @property {boolean} [ready]   the slotted player is ready (read when the row has no `state`)
+ * @property {boolean} [ready]   the slotted player is ready
  * @property {number|null} [player]
  * @property {RosterPosition|null} [position]  the game's position for this player, in the app's words; label + tone are shown
- * @property {RosterPosition|null} [seat]  deprecated: the older name of `position`
  * @property {number|null} [teamNumber]  the slotted player's lab team, 1-based (core 0.12)
  * @property {number|null} [orderInTeam]  the slotted player's order in its team, 0 first (core 0.12)
  * @property {boolean|null} [withinLimits]  false when the player is past the game's lowered team limits (core 0.12); shown only with labels.beyondLimit
@@ -114,36 +104,20 @@ const CONNECTION = { usb: 'USB', bluetooth: 'Bluetooth', puck: 'Puck', webhid: '
 const DEFAULT_LABELS = { slots: 'slots', slotted: 'SLOTTED', available: 'AVAILABLE', positioned: '', ready: 'READY', unavailable: 'Unavailable', takePosition: '', places: [], teams: [], beyondLimit: '' };
 /** Labels that are lists of words; the rest are strings. */
 const LIST_LABELS = new Set(['places', 'teams']);
-/**
- * The 0.6 words, the default for rows in the older shape only (`state` and no
- * boolean `slotted`) while no `labels` are set. Places are counted by
- * position, and the list keeps 0.6's JOINED + SEATED chips.
- * @type {Required<RosterLabels>}
- */
-const OLDER_LABELS = { slots: 'seats', slotted: 'JOINED', available: 'CONNECTED', positioned: 'SEATED', ready: 'READY', unavailable: 'Unavailable', takePosition: 'take a seat', places: [], teams: [], beyondLimit: '' };
-
-/** Rows in the older shape only: some carry `state`, none a boolean `slotted`. @param {RosterRow[]} rows */
-const olderShape = (rows) => rows.some((r) => !!r.state) && !rows.some((r) => typeof r.slotted === 'boolean');
-
-/** The game's position for the row's player (`seat` is the older field name). @param {RosterRow} r */
-const positionOf = (r) => r.position || r.seat || null;
+/** The game's position for the row's player. @param {RosterRow} r */
+const positionOf = (r) => r.position || null;
 /** Does a PlayerControllerSlot exist for the row's controller? @param {RosterRow} r */
-const slottedOf = (r) => {
-  if (typeof r.slotted === 'boolean') return r.slotted;
-  if (r.state) return r.state !== 'connected';
-  return !!positionOf(r);
-};
+const slottedOf = (r) => (typeof r.slotted === 'boolean' ? r.slotted : !!positionOf(r));
 /** The row's player has a position in the game. @param {RosterRow} r */
-const hasPosition = (r) => (r.state ? r.state === 'seated' || r.state === 'ready' : slottedOf(r) && !!positionOf(r));
+const hasPosition = (r) => slottedOf(r) && !!positionOf(r);
 /** @param {RosterRow} r */
-const readyOf = (r) => (r.state ? r.state === 'ready' : !!r.ready && slottedOf(r));
+const readyOf = (r) => !!r.ready && slottedOf(r);
 
 // Position words are the app's: the badge prints position.label (else "P<n>",
 // else the `positioned` or `slotted` label) and is coloured by position.tone — one of the
 // kit's position colours. The roster never reads team or role names (a game
 // passes its own vocabulary).
-// 'captain' / 'stoker': deprecated tone names (kit ≤ 0.8), the same colours as 'first' / 'second'.
-const TONES = ['first', 'second', 'team-a', 'team-b', 'accent', 'info', 'captain', 'stoker'];
+const TONES = ['first', 'second', 'team-a', 'team-b', 'accent', 'info'];
 /** @param {RosterRow} r */
 const positionTone = (r) => { const p = positionOf(r); return p && p.tone && TONES.includes(p.tone) ? p.tone : 'accent'; };
 /** "SEATED" → "Seated". @param {string} s */
@@ -178,8 +152,8 @@ export class UfControllerRoster extends UfElement {
     uf-controller-roster .ucr-dot.on { background: var(--uf-color-accent); box-shadow: 0 0 8px var(--uf-color-accent); }
     uf-controller-roster .ucr-badge { font: 800 .72em/1 var(--uf-font-mono); padding: .3em .5em; border-radius: 6px; color: var(--uf-color-bg); background: var(--_tone); }
     uf-controller-roster .ucr-chip[data-tone] { border-color: color-mix(in srgb, var(--_tone) 60%, transparent); }
-    uf-controller-roster [data-tone="first"], uf-controller-roster [data-tone="captain"] { --_tone: var(--uf-color-first); }
-    uf-controller-roster [data-tone="second"], uf-controller-roster [data-tone="stoker"] { --_tone: var(--uf-color-second); }
+    uf-controller-roster [data-tone="first"]   { --_tone: var(--uf-color-first); }
+    uf-controller-roster [data-tone="second"]  { --_tone: var(--uf-color-second); }
     uf-controller-roster [data-tone="team-a"]  { --_tone: var(--uf-color-team-a); }
     uf-controller-roster [data-tone="team-b"]  { --_tone: var(--uf-color-team-b); }
     uf-controller-roster [data-tone="accent"]  { --_tone: var(--uf-color-accent); }
@@ -200,10 +174,6 @@ export class UfControllerRoster extends UfElement {
 
   /** @type {RosterRow[]} */ #rows = [];
   /** @type {Required<RosterLabels>} */ #labels = { ...DEFAULT_LABELS };
-  /** Did the page set `labels`? Until it does, the defaults follow the rows' shape. */
-  #labelsSet = false;
-  /** The last non-empty rows were in the older shape only (kept while the list is empty). */
-  #older = false;
   #sig = '';
   #wired = false;
 
@@ -224,24 +194,20 @@ export class UfControllerRoster extends UfElement {
   /** @param {RosterRow[]} v */
   set rows(v) {
     this.#rows = Array.isArray(v) ? v : [];
-    if (this.#rows.length) this.#older = olderShape(this.#rows);
-    const sig = (this.#older ? 'older~' : '') + this.#rows.map((r) => [r.key, r.shortName || r.name, slottedOf(r), r.available !== false, hasPosition(r), readyOf(r), r.player, r.teamNumber, r.orderInTeam, r.withinLimits, positionOf(r)?.label, positionOf(r)?.tone, positionOf(r)?.team, positionOf(r)?.role, r.glyphFamily, r.swapAB, r.connection, r.detail, r.person && [r.person.name, r.person.pic, r.person.source].join(',')].join('|')).join('~');
+    const sig = this.#rows.map((r) => [r.key, r.shortName || r.name, slottedOf(r), r.available !== false, hasPosition(r), readyOf(r), r.player, r.teamNumber, r.orderInTeam, r.withinLimits, positionOf(r)?.label, positionOf(r)?.tone, positionOf(r)?.team, positionOf(r)?.role, r.glyphFamily, r.swapAB, r.connection, r.detail, r.person && [r.person.name, r.person.pic, r.person.source].join(',')].join('|')).join('~');
     if (sig !== this.#sig) { this.#sig = sig; this.requestUpdate(); }
     else this.#patchDots();
   }
 
   /**
    * The words in effect (see RosterLabels). Set the ones that differ; the rest
-   * keep the slot words. Until a page sets them, rows in the older shape only
-   * get the 0.6 words (OLDER_LABELS). `null` goes back to those defaults. A
-   * game with seats:
+   * keep the slot words. `null` goes back to the defaults. A game with seats:
    * `{ slots: 'seats', slotted: 'JOINED', positioned: 'SEATED', takePosition: 'take a seat' }`.
    * @returns {Required<RosterLabels>}
    */
   get labels() { return { ...this.#words() }; }
   /** @param {RosterLabels|null|undefined} v */
   set labels(v) {
-    const set = !!v;
     /** @type {Record<string, string | string[]>} */ const next = { ...DEFAULT_LABELS };
     for (const k of Object.keys(DEFAULT_LABELS)) {
       const s = v && /** @type {Record<string, unknown>} */ (v)[k];
@@ -249,17 +215,13 @@ export class UfControllerRoster extends UfElement {
       else if (typeof s === 'string') next[k] = s;
     }
     const same = (/** @type {string} */ k) => JSON.stringify(next[k]) === JSON.stringify(/** @type {Record<string, unknown>} */ (this.#labels)[k]);
-    if (set === this.#labelsSet && Object.keys(next).every(same)) return;
-    this.#labelsSet = set;
+    if (Object.keys(next).every(same)) return;
     this.#labels = /** @type {Required<RosterLabels>} */ (next);
     this.requestUpdate();
   }
 
-  /** The 0.6 wording and counting are in effect: no labels set, and rows in the older shape only. */
-  #isLegacy() { return !this.#labelsSet && this.#older; }
-
   /** @returns {Required<RosterLabels>} */
-  #words() { return this.#isLegacy() ? OLDER_LABELS : this.#labels; }
+  #words() { return this.#labels; }
 
   /** Has this row taken a place? Every slotted row has; with labels.takePosition, only one that has a position. @param {RosterRow} r */
   #placed(r) { return this.#words().takePosition ? hasPosition(r) : slottedOf(r); }
@@ -324,19 +286,12 @@ export class UfControllerRoster extends UfElement {
   /** @param {RosterRow[]} rows */
   #list(rows) {
     const focus = this.selectable ? ' data-focusable tabindex="0" role="button"' : '';
-    const L = this.#words(), legacy = this.#isLegacy();
+    const L = this.#words();
     const items = rows.map((r) => {
       const slotted = slottedOf(r);
-      /** @type {string[]} */ let tags;
-      if (legacy) {
-        // 0.6: CONNECTED or JOINED, then SEATED or READY for a player in a seat.
-        tags = [slotted ? `<uf-chip tone="warn">${esc(L.slotted)}</uf-chip>` : `<uf-chip tone="info">${esc(L.available)}</uf-chip>`];
-        if (hasPosition(r)) tags.push(readyOf(r) ? `<uf-chip tone="accent">${esc(L.ready)}</uf-chip>` : `<uf-chip tone="neutral">${esc(L.positioned)}</uf-chip>`);
-      } else {
-        tags = [!slotted ? `<uf-chip tone="info">${esc(L.available)}</uf-chip>`
-          : (L.positioned && hasPosition(r) ? `<uf-chip tone="neutral">${esc(L.positioned)}</uf-chip>` : `<uf-chip tone="warn">${esc(L.slotted)}</uf-chip>`)];
-        if (readyOf(r)) tags.push(`<uf-chip tone="accent">${esc(L.ready)}</uf-chip>`);
-      }
+      /** @type {string[]} */ const tags = [!slotted ? `<uf-chip tone="info">${esc(L.available)}</uf-chip>`
+        : (L.positioned && hasPosition(r) ? `<uf-chip tone="neutral">${esc(L.positioned)}</uf-chip>` : `<uf-chip tone="warn">${esc(L.slotted)}</uf-chip>`)];
+      if (readyOf(r)) tags.push(`<uf-chip tone="accent">${esc(L.ready)}</uf-chip>`);
       if (slotted && r.withinLimits === false && L.beyondLimit) tags.push(`<uf-chip tone="neutral">${esc(L.beyondLimit)}</uf-chip>`);
       if (slotted && r.available === false) tags.push(`<uf-chip tone="danger">${esc(L.unavailable.toUpperCase())}</uf-chip>`);
       const team = slotted && !hasPosition(r) ? teamWord(r, L) : '';

@@ -13,11 +13,8 @@ export {
   Player,
   Team,
   PlayerControllerSlot,
-  Slot,
   MAX_CONTROLLERS,
-  playerSlotIds,
   isHidEntryAvailable,
-  isPresentableEntry,
   gamepadHasActivity,
   gamepadHasFreshActivity,
   gamepadHasButtonPress,
@@ -29,13 +26,10 @@ export {
 
 export {
   Controller,
-  ControllerUnit,
   DEFAULT_CONTROLLER_UNAVAILABLE_AFTER_MS,
-  DEFAULT_SILENT_AFTER_MS,
   mergeGamepads,
   isXInputPadId,
   steamTypeFamily,
-  hidPresence,
 } from './units.js';
 
 export { DEFAULT_YAW_RETURN_HALF_LIFE_S } from './yaw-return.js';

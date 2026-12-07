@@ -132,14 +132,6 @@ export function decideRoomPlayerEntry(roomPlayer, connected, who, now) {
     return 'free';
 }
 
-/**
- * @deprecated since 0.2: use decideRoomPlayerEntry(). The same decision, for a record in its
- * stored shape (`releasedAt`). Removed with the next major version (lab #176).
- */
-export function seatDecision(seat, open, who, now) {
-    return decideRoomPlayerEntry(seat ? roomPlayersFromStorage({ [WIRE_ROLE_FIRST]: seat })[WIRE_ROLE_FIRST] : null, open, who, now);
-}
-
 const DEFAULT_ROOM_CODE = /^[A-Z0-9-]{4,16}$/;
 /**
  * A room code this relay accepts. `pattern` is env.ROOM_CODE_PATTERN (a regular expression's

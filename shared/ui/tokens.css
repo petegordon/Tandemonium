@@ -49,9 +49,6 @@
   /* colour · positions & teams (game values; the lab's lobby adopts them) */
   --uf-color-first:         #7ae09a;                 /* order 0 in a team */
   --uf-color-second:        #ff9e6b;                 /* order 1 in a team */
-  /* Deprecated (kit ≤ 0.8 names), kept so games that still use them keep their colours. */
-  --uf-color-captain:       var(--uf-color-first);
-  --uf-color-stoker:        var(--uf-color-second);
   --uf-color-team-a:        #4c7dff;                 /* game --versus-team-a · P1/P3 lightbar blue */
   --uf-color-team-b:        #ff4560;                 /* game --versus-team-b · --tandem-player2 */
 
