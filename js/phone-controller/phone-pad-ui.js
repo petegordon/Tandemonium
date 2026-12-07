@@ -213,7 +213,13 @@ export function installPhonePadUI(input, hooks = {}) {
     else if (!dropped) statusEl.textContent = STATUS_TEXT[host.status] || '';
     watchPadClose();
   };
-  const close = () => { panel.classList.remove('open'); host.panelOpen = false; };
+  // #909 (owner): closing the panel (DONE, or the game) ends the prompt if it is showing: a later
+  // press no longer takes Player 1, P1 stays kept for the phone, and the prompt comes back only
+  // after the phone connects and drops again. (A drop's pending prompt is not cancelled.)
+  const close = () => {
+    panel.classList.remove('open'); host.panelOpen = false;
+    if (prompt) endPrompt();
+  };
 
   // A gamepad (or a TV remote) has no Escape key: B or Start closes the
   // panel. The game and lobby skip their own pad polling while it's open
@@ -266,5 +272,7 @@ export function installPhonePadUI(input, hooks = {}) {
   /** @type {any} */ (host).closePanel = close;
   /** #909 · the phone-or-controller prompt is up (smoke-test hook too). */
   Object.defineProperty(host, 'promptShown', { get: () => prompt && panel.classList.contains('open') });
+  /** #909 · the prompt is in force (the join screens seat nobody meanwhile). */
+  Object.defineProperty(host, 'promptActive', { get: () => prompt });
   return host;
 }
