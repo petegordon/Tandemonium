@@ -115,7 +115,9 @@ import { getDisplayTest, setDisplayTest, clearDisplayTest, resolveDisplayTest, r
 import { migrateQualityPref, getQualityPref, setQualityPref, getLearnedAuto, saveLearnedAutoTier, resolveQualityTier, setCurrentTier, tierBelow, autoFloorTier, tierRank, autoStepUpTarget, AutoTierWatcher, clipsOffAtBoot, keepDrawingBuffer, renderPixelRatio } from './quality.js';
 import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 import { ControllerManager } from '../shared/manager.js';
-import { slotHasController, slotIsPhone, slotIn, bindControllerIn, moveControllerToPlace } from './controller-places.js';
+import { slotHasController, slotIsPhone, slotIn, bindControllerIn, moveControllerToPlace, placeNumber } from './controller-places.js';
+import { hostMenuInput } from './host-input.js';   // lab #196 · the menus follow the host's controller
+import { installHostPromptUI } from './host-prompt-ui.js';   // lab #196 · the host prompt for a controller
 import { TeamRig, TEAM_COLORS } from './versus/team-rig.js';
 import { VersusHud } from './versus/versus-hud.js';
 import { VersusPedalHud } from './versus/versus-pedal-hud.js';
@@ -341,6 +343,15 @@ class Game {
     // Slots core unbound this frame ({ id, reason }), heard through the manager's events.
     this._slotsUnboundThisFrame = [];
     this.controllerManager.on('player-controller-slot-unbound', ({ slot, reason }) => this._slotsUnboundThisFrame.push({ id: slot.id, reason }));
+    // Lab #196 · the host (controller-core 0.16): one player leads the game and their controller
+    // drives the menus. What the host's last controller was, and where: the host prompt after the
+    // host left says it (the lab sends this event before it removes the host).
+    this._lastHost = { kind: 'controller', place: 'P1' };
+    this.controllerManager.on('player-controller-slot-unbound', ({ slot }) => {
+      if (slot.player && slot.player === this.controllerManager.host) this._lastHost = { kind: slotIsPhone({ exists: true, controller: slot.controller }) ? 'phone' : 'controller', place: slot.id };
+    });
+    /** The menus read this: the host's input (Player 1's unless the host is in another place). */
+    this.menuInput = hostMenuInput({ mgr: this.controllerManager, p1: () => this.input, inputs: () => this._localInputs() });
     // InputManager answers Steam-twin / rumble questions from the manager's units.
     setControllerManager(this.controllerManager);
     // #548 · each player's saved controller colour (Wardrobe) is what the manager
@@ -370,11 +381,13 @@ class Game {
     this.phonePad = installPhonePadUI(this.input, {
       // #908 · Player 1's phone is a lab phone controller bound in place P1 (below).
       onStatus: (s) => this._phoneOneStatus(s),
-      // #909 · away PHONE_ONE_PROMPT_MS: a controller's press now takes Player 1.
-      onPrompt: (on) => { this._phoneOnePrompt = on ? { seen: new Map(), taken: null } : null; },
+      // Lab #196 · the phone's panel closed while the phone was away or the prompt showed: DONE.
+      onDismiss: () => this.controllerManager.dismissHostPrompt(),
       // #908 · Player 1 already has a controller: a phone that scans joins as the next player.
       // #909 · Disconnect with a controller waiting in another place: the prompt, so it can move up.
-      promptAfterDisconnect: () => !slotIn(this.controllerManager, 'P1') && !!this._waitingController(),
+      // Lab #196 · that is the lab's "host left" prompt: the phone's player was the host, and
+      // another player stays (the lab shows it at the next frame; the panel says it at once).
+      promptAfterDisconnect: () => { const m = this.controllerManager; return !slotIn(m, 'P1') && m.players.some((p) => p !== m.host && p.playerControllerSlots.length > 0); },
       openInstead: () => {
         if (!this._p1HasOtherController()) return false;
         this.phonePool?.open({ next: true });
@@ -410,32 +423,29 @@ class Game {
     // #908 · a controller took place P1 while Player 1's phone QR was up and no phone had
     // scanned it yet: that QR would now share Player 1, so the join QR takes its place.
     // #909 · the prompt is up and every team is full: the refused press is a controller for Player 1.
+    // (Lab #196: the lab makes no host of a refused press; Tandemonium's rule moves it into P1.)
     this.controllerManager.on('controller-refused', ({ controller }) => {
-      if (this._phoneOnePrompt && !this._phoneOnePrompt.taken && controller && controller.kind !== 'phone') this._takePlayerOne(controller);
+      const st = this._hostPrompt;
+      if (st && !st.taken && !st.pendingTake && controller && controller.kind !== 'phone') this._takePlayerOne(controller);
     });
+    // Lab #196 · the host prompt is the lab's; Tandemonium adds "and move it into Player 1".
+    this.hostPromptUI = installHostPromptUI({ onDone: () => this.controllerManager.dismissHostPrompt() });
+    this.controllerManager.on('host-prompt-changed', () => this._syncHostPrompt());
+    this.controllerManager.on('host-changed', (e) => this._onHostChanged(e));
     // #909 review: whenever a controller takes P1 while Player 1's phone controller is offered
     // and no phone is on it (its panel open or not), that offer is withdrawn, so a phone never
     // shows "Player 1" while driving nobody. When its panel was up, the join QR takes its place.
     this.controllerManager.on('player-controller-slot-bound', ({ slot }) => {
       const pp = this.phonePad;
       // #909 review · the prompt is up and a controller's press bound it in another place (a pad
-      // that woke with that press, say; its first look is not a press to the poll): that press
-      // takes Player 1. After this event, so the lab has finished the bind.
-      const st0 = this._phoneOnePrompt;
-      if (slot.id !== 'P1' && st0 && !st0.taken && !this._takingP1 && !slotIsPhone(slot) && slot.controller) {
-        const c = slot.controller;
-        queueMicrotask(() => this._takePlayerOne(c));
-        return;
-      }
+      // that woke with that press, say): that press takes Player 1. Lab #196: the lab makes that
+      // player the host ('host-changed' reason 'prompt', after this event) and _onHostChanged
+      // moves it into P1.
       if (slot.id !== 'P1' || slotIsPhone(slot) || !pp || this._takingP1 || pp.connected || pp.status === 'idle') return;
       if (pp.phoneControllerOneOpen) { pp.setPhoneControllerOneOffer(false); return; }   // #848 · the shared QR's Player 1
-      // #909 · the prompt after Disconnect (P1 free): a fresh press bound P1 itself. That ends it.
-      const st = this._phoneOnePrompt;
-      if (st) {
-        pp.close();
-        if (slot.controller) { st.taken = slot.controller; this._phoneOnePrompt = st; } else pp.closePanel?.();
-        return;
-      }
+      // #909 · the prompt after Disconnect (P1 free): a fresh press bound P1 itself. That ends it
+      // (the lab makes it the host; the panel closes once its press is let go).
+      if (this._hostPrompt) { pp.close(); return; }
       const wasOpen = pp.panelOpen;
       pp.closePanel?.();
       pp.close();
@@ -501,7 +511,7 @@ class Game {
     this.cobblesVisual = new CobblesVisual(this.scene);
     this.archIndicator = new ArchIndicator(this.scene);
     this._partnerBikeColor = null;
-    this.recorder = new GameRecorder(this.renderer.domElement, this.input);
+    this.recorder = new GameRecorder(this.renderer.domElement, this.menuInput);   // lab #196 · its preview is a menu: the host's controller
     // #daily-ride-clips · the clip preview's POST GIF TO DISCORD, any ride.
     this.recorder.discordClip = {
       apiBase: API_BASE,
@@ -920,7 +930,7 @@ class Game {
     // a confirm cooldown (_overlayCooldownUntil) so a held A / a just-opened
     // victory screen can't be dismissed instantly.
     this._overlayFocus = new FocusController({
-      input: this.input,
+      input: this.menuInput,   // lab #196 · the host's controller (Player 1's, unless the host is elsewhere)
       orientation: 'vertical',
       canConfirm: () => performance.now() >= this._overlayCooldownUntil,
       // B on an overlay: whatever the screen registered (#459: the Garage's
@@ -985,7 +995,9 @@ class Game {
     this.lobby.padRoom = this.phonePad;
     // #909 review · while the phone-or-controller prompt is up the join screens seat nobody: a
     // press is a controller taking Player 1, not a new Player 2.
-    this.lobby.seatHold = () => !!this._phoneOnePrompt;
+    this.lobby.seatHold = () => !!this._hostPrompt;
+    // Lab #196 · the lobby's menus (its FocusControllers and pad poll) follow the host's controller.
+    this.lobby.setMenuInput(this.menuInput);
     // housetandem-web #37 · time in game on the House Tandem account (signed in only; a ride counts
     // as active, the lobby after 3 minutes without input doesn't), and the lifetime stats' last delta
     // when the page goes away.
@@ -2074,8 +2086,8 @@ class Game {
     // Gamepad button polling to start
     const pollGamepadStart = () => {
       if (this.state !== 'instructions' || started) return;
-      if (this.input.gamepadConnected) {
-        const gp = this.input.getGamepadState();
+      if (this.menuInput.gamepadConnected) {
+        const gp = this.menuInput.getGamepadState();
         if (gp) {
           for (let i = 0; i < gp.buttons.length; i++) {
             if (gp.buttons[i].pressed) {
@@ -2976,44 +2988,89 @@ class Game {
   }
 
   /**
-   * #909 · Player 1's phone has been away PHONE_ONE_PROMPT_MS and the panel asks for a phone
-   * or a controller. A fresh button press on any controller (one Available, or one in another
-   * place: Player 2's moves up) takes Player 1. The first look at a controller only notes what
-   * it holds, so a button already held is not a press. The keyboard never takes Player 1.
-   * Once taken, the panel closes when that controller's buttons are let go (so the press does
-   * not also act on the menu or the pause menu underneath).
-   * @param {any[]} pads
+   * Lab #196 · the host prompt (controller-core 0.16) is the #909 prompt, for any controller.
+   * The lab shows it when the host's controller has been Unavailable for 10 s
+   * (HOST_PROMPT_AFTER_UNAVAILABLE_MS), or when the host left while another player stays, and
+   * ends it when the host's controller comes back, a press takes the role, or DONE. This keeps
+   * the screen in step: a phone host's prompt is Player 1's phone panel with the phone's QR (as
+   * in #909); any other controller's is the host prompt panel (host-prompt-ui).
+   * While a press that took the role is still held, the prompt stays in force here (the join
+   * screens seat nobody, the panel stays up) until it is let go (_pollHostPrompt).
    */
-  _pollPhoneOnePrompt(pads) {
-    const st = this._phoneOnePrompt;
+  _syncHostPrompt() {
+    if (this._takingP1) return;   // our own move into P1: the result is read when it is done
     const mgr = this.controllerManager;
-    const held = (c) => {
-      const gp = c.frame(pads);
-      const on = new Set();
-      (gp && gp.buttons || []).forEach((b, i) => { if (b && b.pressed) on.add(i); });
-      return on;
-    };
-    if (st.taken) {
-      if (held(st.taken).size) return;
-      this._phoneOnePrompt = null;
-      this.phonePad.closePanel?.();
+    const p = mgr.hostPrompt;
+    let st = this._hostPrompt;
+    if (p) {
+      const slot = p.host && p.host.playerControllerSlots[0];
+      const kind = slot ? (slotIsPhone(slot) ? 'phone' : 'controller') : this._lastHost.kind;
+      const place = slot ? slot.id : this._lastHost.place;
+      if (!st || st.taken) st = this._hostPrompt = { kind, reason: p.reason, taken: null, pendingTake: null };
+      st.kind = kind; st.reason = p.reason;
+      if (kind === 'phone') { this.hostPromptUI.hide(); this.phonePad.showHostPrompt?.(); }
+      else this.hostPromptUI.show(p.reason, `Player ${placeNumber(place) || 1}`);
       return;
     }
-    for (const c of mgr.controllers()) {
-      if (c.kind === 'phone' || !c.available) continue;
-      const now = held(c);
-      const before = st.seen.get(c);
-      st.seen.set(c, now);
-      if (!before) continue;   // the first look never counts
-      for (const i of now) if (!before.has(i)) { this._takePlayerOne(c); return; }
-    }
+    if (!st || st.taken || st.pendingTake) return;   // a press took it: the panel goes when it is let go
+    this._hostPrompt = null;
+    this.phonePad.endHostPrompt?.();
+    this.hostPromptUI.hide();
   }
 
   /**
-   * #909 · a controller takes Player 1 from the phone that went away: the phone's kept slot is
-   * unbound, the controller's own slot (Player 2's, say) is unbound so the gap closes, and the
-   * controller is bound in place P1. The phone is then let go (its page says the game stopped
-   * using it; scanning again joins it as the next player, #908).
+   * Lab #196 · the host changed. A press during the host prompt made its controller's player
+   * the host ('prompt'): Tandemonium's own rule (#909) moves that controller into Player 1
+   * (_takePlayerOne), unless it is already there or it is a Versus rider racing (riders are
+   * kept: the rider is the host from its own place).
+   * @param {{host: any, previous: any, reason: string, controller?: any}} e
+   */
+  _onHostChanged({ reason, controller }) {
+    if (this._takingP1) return;
+    const st = this._hostPrompt;
+    if (reason !== 'prompt' || !st || st.taken || st.pendingTake || !controller) return;
+    const slot = this.controllerManager.playerControllerSlotOf(controller);
+    if (slot && slot.id !== 'P1' && !this._versusRiding(slot.id)) {
+      // After the lab has finished this event (it is inside a bind or a frame).
+      st.pendingTake = controller;
+      queueMicrotask(() => {
+        st.pendingTake = null;
+        if (this._hostPrompt !== st) return;
+        this._takePlayerOne(controller);
+        if (!st.taken) this._syncHostPrompt();   // the move was refused: show what the lab says now
+      });
+      return;
+    }
+    // Already Player 1 (a fresh press bound P1 after Disconnect), or a Versus rider: no move.
+    console.log(`[host] ${slot ? slot.id : 'a controller'} took the host from the prompt${slot && slot.id !== 'P1' ? ' (a Versus rider: stays in its place)' : ''}`);
+    st.taken = controller;
+  }
+
+  /**
+   * #909 · lab #196: once a press took the host, the prompt's panel closes when that
+   * controller's buttons are let go (so the press does not also act on the menu or the pause
+   * menu underneath). Who takes the role is the lab's (core reads the presses: a fresh press on
+   * any controller that is not a phone; the keyboard never takes it).
+   * @param {any[]} pads
+   */
+  _pollHostPrompt(pads) {
+    const st = this._hostPrompt;
+    if (!st.taken) return;
+    const gp = st.taken.frame ? st.taken.frame(pads) : null;
+    if (gp && (gp.buttons || []).some((b) => b && b.pressed)) return;
+    this._hostPrompt = null;
+    this.phonePad.endHostPrompt?.();
+    this.phonePad.closePanel?.();
+    this.hostPromptUI.hide();
+    if (this.controllerManager.hostPrompt) this._syncHostPrompt();   // a new prompt meanwhile
+  }
+
+  /**
+   * #909 · a controller takes Player 1 from the host's controller that went away (a phone, or
+   * lab #196 any controller): the host's kept slot in P1 is unbound, the controller's own slot
+   * (Player 2's, say) is unbound so the gap closes, and the controller is bound in place P1 and
+   * is the host. A phone is then let go (its page says the game stopped using it; scanning
+   * again joins it as the next player, #908).
    *
    * Owner, #909 review: ANY controller's press takes Player 1, a seated or riding Player 2's
    * too. Player 2's seat empties (in the lobby: the host step or the Versus screen), and a
@@ -3024,7 +3081,7 @@ class Game {
    */
   _takePlayerOne(c) {
     const mgr = this.controllerManager;
-    const st = this._phoneOnePrompt;
+    const st = this._hostPrompt;
     if (!st || st.taken || !c) return;
     const from = mgr.playerControllerSlotOf(c);
     const fromId = from ? from.id : null;
@@ -3033,19 +3090,22 @@ class Game {
     // #909 review · only an active co-op ride (counting down, riding or paused) ends; on the
     // victory, game-over and instructions screens the controller just moves up.
     const coopRide = !!(fromId && this.inputP2 && this.inputP2.slotId === fromId && this._rideActive());
-    // Our own binds: the bound-event listener skips them.
+    // Our own binds: the bound-event and host listeners skip them.
     const onBind = (fn) => { const was = this._takingP1; this._takingP1 = true; try { return fn(); } finally { this._takingP1 = was; } };
     const { slot, restore } = moveControllerToPlace(mgr, c, 'P1', { how: 'press', onBind });
-    // Refused: the phone is back in P1 at once; the controller goes back in its place when the
+    // Refused: a phone is back in P1 at once; the controller goes back in its place when the
     // lab next allows it (the frame loop calls restore; the lobby seat it held never got up).
     if (restore) this._p1Restore = restore;
-    console.log(`[phone] a controller took Player 1 from the phone that went away${fromId ? ` (moved up from ${fromId})` : ''}: ${slot ? 'bound in P1' : 'bind refused, slots restored' + (restore ? ' (its own on the next frame)' : '')}${slot && coopRide ? ', the co-op ride ends' : ''}`);
+    console.log(`[host] a controller took Player 1 from the host's ${st.kind} that went away${fromId ? ` (moved up from ${fromId})` : ''}: ${slot ? 'bound in P1' : 'bind refused, slots restored' + (restore ? ' (its own on the next frame)' : '')}${slot && coopRide ? ', the co-op ride ends' : ''}`);
     if (!slot) return;
+    // The controller that took the role leads from Player 1 (the lab already made P1's new
+    // player the host when it joined; this only makes sure).
+    if (mgr.host !== slot.player) onBind(() => mgr.setHost(slot.player));
     // Whoever the lobby seated with the place it left gets up: that seat is empty now.
     if (fromId) this._emptySeatOf(fromId);
     st.taken = c;
-    this.phonePad.close();   // status 'idle': the phone controller goes, the prompt ends
-    this._phoneOnePrompt = st;   // keep waiting for the press to be let go before the panel closes
+    if (this.phonePad.status !== 'idle') this.phonePad.close();   // status 'idle': Player 1's phone goes, its prompt ends
+    this._hostPrompt = st;   // keep waiting for the press to be let go before the panel closes
     // The co-op ride lost its Player 2 to Player 1's seat: it ends as END RIDE does (an open
     // Map Tourist ride gets its end screen first), back to the lobby. Its ride analytics close
     // with the generic 'lobby' reason (not END RIDE's 'lobby_button': no button was pressed).
@@ -3054,6 +3114,18 @@ class Game {
       if (this._touristEndOnLeave()) return;
       this._returnToLobby();
     }, 0);
+  }
+
+  /** Lab #196 · every local InputManager with a place besides Player 1's (the menus may read the host's). */
+  _localInputs() {
+    const lb = this.lobby;
+    const out = [this.inputP2];
+    if (lb) {
+      out.push(lb._localP2InputManager);
+      for (const p of lb._versusPlayers || []) out.push(p.input);
+    }
+    for (const rig of this.versusRigs || []) for (const m of rig.members || []) out.push(m.input);
+    return out.filter((i) => i && i !== this.input);
   }
 
   /** #909 · a ride is on: counting down, riding, or paused mid-ride. */
@@ -3076,17 +3148,6 @@ class Game {
     return false;
   }
 
-  /** #909 · a controller (not a phone) here in a place other than P1 (a Versus rider's aside). */
-  _waitingController() {
-    const mgr = this.controllerManager;
-    for (const c of mgr.controllers()) {
-      if (c.kind === 'phone' || !c.available) continue;
-      const s = mgr.playerControllerSlotOf(c);
-      if (s && s.id !== 'P1' && !this._versusRiding(s.id)) return c;
-    }
-    return null;
-  }
-
   /** #908 · place P1 holds a controller that is not a phone (here, or kept while it is away). */
   _p1HasOtherController() {
     const slot = slotIn(this.controllerManager, 'P1');
@@ -3095,7 +3156,7 @@ class Game {
 
   /** A phone QR panel (Player 1's or the join panel, #562) is on top. */
   _phonePanelOpen() {
-    return !!((this.phonePad && this.phonePad.panelOpen) || (this.phonePool && this.phonePool.panelOpen));
+    return !!((this.phonePad && this.phonePad.panelOpen) || (this.phonePool && this.phonePool.panelOpen) || (this.hostPromptUI && this.hostPromptUI.panelOpen));
   }
 
   _onTimerExpired() {
@@ -3589,7 +3650,7 @@ class Game {
     document.getElementById('disconnect-overlay').style.display = 'none';
     this._clearOverlayButtons();
     this._freezeClock(false);
-    this._overlayFocus.input = this.input;
+    this._overlayFocus.input = this.menuInput;
     if (this._partnerPaused) this._showPartnerPause();   // the partner is still paused
     this._overlayFocus.reprime();
     // A button held to resume isn't a pedal stroke.
@@ -6941,7 +7002,7 @@ class Game {
       this.input = this._takeoverSaved.input;
       this.balanceCtrl = this._takeoverSaved.balanceCtrl;
       this._takeoverSaved = null;
-      this._overlayFocus.input = this.input;
+      this._overlayFocus.input = this.menuInput;
     }
     this._payoutAbandon();   // #400 D4: an abandoned ride still pays its distance
     this._closeRideAnalytics('lobby');   // #887: (a no-op when a button already ended it)
@@ -8006,8 +8067,9 @@ class Game {
   }
 
   _pollStartButton() {
-    if (!this.input.gamepadConnected) return;
-    const gp = this.input.getGamepadState();
+    // Lab #196 · Start / View (pause, the clip) are the game's: the host's controller.
+    if (!this.menuInput.gamepadConnected) return;
+    const gp = this.menuInput.getGamepadState();
     if (!gp) return;
 
     const start = gp.buttons[9] && gp.buttons[9].pressed;
@@ -8451,7 +8513,7 @@ class Game {
     if (this._phonePanelOpen()) { this._overlayAfterPanel = true; return; }
     if (this._overlayAfterPanel) { this._overlayAfterPanel = false; this._overlayFocus.reprime(); }
     // #517: the right stick scrolls whatever is open (Settings, a long result screen).
-    const gp = this.input.gamepadConnected ? this.input.getGamepadState() : null;
+    const gp = this.menuInput.gamepadConnected ? this.menuInput.getGamepadState() : null;
     if (gp) scrollWithStick(this._overlayScrollBox(), gp.axes[3]);
     this._overlayFocus.poll();
   }
@@ -8872,7 +8934,7 @@ class Game {
     this._slotsUnboundThisFrame.length = 0;
     mgr.ingestFrame(pads, performance.now());
     if (this._p1Restore && this._p1Restore()) this._p1Restore = null;   // #909 · a refused move up, undone
-    if (this._phoneOnePrompt) this._pollPhoneOnePrompt(pads);   // #909
+    if (this._hostPrompt) this._pollHostPrompt(pads);   // #909, lab #196
     if (this.state === 'lobby') {
       for (const slot of mgr.playerControllerSlots) {
         const c = slot.controller;

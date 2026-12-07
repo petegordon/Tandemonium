@@ -11,6 +11,7 @@
 
 import { PhonePadHost } from './phone-pad-host.js';
 import qrcode from '../../shared/ui/third_party/qrcode-generator.js';   // #424: vendored, no CDN
+import { HOST_PROMPT_AFTER_UNAVAILABLE_MS } from '../../shared/manager.js';
 
 const STATUS_TEXT = {
   idle: '',
@@ -57,8 +58,10 @@ const NOTE_MS = 4000;
  * #909 · how long Player 1's phone may be away before the panel asks for a phone or a
  * controller (a controller's press then takes Player 1, see game.js _takePlayerOne).
  * Until then nothing changes: the phone's slot is kept and a press binds the next place.
+ * Lab #196: this is the lab's host prompt, so the time is the lab's one constant and the
+ * lab decides when (game.js _syncHostPrompt calls showHostPrompt / endHostPrompt).
  */
-export const PHONE_ONE_PROMPT_MS = 10000;
+export const PHONE_ONE_PROMPT_MS = HOST_PROMPT_AFTER_UNAVAILABLE_MS;
 
 /** #909 · what the panel says once that time is up. */
 export const PHONE_ONE_PROMPT_TEXT = 'Player 1’s phone disconnected. Connect your phone again, or press a button on a controller to play as Player 1.';
@@ -67,10 +70,11 @@ export const PHONE_ONE_PROMPT_TEXT = 'Player 1’s phone disconnected. Connect y
  * Wire the mode-screen button to a phone controller for `input` (Player 1).
  * @param {import('../input-manager.js').InputManager} input
  * @param {{onDrop?: () => void, onReturn?: () => void, onPause?: () => void, onTakeover?: () => void,
- *   onStatus?: (s: string) => void, openInstead?: () => boolean, onPrompt?: (on: boolean) => void,
+ *   onStatus?: (s: string) => void, openInstead?: () => boolean, onDismiss?: () => void,
  *   promptAfterDisconnect?: () => boolean}} [hooks]
- *   onPrompt: #909 · the phone has been away PHONE_ONE_PROMPT_MS, or was let go while another
- *   controller waits to take Player 1 (true), or that ended (false).
+ *   onDismiss: lab #196 · the player closed the panel (DONE, Escape, B / Start, a click outside)
+ *   while the phone was away or the prompt showed, or the game closed it during the prompt:
+ *   the game dismisses the lab's host prompt (no press takes Player 1 after that).
  *   promptAfterDisconnect: #909 · asked after Disconnect: true when the prompt should show
  *   (a controller is in another place and may move up to Player 1).
  *   onStatus: the phone controller's status, after the panel's own handling.
@@ -118,11 +122,10 @@ export function installPhonePadUI(input, hooks = {}) {
   const titleEl = /** @type {HTMLElement} */ (panel.querySelector('#ppp-title'));
   let dropped = false;
   const DROP_TEXT = 'Open the controller page on your phone again (it reconnects by itself), or scan the code.';
-  // #909 · the phone-or-controller prompt: a timer from the drop, then the prompt itself.
-  let promptTimer = 0;
+  // #909 · the phone-or-controller prompt. Lab #196: it is the lab's host prompt; the game
+  // shows and ends it (showHostPrompt / endHostPrompt) when the lab says.
   let prompt = false;
   const endPrompt = () => {
-    clearTimeout(promptTimer); promptTimer = 0;
     if (!prompt) return;
     prompt = false;
     panel.classList.remove('prompt');
@@ -135,17 +138,15 @@ export function installPhonePadUI(input, hooks = {}) {
       titleEl.textContent = '📱 PHONE AS CONTROLLER';
       statusEl.textContent = STATUS_TEXT[host.status] || '';
     }
-    hooks.onPrompt?.(false);
   };
   /** @param {boolean} [now]  right after Disconnect (no phone away, no timer) (#909) */
   const showPrompt = (now = false) => {
-    promptTimer = 0;
     if ((!dropped && !now) || prompt) return;
     prompt = true;
     panel.classList.add('prompt');
+    if (!dropped) titleEl.textContent = '📱 PHONE DISCONNECTED';
     open();
     statusEl.textContent = PHONE_ONE_PROMPT_TEXT;
-    hooks.onPrompt?.(true);
   };
   const host = new PhonePadHost({
     input,
@@ -156,8 +157,6 @@ export function installPhonePadUI(input, hooks = {}) {
       titleEl.textContent = '📱 PHONE DISCONNECTED';
       open();
       statusEl.textContent = DROP_TEXT;
-      clearTimeout(promptTimer);
-      promptTimer = window.setTimeout(showPrompt, PHONE_ONE_PROMPT_MS);
       hooks.onDrop?.();
     },
     onReturn: () => {
@@ -228,14 +227,15 @@ export function installPhonePadUI(input, hooks = {}) {
   // after the phone connects and drops again.
   const close = () => {
     panel.classList.remove('open'); host.panelOpen = false;
-    if (prompt) endPrompt();
+    if (prompt) { endPrompt(); hooks.onDismiss?.(); }
   };
   // #909 (owner): the player closing the panel (DONE, Escape, B/Start, a click outside) also
   // cancels the prompt still to come: in the first 10 s after the drop the timer is cleared,
   // so no prompt pops up later (nor over the pause menu). P1 stays kept for the phone.
   const dismiss = () => {
-    clearTimeout(promptTimer); promptTimer = 0;
+    const wasPrompt = prompt;
     close();
+    if (!wasPrompt && dropped) hooks.onDismiss?.();   // in the first 10 s: the lab's prompt to come is cancelled
   };
 
   // A gamepad (or a TV remote) has no Escape key: B or Start closes the
@@ -287,6 +287,10 @@ export function installPhonePadUI(input, hooks = {}) {
   /** @type {any} */ (window).__phonePad = host;   // smoke-test hook
   /** #908 · close the panel (the game shows the join QR in its place). */
   /** @type {any} */ (host).closePanel = close;
+  /** Lab #196 · the lab's host prompt shows for Player 1's phone: the panel says so (with the phone's QR). */
+  /** @type {any} */ (host).showHostPrompt = () => showPrompt(true);
+  /** Lab #196 · the lab's host prompt ended (the phone back, a press took the role, DONE). */
+  /** @type {any} */ (host).endHostPrompt = endPrompt;
   /** #909 · the phone-or-controller prompt is up (smoke-test hook too). */
   Object.defineProperty(host, 'promptShown', { get: () => prompt && panel.classList.contains('open') });
   /** #909 · the prompt is in force (the join screens seat nobody meanwhile). */

@@ -331,7 +331,7 @@ try {
     await sleep(Math.max(0, 3000 - (Date.now() - t0)));
     await clickId(pg, 'btn-ppp-done');
     await sleep(Math.max(0, 11500 - (Date.now() - t0)));
-    const st = await pg.evaluate(() => ({ prompt: !!window.__phonePad.promptShown, active: !!window.__phonePad.promptActive, held: !!window._game._phoneOnePrompt,
+    const st = await pg.evaluate(() => ({ prompt: !!window.__phonePad.promptShown, active: !!window.__phonePad.promptActive, held: !!window._game._hostPrompt,
       panel: document.getElementById('phone-pad-panel').classList.contains('open'), status: window.__phonePad.status, state: window._game.state, paused: !!window._game._pause }));
     check(!st.prompt && !st.active && !st.held && !st.panel && st.status !== 'idle' && JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:phone']),
       `MC-15c ${where}: DONE at 3 s: no prompt at 11 s, the phone is not let go, P1 stays kept for it`, { places: await placesOf(pg), ...st });
@@ -349,7 +349,7 @@ try {
     await promptTiming(pg, t0, 'lobby, DONE');
     await clickId(pg, 'btn-ppp-done');
     await sleep(400);
-    const done = await pg.evaluate(() => ({ prompt: !!window.__phonePad.promptShown, active: !!window.__phonePad.promptActive, held: !!window._game._phoneOnePrompt,
+    const done = await pg.evaluate(() => ({ prompt: !!window.__phonePad.promptShown, active: !!window.__phonePad.promptActive, held: !!window._game._hostPrompt,
       panel: document.getElementById('phone-pad-panel').classList.contains('open'), status: window.__phonePad.status }));
     check(!done.prompt && !done.active && !done.held && !done.panel && done.status !== 'idle' && JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:phone']),
       'MC-15c DONE: the prompt ends, the phone is not let go, P1 stays kept for it', { places: await placesOf(pg), ...done });

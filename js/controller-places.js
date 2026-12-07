@@ -149,13 +149,27 @@ export const bindFirstAvailableGamepadIn = (mgr, id, pads, opts) =>
   bindIn(mgr, id, (p) => mgr.bindPlayerControllerSlotToFirstAvailableGamepad(p, pads), opts);
 
 /**
+ * Is the slot's controller Available? (False for no slot, and while it is kept for an
+ * Unavailable controller.)
+ */
+export function slotControllerAvailable(slot) {
+  if (!slot || !slot.exists) return false;
+  const c = slot.controller;
+  return !c || c.available !== false;
+}
+
+/**
  * #909 · move controller `c` into place `to`, putting out the phone controller held there.
+ * Lab #196: or any controller kept there while it is Unavailable (the host prompt is for
+ * any controller: a DualSense that disconnected, a Steam Controller switched off).
  * A controller has one slot at a time, so its own slot (if any) is unbound first, then the
- * phone's, then `c` is bound in `to`. Nothing is unbound when the move cannot work: `to`
- * holds a controller that is not a phone, or waits for its last controller to be seen idle.
+ * one in `to`, then `c` is bound in `to`. Nothing is unbound when the move cannot work: `to`
+ * holds an Available controller that is not a phone, or waits for its last controller to be
+ * seen idle.
  *
- * If the lab still refuses the bind, what was unbound goes back: the phone at once (a phone
- * place never waits for idle), and `c` into the place it left. The lab binds nothing in that
+ * If the lab still refuses the bind, what was unbound goes back: a phone at once (a phone
+ * place never waits for idle; an Unavailable pad cannot be bound again until it comes back,
+ * a free controller then), and `c` into the place it left. The lab binds nothing in that
  * place until its idle check has run on a frame (the press that left a place cannot take it
  * back at once), so `restore` is returned: call it each frame until it returns true. It returns true once `c`
  * is back (or has a slot again, or is gone).
@@ -170,8 +184,8 @@ export function moveControllerToPlace(mgr, c, to, { how = 'press', onBind = (fn)
   const from = mgr && c ? mgr.playerControllerSlotOf(c) : null;
   const fromId = from ? from.id : null;
   const there = slotIn(mgr, to);
-  if (!mgr || !c || fromId === to || (there && !slotIsPhone(there)) || placeAwaitsIdle(mgr, to)) return { slot: null, fromId, restore: null };
-  const phone = there ? there.controller : null;
+  if (!mgr || !c || fromId === to || (there && !slotIsPhone(there) && slotControllerAvailable(there)) || placeAwaitsIdle(mgr, to)) return { slot: null, fromId, restore: null };
+  const phone = there && slotIsPhone(there) ? there.controller : null;
   return onBind(() => {
     if (from) mgr.unbindPlayerControllerSlot(from, { reason: 'game', cooldown: false });
     if (there) mgr.unbindPlayerControllerSlot(there, { reason: 'game', cooldown: false });

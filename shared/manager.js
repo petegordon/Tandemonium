@@ -823,6 +823,10 @@ class Place {
   _unbind(reason = 'game') {
     if (this._pcs && !this._pcs._controller) void this._pcs.controller;   // remember what it held
     const heldPhone = !!this._phone;
+    // 0.16 (lab #196) · nor on a controller that is gone (its slot kept while it is
+    // disconnected): nothing on it can be held, and it is not here to be seen idle. A game
+    // putting another controller in that place (the host prompt) can bind it at once.
+    const wasGone = this.state === 'bound-gone';
     this._unboundReason = reason;
     this._returningHid = null;
     this._goneAt = null;
@@ -838,7 +842,7 @@ class Place {
     // cleanly. We also don't reset the synthetic buttons (the manager
     // handles that in the unbind path).
     // Nothing core reads can still be held on a phone controller: no wait for idle.
-    this._awaitingIdle = !heldPhone;
+    this._awaitingIdle = !heldPhone && !wasGone;
     this._emitUnbound();
   }
 

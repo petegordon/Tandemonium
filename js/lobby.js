@@ -182,6 +182,9 @@ export class Lobby {
     this.onLocalReady = onLocalReady;
     this.onVersusReady = onVersusReady;
     this.input = input; // P1 InputManager (slot-bound via ControllerManager)
+    // Lab #196 · what the menus read: the host's controller (Game.menuInput, set by setMenuInput).
+    // Player 1's input until then, and whenever the host is Player 1 (nearly always).
+    this.menuInput = input;
     this.controllerManager = controllerManager; // shared with Game
     // Teams live in the lab (controller-core 0.12, lab #176): see _beginVersusTeams.
     this._versusLab = false;
@@ -2001,7 +2004,7 @@ export class Lobby {
   _refreshTouristFocus(reset) {
     if (this._currentStep !== this.touristStep) return;
     this._syncTouristOsk();
-    if (!this.input || !this.input.gamepadConnected) return;
+    if (!this.menuInput || !this.menuInput.gamepadConnected) return;
     const items = this._touristFocusables();
     this._wireTouristNav();
     this._modeColumns[1] = items;
@@ -2649,7 +2652,7 @@ export class Lobby {
       // Refresh items (new cards) while PRESERVING the current focus — don't
       // reset to the step default, which would jump focus off a toggle the
       // user just pressed (e.g. ALL/gyro rebuilds the cards). (#318)
-      if (this.input && this.input.gamepadConnected) {
+      if (this.menuInput && this.menuInput.gamepadConnected) {
         this._stepFocus.refreshSpatial(this._stepNavItems());
       }
     }
@@ -5165,8 +5168,8 @@ export class Lobby {
       this._fixedBackBtn.style.visibility = 'hidden';
       // Re-prime edge-detect flags so a held button from connection
       // doesn't immediately fire a click in _pollGamepadNav.
-      if (this.input && this.input.gamepadConnected) {
-        const gp = this.input.getGamepadState();
+      if (this.menuInput && this.menuInput.gamepadConnected) {
+        const gp = this.menuInput.getGamepadState();
         if (gp) {
           const btns = this._gpButtons(gp);
           this._gpPrevA = btns.a;
@@ -8611,8 +8614,8 @@ export class Lobby {
     this._gpPrevRight = false;
     this._gpPrevLB = false;
     this._gpPrevRB = false;
-    if (this.input && this.input.gamepadConnected) {
-      const gp = this.input.getGamepadState();
+    if (this.menuInput && this.menuInput.gamepadConnected) {
+      const gp = this.menuInput.getGamepadState();
       if (gp) {
         this._gpPrevUp = (gp.buttons[12] && gp.buttons[12].pressed) || gp.axes[1] < -0.5;
         this._gpPrevDown = (gp.buttons[13] && gp.buttons[13].pressed) || gp.axes[1] > 0.5;
@@ -8763,6 +8766,17 @@ export class Lobby {
    * — up/down/left/right move to the nearest on-screen focusable, A confirms,
    * B backs out). (#318)
    */
+  /**
+   * Lab #196 · the menus follow the host's controller: the step and modal FocusControllers and
+   * the pad poll read `input` (Game.menuInput) in place of Player 1's InputManager.
+   * @param {any} input
+   */
+  setMenuInput(input) {
+    this.menuInput = input || this.input;
+    if (this._stepFocus) this._stepFocus.input = this.menuInput;
+    if (this._modalFocus) this._modalFocus.input = this.menuInput;
+  }
+
   _pollGamepadNav() {
     // Bar label / glyph family / an open Controls sheet: a few times a second is plenty.
     const nowSync = performance.now();
@@ -8788,7 +8802,9 @@ export class Lobby {
     // Player 1 is on a pad: the host join monitor does not tick on after the seat fills).
     if (this._currentStep === this.hostStep) this._pollSeatedP2Wardrobe();
 
-    if (!this.input || !this.input.gamepadConnected) return;
+    // Lab #196 · only the host's controller drives the menus (Player 1's, unless the host is elsewhere).
+    const menu = this.menuInput || this.input;
+    if (!menu || !menu.gamepadConnected) return;
 
     // ...or while the phone QR panel is on top (it takes B / Start itself);
     // the next frame here re-primes, so the closing press isn't reused.
@@ -8805,7 +8821,7 @@ export class Lobby {
       this._showSpinners(true);
     }
 
-    const gp = this.input.getGamepadState();
+    const gp = menu.getGamepadState();
     if (!gp) return;
 
     // D-pad up (button 12) or left stick up (axis 1 < -0.5)
@@ -9107,7 +9123,7 @@ export class Lobby {
    */
   _refreshJoinKeypadFocus() {
     if (this._currentStep !== this.joinStep || !document.getElementById('join-tv')?.classList.contains('on')) return;
-    if (!this.input || !this.input.gamepadConnected) return;
+    if (!this.menuInput || !this.menuInput.gamepadConnected) return;
     const { centerItems } = this._stepSpatialCenterItems(this.joinStep);
     this._modeColumns[1] = centerItems;
     const items = this._stepNavItems();
@@ -9133,7 +9149,7 @@ export class Lobby {
 
   _applyStepSpatialFocus(step) {
     if (!step) return;
-    if (this.input && this.input.gamepadConnected) {
+    if (this.menuInput && this.menuInput.gamepadConnected) {
       const { centerItems, waitBtns } = this._stepSpatialCenterItems(step);
       this._modeColumns[1] = centerItems;
       const waitFocus = waitBtns.find((b) => b.getAttribute('variant') === 'accent');
