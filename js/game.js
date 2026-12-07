@@ -3030,7 +3030,9 @@ class Game {
     const fromId = from ? from.id : null;
     if (fromId === 'P1') return;
     if (fromId && this._versusRiding(fromId)) return;
-    const coopRide = !!(fromId && this.inputP2 && this.inputP2.slotId === fromId && this.state !== 'lobby');
+    // #909 review · only an active co-op ride (counting down, riding or paused) ends; on the
+    // victory, game-over and instructions screens the controller just moves up.
+    const coopRide = !!(fromId && this.inputP2 && this.inputP2.slotId === fromId && this._rideActive());
     // Our own binds: the bound-event listener skips them.
     const onBind = (fn) => { const was = this._takingP1; this._takingP1 = true; try { return fn(); } finally { this._takingP1 = was; } };
     const { slot, restore } = moveControllerToPlace(mgr, c, 'P1', { how: 'press', onBind });
@@ -3044,8 +3046,19 @@ class Game {
     st.taken = c;
     this.phonePad.close();   // status 'idle': the phone controller goes, the prompt ends
     this._phoneOnePrompt = st;   // keep waiting for the press to be let go before the panel closes
-    // The co-op ride lost its Player 2 to Player 1's seat: back to the lobby, as END RIDE.
-    if (coopRide) setTimeout(() => { if (this.state !== 'lobby') this._returnToLobby(); }, 0);
+    // The co-op ride lost its Player 2 to Player 1's seat: it ends as END RIDE does (an open
+    // Map Tourist ride gets its end screen first), back to the lobby. Its ride analytics close
+    // with the generic 'lobby' reason (not END RIDE's 'lobby_button': no button was pressed).
+    if (coopRide) setTimeout(() => {
+      if (!this._rideActive()) return;
+      if (this._touristEndOnLeave()) return;
+      this._returnToLobby();
+    }, 0);
+  }
+
+  /** #909 · a ride is on: counting down, riding, or paused mid-ride. */
+  _rideActive() {
+    return this.state === 'playing' || this.state === 'countdown';
   }
 
   /** #909 · the lobby seat (co-op Player 2, or a Versus seat) held with place `id` gets up. */
