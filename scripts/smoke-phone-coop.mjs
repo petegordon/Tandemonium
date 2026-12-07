@@ -307,6 +307,18 @@ try {
     await pg.close();
   }
 
+  console.log('MC-15c lobby: a pad seen idle first, then pressed (unbound), takes Player 1');
+  {
+    const { pg, pp, ph } = await pairedGame({ viewport: { width: 960, height: 600 } });
+    const t0 = await dropPhone(pg, ph);
+    await promptTiming(pg, t0, 'lobby, idle pad');
+    const pad = await pp.plug('dualsense');
+    await sleep(800);
+    check(JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:phone']) && await promptUp(pg), 'MC-15c lobby, idle pad: connected and seen idle, it is in no place yet (the prompt stays)', await placesOf(pg));
+    await pressTakesP1(pg, pp, pad, 'lobby, idle pad');
+    await pg.close();
+  }
+
   console.log('MC-15c lobby: DONE ends the prompt; a later press does not take Player 1');
   {
     const { pg, ph } = await pairedGame({ viewport: { width: 960, height: 600 } });
