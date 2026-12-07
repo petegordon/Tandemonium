@@ -24,10 +24,15 @@
 // slot; 'joined', 'seated' and 'ready' are slotted ('seated' / 'ready' also
 // have a position). Both shapes are read; `slotted` wins when a row has both.
 //
-// Wording. The kit knows slots and nothing about a game's positions, so by
-// default it says "2 of 4 slots taken", "slots full", SLOTTED and AVAILABLE,
-// and a place is taken by every slotted row. A game with positions passes its
-// own words through `labels`:
+// Wording. The kit knows slots and nothing about a game's positions, so for
+// rows in the new shape (a boolean `slotted`, what controller-core 0.11
+// sends) it says by default "2 of 4 slots taken", "slots full", SLOTTED and
+// AVAILABLE, and a place is taken by every slotted row. Rows in the older
+// shape only (`state`, no `slotted`) get exactly the 0.6 words and counting
+// by default: "1 of 2 seats taken" (seated and ready rows), "seats full",
+// "joined · ✕ take a seat", CONNECTED, JOINED, and JOINED + SEATED / READY,
+// so a page that has not moved sees no change. A game with positions passes
+// its own words through `labels` (that also replaces the older defaults):
 //
 //   roster.labels = { slots: 'seats', slotted: 'JOINED', positioned: 'SEATED', takePosition: 'take a seat' };
 //
@@ -90,6 +95,16 @@ import { personTag } from './uf-person.js';
 const CONNECTION = { usb: 'USB', bluetooth: 'Bluetooth', puck: 'Puck', webhid: 'WebHID', gamepad: 'Gamepad', keyboard: 'Keys' };
 /** @type {Required<RosterLabels>} */
 const DEFAULT_LABELS = { slots: 'slots', slotted: 'SLOTTED', available: 'AVAILABLE', positioned: '', ready: 'READY', unavailable: 'Unavailable', takePosition: '' };
+/**
+ * The 0.6 words, the default for rows in the older shape only (`state` and no
+ * boolean `slotted`) while no `labels` are set. Places are counted by
+ * position, and the list keeps 0.6's JOINED + SEATED chips.
+ * @type {Required<RosterLabels>}
+ */
+const OLDER_LABELS = { slots: 'seats', slotted: 'JOINED', available: 'CONNECTED', positioned: 'SEATED', ready: 'READY', unavailable: 'Unavailable', takePosition: 'take a seat' };
+
+/** Rows in the older shape only: some carry `state`, none a boolean `slotted`. @param {RosterRow[]} rows */
+const olderShape = (rows) => rows.some((r) => !!r.state) && !rows.some((r) => typeof r.slotted === 'boolean');
 
 /** The game's position for the row's player (`seat` is the older field name). @param {RosterRow} r */
 const positionOf = (r) => r.position || r.seat || null;
@@ -161,6 +176,10 @@ export class UfControllerRoster extends UfElement {
 
   /** @type {RosterRow[]} */ #rows = [];
   /** @type {Required<RosterLabels>} */ #labels = { ...DEFAULT_LABELS };
+  /** Did the page set `labels`? Until it does, the defaults follow the rows' shape. */
+  #labelsSet = false;
+  /** The last non-empty rows were in the older shape only (kept while the list is empty). */
+  #older = false;
   #sig = '';
   #wired = false;
 
@@ -181,29 +200,40 @@ export class UfControllerRoster extends UfElement {
   /** @param {RosterRow[]} v */
   set rows(v) {
     this.#rows = Array.isArray(v) ? v : [];
-    const sig = this.#rows.map((r) => [r.key, r.shortName || r.name, slottedOf(r), r.available !== false, hasPosition(r), readyOf(r), r.player, positionOf(r)?.label, positionOf(r)?.tone, positionOf(r)?.team, positionOf(r)?.role, r.glyphFamily, r.swapAB, r.connection, r.detail, r.person && [r.person.name, r.person.pic, r.person.source].join(',')].join('|')).join('~');
+    if (this.#rows.length) this.#older = olderShape(this.#rows);
+    const sig = (this.#older ? 'older~' : '') + this.#rows.map((r) => [r.key, r.shortName || r.name, slottedOf(r), r.available !== false, hasPosition(r), readyOf(r), r.player, positionOf(r)?.label, positionOf(r)?.tone, positionOf(r)?.team, positionOf(r)?.role, r.glyphFamily, r.swapAB, r.connection, r.detail, r.person && [r.person.name, r.person.pic, r.person.source].join(',')].join('|')).join('~');
     if (sig !== this.#sig) { this.#sig = sig; this.requestUpdate(); }
     else this.#patchDots();
   }
 
   /**
-   * The words to print (see RosterLabels). Set the ones that differ; the rest
-   * keep the slot words. A game with seats:
+   * The words in effect (see RosterLabels). Set the ones that differ; the rest
+   * keep the slot words. Until a page sets them, rows in the older shape only
+   * get the 0.6 words (OLDER_LABELS). `null` goes back to those defaults. A
+   * game with seats:
    * `{ slots: 'seats', slotted: 'JOINED', positioned: 'SEATED', takePosition: 'take a seat' }`.
    * @returns {Required<RosterLabels>}
    */
-  get labels() { return { ...this.#labels }; }
+  get labels() { return { ...this.#words() }; }
   /** @param {RosterLabels|null|undefined} v */
   set labels(v) {
+    const set = !!v;
     /** @type {Record<string, string>} */ const next = { ...DEFAULT_LABELS };
     for (const k of Object.keys(DEFAULT_LABELS)) { const s = v && /** @type {Record<string, unknown>} */ (v)[k]; if (typeof s === 'string') next[k] = s; }
-    if (Object.keys(next).every((k) => next[k] === /** @type {Record<string, string>} */ (this.#labels)[k])) return;
+    if (set === this.#labelsSet && Object.keys(next).every((k) => next[k] === /** @type {Record<string, string>} */ (this.#labels)[k])) return;
+    this.#labelsSet = set;
     this.#labels = /** @type {Required<RosterLabels>} */ (next);
     this.requestUpdate();
   }
 
+  /** The 0.6 wording and counting are in effect: no labels set, and rows in the older shape only. */
+  #isLegacy() { return !this.#labelsSet && this.#older; }
+
+  /** @returns {Required<RosterLabels>} */
+  #words() { return this.#isLegacy() ? OLDER_LABELS : this.#labels; }
+
   /** Has this row taken a place? Every slotted row has; with labels.takePosition, only one that has a position. @param {RosterRow} r */
-  #placed(r) { return this.#labels.takePosition ? hasPosition(r) : slottedOf(r); }
+  #placed(r) { return this.#words().takePosition ? hasPosition(r) : slottedOf(r); }
 
   /** Places taken: slotted rows (with labels.takePosition: rows whose player has a position). */
   get taken() { return this.#rows.filter((r) => this.#placed(r)).length; }
@@ -238,14 +268,14 @@ export class UfControllerRoster extends UfElement {
   render() {
     const rows = this.#rows;
     const head = `<div class="ucr-head"><b>${esc(this.heading)} · ${rows.length}</b>` +
-      (this.capacity > 0 ? `<span>${this.taken} of ${this.capacity} ${esc(this.#labels.slots)} taken</span>` : '') + `</div>`;
+      (this.capacity > 0 ? `<span>${this.taken} of ${this.capacity} ${esc(this.#words().slots)} taken</span>` : '') + `</div>`;
     if (!rows.length) return head + `<div class="ucr-empty">No controllers yet: press a button on one, or connect it.</div>`;
     return head + (this.variant === 'list' ? this.#list(rows) : this.#strip(rows));
   }
 
   /** @param {RosterRow[]} rows */
   #strip(rows) {
-    const full = this.full, L = this.#labels;
+    const full = this.full, L = this.#words();
     const ordered = [...rows].sort((a, b) => (this.#placed(a) ? 0 : 1) - (this.#placed(b) ? 0 : 1) || (a.player ?? 99) - (b.player ?? 99));
     const chips = ordered.map((r) => {
       const name = esc(r.shortName || r.name || 'Controller');
@@ -265,12 +295,19 @@ export class UfControllerRoster extends UfElement {
   /** @param {RosterRow[]} rows */
   #list(rows) {
     const focus = this.selectable ? ' data-focusable tabindex="0" role="button"' : '';
-    const L = this.#labels;
+    const L = this.#words(), legacy = this.#isLegacy();
     const items = rows.map((r) => {
       const slotted = slottedOf(r);
-      const tags = [!slotted ? `<uf-chip tone="info">${esc(L.available)}</uf-chip>`
-        : (L.positioned && hasPosition(r) ? `<uf-chip tone="neutral">${esc(L.positioned)}</uf-chip>` : `<uf-chip tone="warn">${esc(L.slotted)}</uf-chip>`)];
-      if (readyOf(r)) tags.push(`<uf-chip tone="accent">${esc(L.ready)}</uf-chip>`);
+      /** @type {string[]} */ let tags;
+      if (legacy) {
+        // 0.6: CONNECTED or JOINED, then SEATED or READY for a player in a seat.
+        tags = [slotted ? `<uf-chip tone="warn">${esc(L.slotted)}</uf-chip>` : `<uf-chip tone="info">${esc(L.available)}</uf-chip>`];
+        if (hasPosition(r)) tags.push(readyOf(r) ? `<uf-chip tone="accent">${esc(L.ready)}</uf-chip>` : `<uf-chip tone="neutral">${esc(L.positioned)}</uf-chip>`);
+      } else {
+        tags = [!slotted ? `<uf-chip tone="info">${esc(L.available)}</uf-chip>`
+          : (L.positioned && hasPosition(r) ? `<uf-chip tone="neutral">${esc(L.positioned)}</uf-chip>` : `<uf-chip tone="warn">${esc(L.slotted)}</uf-chip>`)];
+        if (readyOf(r)) tags.push(`<uf-chip tone="accent">${esc(L.ready)}</uf-chip>`);
+      }
       if (slotted && r.available === false) tags.push(`<uf-chip tone="danger">${esc(L.unavailable.toUpperCase())}</uf-chip>`);
       const place = hasPosition(r) ? `${positionBadge(r, L)} · ` : (slotted && r.player != null ? `P${r.player} · ` : '');
       return `<div class="ucr-row${slotted && r.available === false ? ' ucr-unavailable' : ''}" data-key="${esc(r.key)}"${focus}>` +
