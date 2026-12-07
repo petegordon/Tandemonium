@@ -19,15 +19,15 @@ function room() {
 
 test('the captain really leaves: the stoker hears "disconnect"', async () => {
   const { r, add } = room();
-  const cap = add('captain'), sto = add('stoker');
+  const cap = add('first'), sto = add('second');
   cap.readyState = 3;
   await r.webSocketClose(cap);
-  assert.deepEqual(sto.sent, [{ type: 'disconnect', role: 'captain' }]);
+  assert.deepEqual(sto.sent, [{ type: 'disconnect', role: 'first' }]);
 });
 
 test('a captain socket replaced by its own re-dial: the stoker hears nothing', async () => {
   const { r, add } = room();
-  const old = add('captain'); add('captain'); const sto = add('stoker');
+  const old = add('first'); add('first'); const sto = add('second');
   old.readyState = 3;
   await r.webSocketClose(old);
   assert.deepEqual(sto.sent, []);

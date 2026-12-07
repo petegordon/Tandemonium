@@ -12,6 +12,8 @@
 
 import { RoomTransport } from './net/room-transport.js';
 import { BikeCodec } from './net/bike-codec.js';
+import { partnerWireRole } from '../shared/rooms/wire-roles.js';
+import { gameRoleOf } from './net/wire-role.js';
 
 /** #623 · the profile message a transport sends as it leaves on purpose. */
 export const PARTNER_LEFT_TYPE = 'partnerLeft';
@@ -34,10 +36,11 @@ export class NetworkManager extends RoomTransport {
     this._codec = new BikeCodec();
     // Inbound routing table handed to the codec — maps decoded game messages
     // back to the public callbacks. Reads the (possibly reassigned) on*Received
-    // fields at call time. The pedal role-flip lives here (session state).
+    // fields at call time. The pedal role-flip lives here (session state): `this.role`
+    // is the wire's role (first / second); the game hears its own word for the partner's.
     this._msgHandlers = {
       onState:   (s) => { if (this.onStateReceived) this.onStateReceived(s); },
-      onPedal:   (foot) => { if (this.onPedalReceived) this.onPedalReceived(this.role === 'captain' ? 'stoker' : 'captain', foot); },
+      onPedal:   (foot) => { if (this.onPedalReceived) this.onPedalReceived(gameRoleOf(partnerWireRole(this.role)), foot); },
       onEvent:   (b) => { if (this.onEventReceived) this.onEventReceived(b); },
       onLean:    (v, t) => {
         // LEAN rides the unordered fast channel: ignore one older than the

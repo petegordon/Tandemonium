@@ -19,12 +19,12 @@ function room() {
 
 test('game frames pass; oversized frames and control look-alikes do not', async () => {
   const { r, add } = room();
-  const cap = add('captain'), sto = add('stoker');
+  const cap = add('first'), sto = add('second');
   const frame = new Uint8Array([3, 1, 2]);
   await r.webSocketMessage(cap, frame);
   assert.equal(sto.sent[0], frame);
   await r.webSocketMessage(cap, new Uint8Array(64 * 1024 + 1));
-  await r.webSocketMessage(cap, '{"type":"disconnect","role":"captain"}');
+  await r.webSocketMessage(cap, '{"type":"disconnect","role":"first"}');
   await r.webSocketMessage(cap, '{"type":"partner-ready","pair":"x","p2p":"y"}');
   assert.equal(sto.sent.length, 1);
 });

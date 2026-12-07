@@ -137,7 +137,7 @@ const after = await page.evaluate(() => ({
   status: document.getElementById('join-status').textContent,
   rowHidden: document.getElementById('join-rejoin').hidden,
 }));
-check(stoker && stoker[0] === 'TNDM-ABCD' && stoker[1] === 'stoker' && after.step === 'lobby-join' && /^Pat \(your Captain\) was here 2 min ago\. Waiting for them to come back · 0:00$/.test(after.status) && after.rowHidden,
+check(stoker && stoker[0] === 'TNDM-ABCD' && stoker[1] === 'second' && after.step === 'lobby-join' && /^Pat \(your Captain\) was here 2 min ago\. Waiting for them to come back · 0:00$/.test(after.status) && after.rowHidden,
   'RJ-04 A on the back-seat card rejoins TNDM-ABCD as the stoker; the row gives way to the status', { stoker, after });
 await h.shot(page, 'rj04-stoker-rejoining');
 
@@ -149,7 +149,7 @@ await page.evaluate(() => { window._game.lobby._partnerRoom = { demo: true };   
   const c = document.querySelector('#join-rejoin .join-rejoin-card[data-room="TNDM-WXYZ"]'); if (c) c.click(); });
 const captain = await until(() => window.__rj.length > 0 && window.__rj[0], null, 8000);
 const host = await page.evaluate(() => document.getElementById('lobby-flow').current);
-check(captain && captain[0] === 'TNDM-WXYZ' && captain[1] === 'captain' && host === 'lobby-host', 'RJ-05 clicking the front-seat card rejoins TNDM-WXYZ as the captain', { captain, host });
+check(captain && captain[0] === 'TNDM-WXYZ' && captain[1] === 'first' && host === 'lobby-host', 'RJ-05 clicking the front-seat card rejoins TNDM-WXYZ as the captain', { captain, host });
 await h.shot(page, 'rj05-captain-rejoining');
 
 // ── RJ-07 ──

@@ -23,8 +23,15 @@ const SETTINGS = {
 };
 
 // decideRoomPlayerEntry was seatDecision before @usersfirst/rooms-relay 0.2 (lab #176). Each role's
-// place in the room (the Captain's or the Stoker's seat) is still stored under the key `seats`, with
-// `releasedAt`: the package maps those at the edge, and nothing stored or on the wire changed.
+// place in the room is still stored under the key `seats`, with `releasedAt`: the package maps those
+// at the edge.
+//
+// Rooms wire version 2 (rooms-relay 0.3): the two roles are 'first' and 'second' on the wire and in
+// a room's stored record (shared/rooms-relay/wire-roles.js); they were the game's 'captain' and
+// 'stoker'. No code changed here, but this Worker must be deployed in the same release as the web
+// client and the Steam build: a client on the older wire is refused (400, no such role). The game's
+// own words and everything it stores (D1, localStorage) are unchanged: js/net/wire-role.js and
+// worker/room-proof.js map at the edge.
 export { cleanDevice, decideRoomPlayerEntry, cleanName };
 export function isRoomCode(v) { return sharedIsRoomCode(v, ROOM_CODE_PATTERN); }
 

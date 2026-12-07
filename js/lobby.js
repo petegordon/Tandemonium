@@ -118,6 +118,7 @@ import { IdleWatch, ActivityPinger, ROOM_WAIT_COPY, otherRole } from './lobby/ro
 import { isRoomCode } from './lobby/room-protocol.js';   // #667
 import { RoomMove, watchMoveNet, closeQuietly } from './lobby/room-move.js';   // #667 HOST INSTEAD
 import { NetworkManager } from './network-manager.js';   // #667: the new room's transport, opened beside the old
+import { wireRoleOf } from './net/wire-role.js';   // rooms wire version 2: first / second on the wire
 import { canHostInstead } from './edition.js';   // #667
 import { renderRoomQR, joinUrl } from './lobby/room-qr.js';
 import { isDemoEdition, getEditionRules, levelAllowed, carriedQuery, dailyRideGate, bikeAllowed } from './edition.js';
@@ -5509,7 +5510,7 @@ export class Lobby {
     net._fallbackUrl = RELAY_URL;
     const moveNet = watchMoveNet(net);
     try { const t = await this.auth.getRelayToken(code, role); if (t) net._relayToken = t; } catch (e) { /* the relay takes no token */ }
-    net.enterRoom(code, role);
+    net.enterRoom(code, wireRoleOf(role));   // the game's 'captain' / 'stoker' → the wire's role
     return moveNet;
   }
 

@@ -36,7 +36,7 @@ const stubRooms = (page) => page.evaluate(() => {
     const net = l.net;
     net.enterRoom = (code, role) => {
       net.roomCode = code; net.role = role; window.__entered.push([code, role]);
-      if (role === 'captain') setTimeout(() => net.onRoomJoined && net.onRoomJoined(), 50);
+      if (role === 'first') setTimeout(() => net.onRoomJoined && net.onRoomJoined(), 50);
     };
     net.retryWithToken = () => {};
     return n;
@@ -118,7 +118,7 @@ console.log('SJ-03 a friend\'s join heard in the menus');
   await stepIs(page, 'lobby-join');
   const r = await until(page, () => window.__entered.length ? { entered: window.__entered.slice(), step: document.getElementById('lobby-flow').current,
     toast: document.body.innerText.includes("Joining Pete's ride") } : null);
-  check(n === 1 && r && r.step === 'lobby-join' && r.entered[0][0] === 'TNDM-WXYZ' && r.entered[0][1] === 'stoker',
+  check(n === 1 && r && r.step === 'lobby-join' && r.entered[0][0] === 'TNDM-WXYZ' && r.entered[0][1] === 'second',
     'SJ-03: the join step joins the friend\'s room as the stoker', r);
   check(r && r.toast, 'SJ-03: "Joining Pete\'s ride" says whose', r);
   await h.shot(page, 'sj03-join');
