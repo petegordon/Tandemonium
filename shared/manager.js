@@ -52,7 +52,7 @@ export function playerSlotIds(n = MAX_CONTROLLERS) {
 }
 
 /**
- * Is a POOLED HID entry a real, currently-usable controller worth showing in a
+ * Is a WebHID entry that no slot holds a real, currently-usable controller worth showing in a
  * controller list — as opposed to a discovered (never-streamed) fan-out sibling interface? A fan-out
  * driver (SteamControllerDriver.needsSiblingFanout) exposes several same-vid:pid
  * interfaces per physical Puck; only the ones actually streaming STATE
@@ -62,12 +62,17 @@ export function playerSlotIds(n = MAX_CONTROLLERS) {
  * are always presentable. This is the single source of truth for the filter the
  * overlay / multi / lobby controller lists all share.
  */
-export function isPresentableEntry(entry, now = performance.now(), silentAfterMs = DEFAULT_SILENT_AFTER_MS) {
+export function isHidEntryAvailable(entry, now = performance.now(), controllerUnavailableAfterMs = DEFAULT_SILENT_AFTER_MS) {
   if (!entry) return false;
   // 0.7: presence, not the old freshness token. A fan-out interface that never
   // streamed is discovered; a controller that streams while idle and has gone quiet
   // for silentAfterMs is switched off. Neither is a controller worth listing.
-  return hidPresence(entry, now, silentAfterMs) === 'present';
+  return hidPresence(entry, now, controllerUnavailableAfterMs) === 'present';
+}
+
+/** @deprecated The older name of `isHidEntryAvailable` (removed in step 8 of lab #176). */
+export function isPresentableEntry(entry, now = performance.now(), silentAfterMs = DEFAULT_SILENT_AFTER_MS) {
+  return isHidEntryAvailable(entry, now, silentAfterMs);
 }
 
 /**
@@ -848,6 +853,7 @@ export class Slot {
       this._pendingHow = null;
       this._send(reason, data);
       if (made) {
+        if (mgr._frameSlots) mgr._frameSlots.bound.push(made);
         const ev = withOlderEventFields({ slot: made });
         this._send('player-controller-slot-bound', ev);
         mgr._emitEvent('player-controller-slot-bound', ev);
@@ -862,6 +868,7 @@ export class Slot {
       this._send(reason, data);
       if (was) {
         const ev = withOlderEventFields({ slot: was, reason: UNBIND_REASON[this.releaseReason] || this.releaseReason || 'game' });
+        if (mgr._frameSlots) mgr._frameSlots.unbound.push({ slot: was, reason: ev.reason });
         this._send('player-controller-slot-unbound', ev);
         mgr._emitEvent('player-controller-slot-unbound', ev);
       }
@@ -989,13 +996,40 @@ export class Slot {
 }
 
 
+/**
+ * Options that have a name in the model's words and an older name. [new, older].
+ * `mgr.opts` holds the value under the older name and has an accessor for the new one.
+ */
+const RENAMED_OPTIONS = [
+  ['controllerUnavailableAfterMs', 'silentAfterMs'],
+  ['leaveGestureHoldMs', 'releaseHoldMs'],
+  ['rebindCooldownMs', 'reclaimCooldownMs'],
+  ['twinBindHoldMs', 'twinClaimHoldMs'],
+];
+
 // ── Controller Manager ──
 
 export class ControllerManager {
   constructor(options = {}) {
     this.opts = { ...DEFAULTS, ...options };
-    // controllerUnavailableAfterMs is the model's name for silentAfterMs.
-    if (options.controllerUnavailableAfterMs != null) this.opts.silentAfterMs = options.controllerUnavailableAfterMs;
+    // The model's names for three more options (0.13). The older names
+    // (releaseHoldMs, reclaimCooldownMs, twinClaimHoldMs) still work.
+    //   leaveGestureHoldMs  how long the leave gesture (PS / Home) is held to unbind a slot
+    //   rebindCooldownMs    how long a controller that left on purpose binds no new slot
+    //   twinBindHoldMs      how long an XInput pad's first press waits for the hardware's report
+    //   controllerUnavailableAfterMs  the detection time (older: silentAfterMs)
+    // On `mgr.opts` each pair is ONE value under two names: reading or writing
+    // either name, at any time, reads or writes the same value.
+    for (const [name, older] of RENAMED_OPTIONS) {
+      const given = options[name];
+      delete this.opts[name];
+      if (given != null) this.opts[older] = given;
+      Object.defineProperty(this.opts, name, {
+        enumerable: true, configurable: true,
+        get() { return this[older]; },
+        set(v) { this[older] = v; },
+      });
+    }
     const slotIds = options.slotIds
       || (options.maxPlayerControllerSlots != null ? playerSlotIds(options.maxPlayerControllerSlots) : ['P1', 'P2']);
     /**
@@ -1016,7 +1050,12 @@ export class ControllerManager {
     /** Controllers whose last 'controller-availability-changed' event said Available. */
     this._availableControllers = new Set();
     this._availabilityDeferred = false;
-    this._hidPool = new Map(); // HIDDevice -> HidEntry
+    // HIDDevice -> HidEntry, for every WebHID entry no slot holds. Private.
+    // Outside readers use hidEntriesWithoutPlayerControllerSlot(),
+    // hidEntryWithoutPlayerControllerSlot(device) and
+    // availableHidEntriesWithoutPlayerControllerSlot(); reading `_hidPool`
+    // itself is the older way and stops working in step 8 of lab #176.
+    this._hidPool = new Map();
     // HIDDevice -> Promise<HidEntry|null> while its driver is still connecting.
     // poolDevice awaits driver init; a second caller in that window (the lobby's
     // connectHidForSlot racing autoPoolApprovedHid at boot) must share this
@@ -1083,10 +1122,16 @@ export class ControllerManager {
      *   a number  the slot is kept that many ms; if its controller is not
      *             Available again by then, it is unbound (reason 'unavailable')
      *   Infinity  the slot is kept until the player or the game unbinds it
+     *   { stoppedReporting, disconnected }
+     *             one of the values above for each cause (0.13): a lobby that
+     *             frees the place of a controller that was switched off, and
+     *             keeps the slot of one that disconnected, sets
+     *             `{ stoppedReporting: 0, disconnected: Infinity }`. A cause
+     *             left out is kept (Infinity).
      *   null      (default) the behaviour before this setting: a controller
      *             that stopped reporting follows `releaseSilentSeats`, and a
      *             disconnected controller's slot is kept
-     * @type {number|null}
+     * @type {number|{ stoppedReporting?: number, disconnected?: number }|null}
      */
     this.unbindPlayerControllerSlotAfterUnavailableMs = options.unbindPlayerControllerSlotAfterUnavailableMs ?? null;
     /**
@@ -1509,6 +1554,26 @@ export class ControllerManager {
     return free || null;
   }
 
+  /**
+   * Is this player waiting for a controller to go idle? True from the moment the
+   * player's last slot was unbound until the next `ingestFrame()` that sees no
+   * button held on what the slot held. Today that is the very next frame: the
+   * unbind forgets the pad, so the wait guards only the rest of the frame the
+   * slot was unbound in (the press that left cannot take it back in that frame).
+   * While it is true, a press binds no slot with this player's number, and a bind
+   * from code for this player gets another slot id (`slot.id`) than the one that
+   * goes with the player's number. A game that needs the slot's id to follow the
+   * player's number asks this first and binds when it is false.
+   * @param {Player|number} player  a player, or a player's number (a player that
+   *   was removed, or is not made yet, is asked by its number)
+   * @returns {boolean}
+   */
+  isWaitingForControllerIdle(player) {
+    const number = typeof player === 'number' ? player : player && player.number;
+    const own = Number.isInteger(number) ? this.slots[number - 1] : null;
+    return !!(own && own.state === 'empty' && own._awaitingIdle);
+  }
+
   /** The pre-made place the next press takes, or null (all taken, or the game's limit is reached). */
   _freeSlotForPress() {
     if (this._maxPlayerControllerSlots < this.slots.length
@@ -1649,15 +1714,39 @@ export class ControllerManager {
   }
 
   /**
-   * Pooled entries worth listing as controllers — hides discovered (never-streamed) fan-out sibling
-   * interfaces (idle Steam Puck receiver slots). See isPresentableEntry. Used by
-   * the overlay / multi / lobby "controllers" lists so the filter lives in one
-   * place instead of being re-implemented per app.
+   * Every WebHID entry the manager holds that no PlayerControllerSlot holds:
+   * one per granted WebHID device, Available or not (a Steam Puck's idle
+   * receiver interfaces included). An entry has `device`, `driver`, `fusion`,
+   * `synthetic` (its gamepad-shaped input) and `hidActiveSince`. A copy; the
+   * public read of what `mgr._hidPool` holds.
+   * @returns {object[]}
    */
-  presentablePoolEntries() {
+  hidEntriesWithoutPlayerControllerSlot() { return [...this._hidPool.values()]; }
+
+  /**
+   * The WebHID entry of this device while no PlayerControllerSlot holds it, or
+   * null (the manager doesn't hold the device, or a slot does: then read
+   * `slot.hidDevice`, `slot.driver`, `slot.fusion`, `slot.synthetic`).
+   * @param {object} device  the HIDDevice
+   * @returns {object|null}
+   */
+  hidEntryWithoutPlayerControllerSlot(device) { return (device && this._hidPool.get(device)) || null; }
+
+  /**
+   * The WebHID entries no slot holds whose controller is Available: worth
+   * listing as controllers. Leaves out receiver interfaces that never reported
+   * (a Steam Puck's idle ones) and a controller that stopped reporting. See
+   * isHidEntryAvailable. The overlay / multi / lobby controller lists share it,
+   * so the filter lives in one place.
+   * @returns {object[]}
+   */
+  availableHidEntriesWithoutPlayerControllerSlot() {
     const now = this._frameNow || performance.now();
-    return [...this._hidPool.values()].filter((e) => isPresentableEntry(e, now, this.opts.silentAfterMs));
+    return [...this._hidPool.values()].filter((e) => isHidEntryAvailable(e, now, this.opts.silentAfterMs));
   }
+
+  /** @deprecated The older name of `availableHidEntriesWithoutPlayerControllerSlot()` (removed in step 8 of lab #176). */
+  presentablePoolEntries() { return this.availableHidEntriesWithoutPlayerControllerSlot(); }
 
   /**
    * Unbind a bound and connected slot: detach any HID entry back to the pool
@@ -2398,18 +2487,37 @@ export class ControllerManager {
     return null;
   }
 
-  /** The unit a Gamepad index belongs to (its own pad, or Steam's twin of it). */
+  /**
+   * The controller a Gamepad API index belongs to (its own pad, or Steam's
+   * XInput twin of it), or null.
+   * @param {number|{index: number}|null} gamepad  a Gamepad, or its `index`
+   * @returns {ControllerUnit|null}
+   */
+  controllerForGamepad(gamepad) {
+    const index = gamepad != null && typeof gamepad === 'object' ? gamepad.index : gamepad;
+    const info = this._padInfo.get(index);
+    return (info && info.unit) || null;
+  }
+
+  /**
+   * The controller of a WebHID device the manager holds (in a slot or not), or null.
+   * @param {object} device  the HIDDevice
+   * @returns {ControllerUnit|null}
+   */
+  controllerForHidDevice(device) {
+    if (!device) return null;
+    for (const [e, u] of this._unitByEntry) if (e.device === device) return u;
+    return null;
+  }
+
+  /** @deprecated The older name of `controllerForGamepad(index)` (removed in step 8 of lab #176). Takes an index only, as it did. */
   unitForPad(index) {
     const info = this._padInfo.get(index);
     return (info && info.unit) || null;
   }
 
-  /** The unit of a WebHID device (pooled or in a slot). */
-  unitForDevice(device) {
-    if (!device) return null;
-    for (const [e, u] of this._unitByEntry) if (e.device === device) return u;
-    return null;
-  }
+  /** @deprecated The older name of `controllerForHidDevice(device)` (removed in step 8 of lab #176). */
+  unitForDevice(device) { return this.controllerForHidDevice(device); }
 
   /**
    * Is this Gamepad pad Steam's virtual XInput twin of a controller the
@@ -2844,16 +2952,33 @@ export class ControllerManager {
   }
 
   /**
+   * How long a slot is kept for this cause of Unavailable
+   * (`controller.unavailableBecause`): the setting's number, or its value for
+   * the cause when it is `{ stoppedReporting, disconnected }` (a cause it
+   * leaves out, and 'never-reported', are kept). Null while the setting is not set.
+   * @param {'never-reported' | 'stopped-reporting' | 'disconnected' | null} cause
+   * @returns {number|null}
+   */
+  _slotKeptMs(cause) {
+    const v = this.unbindPlayerControllerSlotAfterUnavailableMs;
+    if (v == null) return null;
+    if (typeof v !== 'object') return v;
+    const ms = cause === 'stopped-reporting' ? v.stoppedReporting : (cause === 'disconnected' ? v.disconnected : null);
+    return ms == null ? Infinity : ms;
+  }
+
+  /**
    * The slot-kept timer (unbindPlayerControllerSlotAfterUnavailableMs, when it
-   * is a number): unbind every slot whose controller has been Unavailable that
+   * is set): unbind every slot whose controller has been Unavailable that
    * long, whether it stopped reporting or disconnected.
    */
   _applyUnbindAfterUnavailable(now, unbound, why) {
-    const keepMs = this.unbindPlayerControllerSlotAfterUnavailableMs;
     for (const s of this.slots) {
       if (s.state === 'empty') continue;
       if (this._slotControllerAvailable(s)) { s._unavailableSince = null; continue; }
       if (s._unavailableSince == null) s._unavailableSince = now;
+      const c = s._pcs ? s._pcs.controller : this.unitForSlot(s);
+      const keepMs = this._slotKeptMs(s.state === 'orphan' || !c ? 'disconnected' : c.unavailableBecause);
       if (keepMs == null || !(now - s._unavailableSince >= keepMs)) continue;
       // No cooldown, as for the older unbind of a controller that stopped
       // reporting: nothing is pressing an Unavailable controller, and its
@@ -2867,7 +2992,29 @@ export class ControllerManager {
     }
   }
 
+  /**
+   * One game frame: reconcile the controllers, bind and unbind slots, send the
+   * events. Returns what changed in this frame:
+   *   bound    the PlayerControllerSlots created (the same as the
+   *            'player-controller-slot-bound' events)
+   *   unbound  `{ slot, reason }` for every slot unbound (the same as the
+   *            'player-controller-slot-unbound' events)
+   * and the older `claimed` / `released` (place ids; `claimed` also names a kept
+   * slot whose controller returned) and `why` (place id → 'gesture' | 'silent'
+   * | 'twin' | 'unavailable'), removed in step 8 of lab #176.
+   * @param {Array<Gamepad|null>} pads  navigator.getGamepads() snapshot
+   * @param {number} now
+   * @returns {{ bound: PlayerControllerSlot[], unbound: Array<{ slot: PlayerControllerSlot, reason: string }>, claimed: string[], released: string[], why: Record<string, string> }}
+   */
   ingestFrame(pads, now) {
+    const frameSlots = this._frameSlots = { bound: [], unbound: [] };
+    // A throw in here must not leave the frame's lists set: later binds from code
+    // would be recorded in a frame that is over.
+    try { return this._ingestFrame(pads, now, frameSlots); } finally { this._frameSlots = null; }
+  }
+
+  /** The body of ingestFrame(). */
+  _ingestFrame(pads, now, frameSlots) {
     const boundThisFrame = [];
     const unboundThisFrame = [];
     /** slot id → why it was unbound this frame ('gesture' | 'silent' | 'twin'; 'unavailable' only with the slot-kept time set) */
@@ -2979,7 +3126,7 @@ export class ControllerManager {
       const unboundSlot = this._freeSlotForPress();
       if (!unboundSlot) break;
       // The press would make a player: every team full → it stays Available.
-      if (!this.teamForNewPlayer()) { this._refusePress((info && info.unit) || this.unitForPad(gp.index), now); continue; }
+      if (!this.teamForNewPlayer()) { this._refusePress((info && info.unit) || this.controllerForGamepad(gp.index), now); continue; }
       if (info) info.bindPress = false;
       const ident = ControllerRegistry.identifyFromGamepadId(gp.id);
       unboundSlot._bind(gp, {
@@ -3130,7 +3277,7 @@ export class ControllerManager {
     for (const s of this.slots) if (s._pcs) void s._pcs.controller;
     this._emitAvailabilityChanges(true);
 
-    return { claimed: boundThisFrame, released: unboundThisFrame, why };
+    return { bound: frameSlots.bound, unbound: frameSlots.unbound, claimed: boundThisFrame, released: unboundThisFrame, why };
   }
 
   /**
@@ -3197,9 +3344,12 @@ export class ControllerManager {
   async electronAutoRequestDevice() { /* intentionally a no-op — see deprecation note */ }
 
   /**
-   * User-gesture HID grant, started from a Connect button. If a slot
-   * is specified and is currently bound, attach the newly-granted device
-   * to that slot. Otherwise pool it and let ingestFrame attach it when a slot is bound.
+   * Connect a WebHID controller: a user-gesture HID grant, started from a
+   * Connect button. Returns the HIDDevice now held, or null. With
+   * `playerControllerSlot` (a slot, or its id) whose controller has no WebHID
+   * source yet and is the same model, the device goes straight to that slot
+   * (its gyro and lights). Otherwise the controller is Available with no slot,
+   * and a press binds one.
    *
    * Two phases: (1) pool an already-approved-but-unpooled device (cheap —
    * getDevices only); (2) if none and `prompt` is set, fall back to
@@ -3208,10 +3358,12 @@ export class ControllerManager {
    * requestDevice scan — which in Electron enumerates every system HID device
    * and briefly blocks even when nothing new is present — pass `prompt: false`
    * for the cheap phase and only opt into the scan when it's actually useful.
+   * @param {{ prompt?: boolean, playerControllerSlot?: PlayerControllerSlot|string|null }} [opts]
+   * @returns {Promise<object|null>}
    */
-  async connectHidForSlot(slotId, { prompt = true } = {}) {
+  async connectHidDevice({ prompt = true, playerControllerSlot = null } = {}) {
     if (!navigator.hid) throw new Error('WebHID not available');
-    const slot = slotId ? this.getSlot(slotId) : null;
+    const slot = playerControllerSlot ? this._internalSlot(playerControllerSlot) : null;
     const approved = await navigator.hid.getDevices();
     const candidate = approved.find((d) =>
       ControllerRegistry.isKnownDevice(d) && !this._isDeviceHeld(d)
@@ -3232,6 +3384,14 @@ export class ControllerManager {
       }
     }
     return device;
+  }
+
+  /**
+   * @deprecated The older name of `connectHidDevice({ prompt, playerControllerSlot })`
+   * (removed in step 8 of lab #176). `slotId` is a slot's id, or null.
+   */
+  async connectHidForSlot(slotId, { prompt = true } = {}) {
+    return this.connectHidDevice({ prompt, playerControllerSlot: slotId || null });
   }
 
   wireHidHotplug() {
@@ -3273,11 +3433,11 @@ export class ControllerManager {
    * entry: a GameSir Super Nova presents itself to the Gamepad API as a Sony pad, but
    * once its HID handle is attached the driver knows what it is. Then the
    * Gamepad-API label, then the raw HID product string.
-   * @param {PlayerControllerSlot|Slot|string} slotOrId  a slot, a pre-made place, or its id
+   * @param {PlayerControllerSlot|string} playerControllerSlot  a slot, or its id
    * @returns {import('./device-identity.js').DeviceIdentity}
    */
-  slotIdentity(slotOrId) {
-    const s = this._internalSlot(slotOrId);
+  playerControllerSlotIdentity(playerControllerSlot) {
+    const s = this._internalSlot(playerControllerSlot);
     if (!s) return identityOf(null);
     if (s.driver && s.driver.entry) return identityOf(s.driver.entry);
     if (s.controllerLabel) {
@@ -3288,14 +3448,21 @@ export class ControllerManager {
     return s.controllerLabel ? identifyGamepadId(s.controllerLabel) : identityOf(null);
   }
 
+  /** @deprecated The older name of `playerControllerSlotIdentity(slot)` (removed in step 8 of lab #176). */
+  slotIdentity(slotOrId) { return this.playerControllerSlotIdentity(slotOrId); }
+
   /**
    * Every controller this page can see, one row each. Two facts of the model
    * on every row: `available` (the controller is Available) and `slotted` (a
-   * PlayerControllerSlot exists for it). The older `state` field keeps the words
-   * the lobby screens used: CONNECTED (in no slot) → JOINED (in a slot) →
-   * SEATED → READY. A player's position in the game (the row's `seat`: a
-   * team, a role, a place on the bike) is the app's business, so the app
-   * answers `seatOf(slotId)`; core stores no position and only passes it on.
+   * PlayerControllerSlot exists for it). A player's position in the game (the
+   * row's `position`: a team, a role, a place on the bike) and whether it is
+   * ready are the app's business, so the app answers `positionOf(slotId)`
+   * with `{ player, position, ready }`; core stores no position and only
+   * passes it on. The older names of these (the option `seatOf` answering
+   * `{ player, seat, ready }`, the row's `seat`, and its `state`: 'connected'
+   * (in no slot) → 'joined' (in a slot) → 'seated' → 'ready') still work and
+   * are removed in step 8 of lab #176, with the rows' `connected` (now
+   * `available`) and `unitKey` (now `controllerKey`).
    *
    * Three sources, the same buckets the lab lobby's Controllers panel listed:
    *   slots that exist          → slotted;     state joined / seated / ready
@@ -3306,7 +3473,7 @@ export class ControllerManager {
    *                               rejects are skipped; a pad whose vid:pid
    *                               is already a pooled entry isn't repeated)
    * plus an optional keyboard row, always Available, which core makes no slot
-   * for: it reads slotted when the app gives it a player or a seat.
+   * for: it reads slotted when the app gives it a player or a position.
    *
    * A slot row whose controller stopped reporting stays, with
    * `available: false` (and the older `connected: false`). A slot whose
@@ -3315,13 +3482,14 @@ export class ControllerManager {
    *
    * @param {Array<Gamepad|null>} pads navigator.getGamepads() snapshot
    * @param {{
+   *   positionOf?: (slotId: string) => (RosterPlayerInfo|null|undefined),
    *   seatOf?: (slotId: string) => (RosterSeatInfo|null|undefined),
-   *   keyboard?: boolean | RosterSeatInfo,
+   *   keyboard?: boolean | RosterPlayerInfo | RosterSeatInfo,
    *   includeUnavailable?: boolean,
    * }} [opts]
    * @returns {RosterEntry[]}
    */
-  controllerRoster(pads = [], { seatOf, keyboard, includeUnavailable = false } = {}) {
+  controllerRoster(pads = [], { positionOf, seatOf, keyboard, includeUnavailable = false } = {}) {
     const list = Array.isArray(pads) ? pads : [...(pads || [])];
     /** @type {RosterEntry[]} */
     const rows = [];
@@ -3331,25 +3499,31 @@ export class ControllerManager {
     // position in the game (the public field is `seat`).
     const withSeat = (row, info) => {
       if (info && info.player != null) row.player = info.player;
-      if (info && info.seat) {
+      const position = info && (info.position || info.seat);
+      if (position) {
         // The app's own description of the position, passed through: core knows nothing
         // about a game's roles or teams (team / role / label / tone are the
         // app's words — e.g. { team: 'red', role: 'player', label: 'P2' }).
-        row.seat = { team: null, role: null, ...info.seat };
+        row.position = { team: null, role: null, ...position };
+        row.ready = !!info.ready;
+        // The older fields for the same two facts.
+        row.seat = row.position;
         row.state = info.ready ? 'ready' : 'seated';
       }
       return row;
     };
+    // What the app says about a slot's player (`seatOf` is the older option name).
+    const infoOf = typeof positionOf === 'function' ? positionOf : (typeof seatOf === 'function' ? seatOf : null);
 
     for (const s of this.slots) {
       if (s.state !== 'claimed' && !(includeUnavailable && s.state === 'orphan')) continue;
       if (s.gamepadIndex != null) slottedPadIdx.add(s.gamepadIndex);
-      const id = this.slotIdentity(s);
+      const id = this.playerControllerSlotIdentity(s);
       const dev = s.hidDevice;
       const controller = s._pcs ? s._pcs.controller : null;
       const row = {
         key: 's:' + s.id, kind: 'slot', slotId: s.id, gamepadIndex: s.gamepadIndex,
-        state: 'joined', available: controller ? controller.available : s.connected, slotted: true, player: null, seat: null,
+        state: 'joined', available: controller ? controller.available : s.connected, slotted: true, player: null, position: null, ready: false, seat: null,
         teamNumber: s._pcs && s._pcs.player.team ? s._pcs.player.team.number : null,
         orderInTeam: s._pcs && s._pcs.player.team ? s._pcs.player.team._players.indexOf(s._pcs.player) : null,
         withinLimits: s._pcs && s._pcs.player.team ? s._pcs.player.team.withinTeamLimit && s._pcs.player.withinPlayerLimit : null,
@@ -3363,12 +3537,13 @@ export class ControllerManager {
         connected: s.connected,
         unitKey: s.unit ? s.unit.key : (includeUnavailable && controller ? controller.key : null),
       };
-      rows.push(withSeat(row, typeof seatOf === 'function' ? seatOf(s.id) : null));
+      row.controllerKey = row.unitKey;
+      rows.push(withSeat(row, infoOf ? infoOf(s.id) : null));
     }
 
     let hi = 0;
     const pooledVp = new Set();
-    for (const entry of this.presentablePoolEntries()) {
+    for (const entry of this.availableHidEntriesWithoutPlayerControllerSlot()) {
       const dev = entry.device || null;
       if (dev) pooledVp.add(dev.vendorId + ':' + dev.productId);
       const id = entry.driver && entry.driver.entry ? identityOf(entry.driver.entry) : identifyHidDevice(dev);
@@ -3377,7 +3552,7 @@ export class ControllerManager {
         // spoof) would otherwise collide to one row.
         key: 'h:' + (hi++) + ':' + (dev ? dev.vendorId : 0) + ':' + (dev ? dev.productId : 0),
         kind: 'pool', slotId: null, gamepadIndex: null,
-        state: 'connected', available: true, slotted: false, player: null, seat: null,
+        state: 'connected', available: true, slotted: false, player: null, position: null, ready: false, seat: null,
         name: id.name, shortName: id.shortName, glyphFamily: id.glyphFamily, swapAB: id.swapAB,
         connection: connectionOf({ driver: entry.driver, device: dev }),
         vendorId: dev ? dev.vendorId : null, productId: dev ? dev.productId : null,
@@ -3386,6 +3561,7 @@ export class ControllerManager {
         device: dev,
         connected: true,
         unitKey: this._unitByEntry.get(entry)?.key ?? null,
+        controllerKey: this._unitByEntry.get(entry)?.key ?? null,
       });
     }
 
@@ -3405,12 +3581,13 @@ export class ControllerManager {
       const id = identifyGamepadId(gp.id);
       rows.push({
         key: 'g:' + gp.index, kind: 'pad', slotId: null, gamepadIndex: gp.index,
-        state: 'connected', available: true, slotted: false, player: null, seat: null,
+        state: 'connected', available: true, slotted: false, player: null, position: null, ready: false, seat: null,
         name: id.name, shortName: id.shortName, glyphFamily: id.glyphFamily, swapAB: id.swapAB,
         connection: 'gamepad',
         vendorId: vp ? vp.vendorId : null, productId: vp ? vp.productId : null,
         hwName: '', active: gamepadHasActivity(gp, 0.5), device: null,
         connected: true, unitKey: pinfo && pinfo.unit ? pinfo.unit.key : null,
+        controllerKey: pinfo && pinfo.unit ? pinfo.unit.key : null,
       });
     }
 
@@ -3418,12 +3595,12 @@ export class ControllerManager {
       const k = KEYBOARD_IDENTITY;
       const row = withSeat({
         key: 'k', kind: 'keyboard', slotId: null, gamepadIndex: null,
-        state: 'connected', available: true, slotted: false, player: null, seat: null,
+        state: 'connected', available: true, slotted: false, player: null, position: null, ready: false, seat: null,
         name: k.name, shortName: k.shortName, glyphFamily: k.glyphFamily, swapAB: false,
         connection: 'keyboard', vendorId: null, productId: null, hwName: '', active: false, device: null,
       }, typeof keyboard === 'object' ? keyboard : null);
       // Core makes no slot for the keyboard: the row reads slotted when the app says it has a player.
-      if (row.player != null || row.seat) row.slotted = true;
+      if (row.player != null || row.position) row.slotted = true;
       rows.push(row);
     }
     return rows;
@@ -3432,15 +3609,23 @@ export class ControllerManager {
 
 /**
  * A player's position in the game, in the app's own words (the roster field
- * is `seat`). Core passes it through untouched; it never
+ * is `position`; `seat` is its older name). Core passes it through untouched; it never
  * interprets team or role names (a game might use teams 'red' / 'blue' and
  * roles 'player', 'driver', 'gunner' …). `label` and `tone` are hints for a UI
  * (uf-controller-roster shows `label` on the row's badge and colours it by
  * `tone`); any other fields are carried along too.
- * @typedef {{ team?: string|null, role?: string|null, label?: string, tone?: string, [key: string]: any }} RosterSeat
+ * @typedef {{ team?: string|null, role?: string|null, label?: string, tone?: string, [key: string]: any }} RosterPosition
  */
+/** @typedef {RosterPosition} RosterSeat  The older name of RosterPosition. */
 /**
  * What the app tells controllerRoster about a slot's player and its position in the game.
+ * @typedef {object} RosterPlayerInfo
+ * @property {number} [player]  1-based player number, if the app numbers players
+ * @property {RosterPosition} [position]  present only when the player has a position
+ * @property {boolean} [ready]
+ */
+/**
+ * The older shape of RosterPlayerInfo (`seat` for `position`).
  * @typedef {object} RosterSeatInfo
  * @property {number} [player]  1-based player number, if the app numbers players
  * @property {RosterSeat} [seat]  present only when the player has a position
@@ -3452,11 +3637,13 @@ export class ControllerManager {
  * @property {'slot' | 'pool' | 'pad' | 'keyboard'} kind
  * @property {string|null} slotId
  * @property {number|null} gamepadIndex
- * @property {'connected' | 'joined' | 'seated' | 'ready'} state
+ * @property {'connected' | 'joined' | 'seated' | 'ready'} state  the older field: read `slotted`, `position` and `ready`
  * @property {boolean} available  the controller is Available (connected and reporting)
  * @property {boolean} slotted  a PlayerControllerSlot exists for the controller
  * @property {number|null} player
- * @property {RosterSeat|null} seat
+ * @property {RosterPosition|null} position  the player's position in the game, as the app gave it
+ * @property {boolean} ready  the app says the player is ready (only with a position)
+ * @property {RosterSeat|null} seat  the older name of `position`
  * @property {number|null} [teamNumber]  slot rows: the number of the player's team (1-based), or null
  * @property {number|null} [orderInTeam]  slot rows: the player's order in its team (0 first), or null. A game maps it to its own words.
  * @property {boolean|null} [withinLimits]  slot rows: the player's team is within maxTeams and its order within maxPlayersPerTeam (false after the game lowered a limit), or null with no team
@@ -3471,5 +3658,6 @@ export class ControllerManager {
  * @property {boolean} active  input in this frame
  * @property {object|null} device  the HIDDevice, when there is one
  * @property {boolean} [connected]  the older field: false while a slotted controller has stopped reporting or (with includeUnavailable) is disconnected (not on the keyboard row)
- * @property {string|null} [unitKey]  the controller's `key` (not on the keyboard row)
+ * @property {string|null} [controllerKey]  the controller's `key` (not on the keyboard row)
+ * @property {string|null} [unitKey]  the older name of `controllerKey`
  */

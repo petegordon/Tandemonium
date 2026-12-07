@@ -22,8 +22,13 @@
 
 import { identityOf, identifyGamepadId, identifyHidDevice, connectionOf } from './device-identity.js';
 
-/** Default silence after which a controller that streams while idle is "switched off". */
-export const DEFAULT_SILENT_AFTER_MS = 4000;
+/**
+ * The default detection time (`controllerUnavailableAfterMs`): a controller
+ * that reports continuously is Unavailable after this long without a report.
+ */
+export const DEFAULT_CONTROLLER_UNAVAILABLE_AFTER_MS = 4000;
+/** @deprecated The older name of DEFAULT_CONTROLLER_UNAVAILABLE_AFTER_MS (removed in step 8 of lab #176). */
+export const DEFAULT_SILENT_AFTER_MS = DEFAULT_CONTROLLER_UNAVAILABLE_AFTER_MS;
 
 /**
  * A controller is Available (`controller.available`) or Unavailable. That is
@@ -279,3 +284,9 @@ export class ControllerUnit {
     return merged;
   }
 }
+
+/**
+ * The Controller of the model, under its own name (0.13). `ControllerUnit` is
+ * the older name of the same class, removed in step 8 of lab #176.
+ */
+export { ControllerUnit as Controller };
