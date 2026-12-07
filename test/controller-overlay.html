@@ -171,7 +171,7 @@ const fakeSteamXInput = { input: { getXInputMap: () => [
 // The one unit lookup the HUD's naming goes through (input-manager.js
 // steamTypeForGamepad): the Steam slot behind a virtual XInput pad, ranked the
 // way controller-core ranks it.
-manager.unitForPad = (index) => {
+manager.controllerForGamepad = (index) => {
   const steamSlot = steamSlotForPadIndex(pads, index, steamXInputMap());
   return steamSlot ? { steamSlot } : null;
 };

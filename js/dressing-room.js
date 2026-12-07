@@ -260,7 +260,7 @@ export class DressingRoom {
     const look = playerLooks.get(c.n);
     const p = c.player;
     const badge = c.state === 'editing' ? 'EDITING' : '✓ READY';
-    const tone = p.team === 'A' ? 'team-a' : p.team === 'B' ? 'team-b' : (p.seat === 'Stoker' ? 'stoker' : 'captain');
+    const tone = p.team === 'A' ? 'team-a' : p.team === 'B' ? 'team-b' : (p.seat === 'Stoker' ? 'second' : 'first');
     if (c.el.dataset.state !== c.state) c.transitionUntil = performance.now() + 450;   // the CSS transition runs ~280 ms
     c.el.dataset.state = c.state;
     c.el.dataset.tone = tone;

@@ -96,8 +96,8 @@ export function steamXInputMap() {
 /** Steam's controller type ('13' = PS5, '14' = Steam Controller, …) behind a
  *  virtual XInput pad, or null when unknown / not under Steam. */
 export function steamTypeForGamepad(gp) {
-  if (!gp || !isXInputPadId(gp.id) || !_controllerManager || typeof _controllerManager.unitForPad !== 'function') return null;
-  const u = _controllerManager.unitForPad(gp.index);
+  if (!gp || !isXInputPadId(gp.id) || !_controllerManager || typeof _controllerManager.controllerForGamepad !== 'function') return null;
+  const u = _controllerManager.controllerForGamepad(gp.index);
   return u && u.steamSlot ? String(u.steamSlot.type) : null;
 }
 
@@ -114,7 +114,7 @@ export function steamTypeForGamepad(gp) {
 export function steamTargetForEntry(entry) {
   if (!entry || !entry.driver?.constructor?.needsSiblingFanout) return null;
   const mgr = _controllerManager;
-  const u = mgr && typeof mgr.unitForDevice === 'function' ? mgr.unitForDevice(entry.device) : null;
+  const u = mgr && typeof mgr.controllerForHidDevice === 'function' ? mgr.controllerForHidDevice(entry.device) : null;
   const padIndex = u && u.twinPadIndex != null ? u.twinPadIndex : null;
   let handle = u && u.steamSlot ? String(u.steamSlot.handle) : null;
   if (!handle && mgr && typeof mgr.allControllers === 'function') {

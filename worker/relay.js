@@ -22,7 +22,7 @@ const SETTINGS = {
     RELAY_NAME: 'Tandemonium',
 };
 
-// decideRoomPlayerEntry was seatDecision before @usersfirst/rooms-relay 0.2 (lab #176). Each role's
+// decideRoomPlayerEntry is from @usersfirst/rooms-relay (lab #176). Each role's
 // place in the room is still stored under the key `seats`, with `releasedAt`: the package maps those
 // at the edge.
 //

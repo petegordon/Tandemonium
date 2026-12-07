@@ -4156,9 +4156,9 @@
   .dr-team-title { flex: 1 0 100%; font: 700 var(--uf-size-xs)/1.3 var(--uf-font-mono); letter-spacing: 1.4px; text-transform: uppercase; color: var(--uf-color-fg-muted); }
   .dr-team[data-team="A"] .dr-team-title { color: var(--uf-color-team-a); }
   .dr-team[data-team="B"] .dr-team-title { color: var(--uf-color-team-b); }
-  .dr-card { --_tone: var(--uf-color-captain); flex: 1 1 0; min-width: 0; max-width: 480px; display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px;
+  .dr-card { --_tone: var(--uf-color-first); flex: 1 1 0; min-width: 0; max-width: 480px; display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px;
     background: var(--uf-color-surface-3); border: 2px solid var(--uf-color-line-soft); transition: border-color .15s, box-shadow .15s; }
-  .dr-card[data-tone="stoker"] { --_tone: var(--uf-color-stoker); }
+  .dr-card[data-tone="second"] { --_tone: var(--uf-color-second); }
   .dr-card[data-tone="team-a"] { --_tone: var(--uf-color-team-a); }
   .dr-card[data-tone="team-b"] { --_tone: var(--uf-color-team-b); }
   .dr-card[data-state="editing"] { border-color: var(--_tone); box-shadow: 0 0 18px -4px var(--_tone); flex-grow: 1.7; max-width: 560px; }
@@ -4218,7 +4218,7 @@
   .dr-hint:empty { display: none; }
   .dr-buzz { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
   .dr-buzz-label { font: 700 var(--uf-size-xs)/1.3 var(--uf-font-mono); letter-spacing: 1.4px; text-transform: uppercase; color: var(--uf-color-fg-muted); }
-  .dr-buzz-p1 { color: var(--uf-color-captain); }   /* Player 1 drives the strip */
+  .dr-buzz-p1 { color: var(--uf-color-first); }   /* Player 1 drives the strip */
   .dr-stick-hint { margin: -2px 0 0; font: var(--uf-size-xs)/1.3 var(--uf-font-ui); color: var(--uf-color-fg-muted); opacity: .75; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .dr-stick-hint[hidden] { display: none; }
   .dr-buzz-chips { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -5742,8 +5742,8 @@ ON</button>
                them and whether the partner is connected, under the room code. Shown only while an
                online session is on (lobby._syncLevelRoomBar). -->
           <uf-team id="level-room-team" class="level-room-team" tone="coop" layout="row" hidden>
-            <uf-player-controller id="level-room-captain" position="Captain · front seat" tone="captain" badge="P1" state="open"></uf-player-controller>
-            <uf-player-controller id="level-room-stoker" position="Stoker · back seat" tone="stoker" badge="P2" state="open"></uf-player-controller>
+            <uf-player-controller id="level-room-captain" position="Captain · front seat" tone="first" badge="P1" state="open"></uf-player-controller>
+            <uf-player-controller id="level-room-stoker" position="Stoker · back seat" tone="second" badge="P2" state="open"></uf-player-controller>
           </uf-team>
           <!-- the online tandem's bike: the captain picks (LB / RB), the partner sees the captain's pick -->
           <div class="room-bike-row" id="level-room-bike-row" hidden>
@@ -5896,8 +5896,8 @@ ON</button>
           <div id="host-local" class="host-tv">
             <h3>Local multiplayer</h3><p>Two controllers on this screen, one bike.</p>
             <uf-team id="host-team" tone="coop" heading="Your tandem" layout="row">
-              <uf-player-controller id="host-seat-captain" position="Captain · front seat" tone="captain" who="You" state="joined" badge="P1"></uf-player-controller>
-              <uf-player-controller id="host-seat-stoker" position="Stoker · back seat" tone="stoker" who="Waiting for partner…" state="open" hint="press &lt;uf-controller-glyph size=sm button=confirm&gt;&lt;/uf-controller-glyph&gt; on any controller, or scan the code with a phone"></uf-player-controller>
+              <uf-player-controller id="host-seat-captain" position="Captain · front seat" tone="first" who="You" state="joined" badge="P1"></uf-player-controller>
+              <uf-player-controller id="host-seat-stoker" position="Stoker · back seat" tone="second" who="Waiting for partner…" state="open" hint="press &lt;uf-controller-glyph size=sm button=confirm&gt;&lt;/uf-controller-glyph&gt; on any controller, or scan the code with a phone"></uf-player-controller>
             </uf-team>
             <!-- Pete, 2026-11-09: the tandem's bike, picked in the room (P1's LB / RB or the arrows) -->
             <div class="room-bike-row" id="host-bike-row" hidden>

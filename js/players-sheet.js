@@ -24,7 +24,7 @@ import qrcode from '../shared/ui/third_party/qrcode-generator.js';
 import { ROSTER_LABELS } from './lobby/roster-labels.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-const TONES = ['captain', 'stoker', 'team-a', 'team-b'];
+const TONES = ['first', 'second', 'team-a', 'team-b'];
 
 /**
  * Apply one controller's settings to a player's InputManager (players 2–4; Player 1's go through
@@ -177,7 +177,7 @@ export class PlayersSheet {
     const note = this._notes.get(n);
     return {
       n, kind,
-      tone: p.team === 'A' ? 'team-a' : p.team === 'B' ? 'team-b' : n === 1 ? 'captain' : 'stoker',
+      tone: p.team === 'A' ? 'team-a' : p.team === 'B' ? 'team-b' : n === 1 ? 'first' : 'second',
       seat: p.seat || '',
       person: person ? { name: person.name, pic: person.pic, source: person.source } : null,
       acc: acc ? { state: acc.state, code: acc.code || '', url: acc.url || '', status: acc.status || '', error: acc.error || '', blockedBy: acc.blockedBy || null } : null,
@@ -273,7 +273,7 @@ export class PlayersSheet {
         <uf-setting data-set="prompts" ${fid('prompts')} kind="value" label="Button prompts" description="${v.prompts === 'auto' ? 'Picked from this controller' : 'Chosen for this controller'}" value="${esc(PROMPT_LABELS[v.prompts] || 'Automatic')}"></uf-setting>
       </div>`;
     }
-    return `<section class="pl-row" data-n="${n}" data-tone="${TONES.includes(v.tone) ? v.tone : 'captain'}">
+    return `<section class="pl-row" data-n="${n}" data-tone="${TONES.includes(v.tone) ? v.tone : 'first'}">
       <header class="pl-head"><span class="pl-num">P${n}</span><span class="pl-who">${who}</span>${v.seat ? `<span class="pl-seat">${esc(v.seat)}</span>` : ''}<span class="pl-acc">${accBtns}</span></header>
       ${accPanel}
       <div class="pl-pad">${pad}</div>

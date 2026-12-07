@@ -617,10 +617,10 @@ body.pad-menus.phone-menus #bike-carousel uf-controller-glyph.pad-only { display
 /* ── #646 · Players: one card per seat on this screen (who · controller · its settings),
       then Available controllers. Rows built by js/players-sheet.js. ── */
 #players-sheet .pl-rows { display: grid; gap: var(--uf-space-3); grid-template-columns: minmax(0, 1fr); }
-#players-sheet .pl-row { --_tone: var(--uf-color-captain); display: grid; gap: var(--uf-space-2); align-content: start; min-width: 0;
+#players-sheet .pl-row { --_tone: var(--uf-color-first); display: grid; gap: var(--uf-space-2); align-content: start; min-width: 0;
   padding: var(--uf-space-3); border-radius: var(--uf-radius-md); background: var(--uf-color-surface-2);
   border: 2px solid color-mix(in srgb, var(--_tone) 55%, transparent); }
-#players-sheet .pl-row[data-tone="stoker"] { --_tone: var(--uf-color-stoker); }
+#players-sheet .pl-row[data-tone="second"] { --_tone: var(--uf-color-second); }
 #players-sheet .pl-row[data-tone="team-a"] { --_tone: var(--uf-color-team-a); }
 #players-sheet .pl-row[data-tone="team-b"] { --_tone: var(--uf-color-team-b); }
 #players-sheet .pl-head { display: flex; align-items: center; gap: var(--uf-space-3); flex-wrap: wrap; min-width: 0; }

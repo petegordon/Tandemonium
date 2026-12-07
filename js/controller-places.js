@@ -31,7 +31,7 @@ export function playerOfPlace(mgr, id) {
 
 /**
  * Is this slot's controller here? False for no slot, and while the slot is kept
- * for a disconnected controller. (The older API: `state === 'claimed'`.)
+ * for a disconnected controller.
  */
 export function slotHasController(slot) {
   if (!slot || !slot.exists) return false;
@@ -73,12 +73,11 @@ export function bindIn(mgr, id, run, { team } = {}) {
 /**
  * Was the place unbound a moment ago, with its controller not seen idle since? The lab
  * binds no slot there until it has (so the press that left a place cannot take it back),
- * and gives a bind from code another place instead. The lab has no call for this yet (see
- * the PR for lab #176): it is read from the manager's pre-made place.
+ * and gives a bind from code another place instead.
  */
 export function placeAwaitsIdle(mgr, id) {
-  const place = mgr && Array.isArray(mgr.slots) ? mgr.slots[placeNumber(id) - 1] : null;
-  return !!(place && place._awaitingIdle);
+  const number = placeNumber(id);
+  return !!(mgr && number && mgr.isWaitingForControllerIdle(number));
 }
 
 /**
@@ -118,22 +117,22 @@ export function backToOneTeam(mgr) {
   mgr.configureTeams({ maxTeams: 1, maxPlayersPerTeam: 2 });
 }
 
-/** Bind the place to an exact Gamepad API pad (older: claimPadForSlot). */
+/** Bind the place to an exact Gamepad API pad. */
 export const bindGamepadIn = (mgr, id, gp, pads, opts) =>
   (gp ? bindIn(mgr, id, (p) => mgr.bindPlayerControllerSlotToGamepad(p, gp, pads || [gp]), opts) : null);
 
-/** Bind the place to a WebHID device (older: claimHidDeviceForSlot). */
+/** Bind the place to a WebHID device. */
 export const bindHidDeviceIn = (mgr, id, device, opts) =>
   (device ? bindIn(mgr, id, (p) => mgr.bindPlayerControllerSlotToHidDevice(p, device), opts) : null);
 
-/** Bind the place to the one clean Gamepad API pad in no slot (older: claimFirstAvailable). */
+/** Bind the place to the one clean Gamepad API pad in no slot. */
 export const bindFirstAvailableGamepadIn = (mgr, id, pads, opts) =>
   bindIn(mgr, id, (p) => mgr.bindPlayerControllerSlotToFirstAvailableGamepad(p, pads), opts);
 
 /**
  * The player leaves the place on purpose (B on a joined player, Back out of a
  * screen): unbind its slot. Reason 'left' arms the short re-bind cooldown on that
- * controller, as the older releaseSlotToPool did. A slot kept for a disconnected
+ * controller. A slot kept for a disconnected
  * controller stays (as before). Returns true when a slot was unbound.
  */
 export function leavePlace(mgr, id) {
