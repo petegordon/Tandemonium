@@ -378,7 +378,11 @@ export class Room {
             try { server.send(joinMsg); } catch (e) { /* just connected, shouldn't fail */ }
 
             // Tell the existing partner the new player joined
-            const readyMsg = JSON.stringify({ type: 'partner-ready', role: role, name: myName, ...extra(role) });
+            // The name this player sends now, or, for the same player coming back with none
+            // (a reconnect), the name the room kept for it (lab #185: this used to be null).
+            // A new player in the role is never given the name of the one before.
+            const mySeen = !newPlayer && prior && prior.seen && prior.seen[role];
+            const readyMsg = JSON.stringify({ type: 'partner-ready', role: role, name: myName || (mySeen && mySeen.name) || null, ...extra(role) });
             for (const sock of partnerReady) {
                 try { sock.send(readyMsg); } catch (e) { /* closed */ }
             }

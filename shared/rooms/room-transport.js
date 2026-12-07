@@ -267,6 +267,9 @@ export class RoomTransport {
     }
   }
 
+  // Runs while the relay socket is held: started when it opens, stopped when it closes or is
+  // dropped. Starting always stops the timer before it, so there is never more than one (the
+  // P2P layer starts it again when its upgrade opens, and keeps it through a relay drop).
   _startRelayKeepalive() {
     this._stopRelayKeepalive();
     this._relayKeepaliveInterval = setInterval(() => {
@@ -277,6 +280,9 @@ export class RoomTransport {
       // The game's own 5-minute chore (Tandemonium refreshes its stored room's timestamp)
       if (this.options.onKeepalive) { try { this.options.onKeepalive(this.roomCode); } catch (e) {} }
     }, 5 * 60 * 1000); // every 5 minutes
+    // Outside a browser (Node: tests, a server-side client) the timer must not hold the process open.
+    const timer = this._relayKeepaliveInterval;
+    if (timer && typeof timer.unref === 'function') timer.unref();
   }
 
   _stopRelayKeepalive() {
@@ -356,6 +362,7 @@ export class RoomTransport {
     const ws = this._relayWs;
     this._relayWs = null;
     if (!ws) return;
+    this._stopRelayKeepalive();   // it runs only while a relay socket is held (lab #184)
     ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
     try { ws.close(); } catch (e) { /* already closed */ }
   }
@@ -387,6 +394,9 @@ export class RoomTransport {
       this._relayAuthFailures = 0;
       clearTimeout(this._authRetryTimer);
       this.transport = 'relay';
+      // The relay socket is held from here: the 5-minute keepalive runs until it closes
+      // (lab #184: it used to start only when a P2P upgrade opened, so never for a relay-only game).
+      this._startRelayKeepalive();
 
       // Room joined — notify caller
       if (this.onRoomJoined) this.onRoomJoined();
@@ -406,6 +416,10 @@ export class RoomTransport {
     ws.onclose = (ev) => {
       if (!current()) return;
       this._relayWs = null;
+      // No relay socket, no keepalive; the next open starts it again. Except under a live P2P
+      // connection, where the relay is only the standby: the game's 5-minute chore goes on as
+      // it always has (the tick sends nothing while the socket is gone).
+      if (!(this.transport === 'p2p' && this.connected)) this._stopRelayKeepalive();
       // Both places in the room belong to other players: stop, and say so. Re-dialling can't help.
       if (ev && ev.reason === ROOM_FULL_REASON) {
         console.warn('NET: Relay says the room is full');

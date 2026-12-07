@@ -784,8 +784,20 @@ export class Slot {
    * (a Steam Controller switched off on a Puck that stays plugged in); its
    * first report back makes it true again. An app's disconnect pause reads
    * this. Unbound slots read false.
+   *
+   * False too while its WebHID-only controller is disconnected (lab #186): the
+   * place is kept and `state` stays 'claimed' so the controller goes straight
+   * back in, but there is nothing to read until it returns. This agrees with
+   * `controller.available` (false, 'disconnected').
    */
-  get connected() { return this.state === 'claimed' && this._connected !== false; }
+  get connected() { return this.state === 'claimed' && this._connected !== false && !this._hidControllerGone; }
+
+  /**
+   * The browser said this place's WebHID controller disconnected, it has not
+   * returned, and the place has no Gamepad pad of its own to read instead.
+   * (A controller with a pad goes to 'orphan' when the pad leaves.)
+   */
+  get _hidControllerGone() { return !!this._returningHid && !this._hidEntry && this.gamepadIndex == null; }
 
   /** The ControllerUnit (physical controller) in this slot, or null. */
   get unit() { return this._mgr ? this._mgr.unitForSlot(this) : null; }
