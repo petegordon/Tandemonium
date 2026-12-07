@@ -39,9 +39,9 @@ function transport() {
 
 test('entering the room again closes the old socket first; its late close does nothing', () => {
   const t = transport();
-  t.enterRoom('TNDM-AAAA', 'captain');
+  t.enterRoom('TNDM-AAAA', 'first');
   sockets[0].open();
-  t.enterRoom('TNDM-AAAA', 'captain');   // the auth-refresh path
+  t.enterRoom('TNDM-AAAA', 'first');   // the auth-refresh path
   assert.equal(sockets.length, 2);
   assert.equal(sockets[0].closed, true, 'the first socket was closed');
   assert.equal(sockets[0].onclose, null, 'and its handlers detached');
@@ -52,7 +52,7 @@ test('entering the room again closes the old socket first; its late close does n
 
 test('a plain drop still reconnects, once', () => {
   const t = transport();
-  t.enterRoom('TNDM-AAAA', 'captain');
+  t.enterRoom('TNDM-AAAA', 'first');
   sockets[0].open();
   sockets[0].drop();
   runTimers();
@@ -62,7 +62,7 @@ test('a plain drop still reconnects, once', () => {
 
 test('a retry timer does not dial when something else already has', () => {
   const t = transport();
-  t.enterRoom('TNDM-AAAA', 'captain');
+  t.enterRoom('TNDM-AAAA', 'first');
   sockets[0].open();
   sockets[0].drop();                       // schedules a retry
   t.retryWithToken('fresh');               // meanwhile: an auth refresh dials
@@ -72,7 +72,7 @@ test('a retry timer does not dial when something else already has', () => {
 
 test('after destroy nothing re-dials and late events are ignored', () => {
   const t = transport();
-  t.enterRoom('TNDM-AAAA', 'captain');
+  t.enterRoom('TNDM-AAAA', 'first');
   sockets[0].open();
   const old = sockets[0];
   const onclose = old.onclose;
@@ -89,20 +89,20 @@ test('relay refusals back off instead of hammering', () => {
   const t = transport();
   const calls = [];
   t.onAuthError = () => calls.push(timers.length);
-  t.enterRoom('TNDM-AAAA', 'captain');
+  t.enterRoom('TNDM-AAAA', 'first');
   sockets[0].drop();                       // never opened = refused
   assert.equal(timers.at(-1).ms, 0, 'first refusal: handled at once');
   runTimers();
   assert.equal(calls.length, 1);
-  t.enterRoom('TNDM-AAAA', 'captain');
+  t.enterRoom('TNDM-AAAA', 'first');
   sockets[1].drop();
   assert.equal(timers.at(-1).ms, 1000);
   runTimers();
-  t.enterRoom('TNDM-AAAA', 'captain');
+  t.enterRoom('TNDM-AAAA', 'first');
   sockets[2].drop();
   assert.equal(timers.at(-1).ms, 2000);
   runTimers();
-  t.enterRoom('TNDM-AAAA', 'captain');
+  t.enterRoom('TNDM-AAAA', 'first');
   sockets[3].open();                       // accepted: the backoff resets
   assert.equal(t._relayAuthFailures, 0);
 });
@@ -113,7 +113,7 @@ test('the storm itself: a CONNECTING socket dropped by a token retry never repor
   const t = transport();
   let refusals = 0;
   t.onAuthError = () => { refusals++; };
-  t.enterRoom('TNDM-AAAA', 'captain');     // socket 0 still connecting
+  t.enterRoom('TNDM-AAAA', 'first');     // socket 0 still connecting
   t.retryWithToken('fresh');               // drops it, dials socket 1
   await flush();
   runTimers();
@@ -125,7 +125,7 @@ test('current socket replaced: one re-dial; replaced again soon after = seat tak
   const t = transport();
   const lost = [];
   t.onDisconnected = (why) => lost.push(why);
-  t.enterRoom('TNDM-AAAA', 'captain');
+  t.enterRoom('TNDM-AAAA', 'first');
   sockets[0].open();
   t.connected = true;
   sockets[0].drop('replaced');
@@ -150,7 +150,7 @@ test('destroy() also stops a pending reconnect chain', () => {
   const t = transport();
   let reconnecting = 0;
   t.onReconnecting = () => { reconnecting++; };
-  t.enterRoom('TNDM-AAAA', 'captain');
+  t.enterRoom('TNDM-AAAA', 'first');
   sockets[0].open();
   t._handleDisconnect();                   // schedules _attemptReconnect
   const before = reconnecting;
@@ -165,11 +165,11 @@ test('destroy() also stops a pending reconnect chain', () => {
 test('an evicted transport is not re-dialled by a token retry, a pending refusal retry or a plain retry', async () => {
   const t = transport();
   t.onAuthError = () => t.retryWithToken('x');   // what the lobby's handler does
-  t.enterRoom('TNDM-AAAA', 'captain');
+  t.enterRoom('TNDM-AAAA', 'first');
   sockets[0].open(); t.connected = true;
   sockets[0].drop('replaced'); runTimers();      // the one re-dial
   sockets[1].drop();                              // refused before opening: a refusal retry is pending…
-  t.enterRoom('TNDM-AAAA', 'captain');
+  t.enterRoom('TNDM-AAAA', 'first');
   sockets[2].open(); sockets[2].drop('replaced'); // …then evicted
   const n = sockets.length;
   runTimers(); runTimers();
@@ -180,7 +180,7 @@ test('an evicted transport is not re-dialled by a token retry, a pending refusal
 
 test('two P2P upgrade attempts close together leave one Peer, not a leaked one', async () => {
   const t = transport();
-  t.roomCode = 'TNDM-AAAA'; t.role = 'captain';
+  t.roomCode = 'TNDM-AAAA'; t.role = 'first';
   t.p2pKey = 'k1';                                // the room's P2P key (from partner-ready)
   delete t._attemptP2PUpgrade;                    // the real one this time
   const peers = [];
@@ -200,7 +200,7 @@ test('a transport that gave up says so (_gaveUp) until Try again starts a fresh 
   const t = transport();
   const lost = [];
   t.onDisconnected = (why) => lost.push(why);
-  t.enterRoom('TNDM-AAAA', 'captain');
+  t.enterRoom('TNDM-AAAA', 'first');
   t._reconnectAttempts = t._maxReconnectAttempts;   // the last attempt failed
   t._handleDisconnect();
   assert.equal(t._gaveUp, true);
@@ -216,12 +216,12 @@ test('the relay saying "waiting" marks the partner absent and tells onRoomWaitin
   const t = transport();
   let waiting = 0;
   t.onRoomWaiting = () => { waiting++; };
-  t.enterRoom('TNDM-AAAA', 'stoker');
+  t.enterRoom('TNDM-AAAA', 'second');
   sockets[0].open();
   sockets[0].onmessage({ data: JSON.stringify({ type: 'waiting' }) });
   assert.equal(waiting, 1);
   assert.equal(t.partnerAbsent, true);
-  sockets[0].onmessage({ data: JSON.stringify({ type: 'partner-ready', role: 'captain' }) });
+  sockets[0].onmessage({ data: JSON.stringify({ type: 'partner-ready', role: 'first' }) });
   assert.equal(t.partnerAbsent, false);
   assert.equal(t.connected, true);
   t._stopHeartbeat();
@@ -233,7 +233,7 @@ test('"waiting" with the room record fills roomInfo; a bare "waiting" (old relay
   let got;
   t.onRoomWaiting = (info) => { got = info; };
   t._displayName = 'Pete';
-  t.enterRoom('TNDM-AAAA', 'stoker');
+  t.enterRoom('TNDM-AAAA', 'second');
   assert.match(sockets.at(-1).url, /[?&]name=Pete(&|$)/, 'the seat\'s name goes to the relay');
   sockets.at(-1).open();
   sockets.at(-1).onmessage({ data: JSON.stringify({ type: 'waiting', fresh: false, lastUsedAt: 1000, partnerSeenAt: 900, partnerName: 'Pat' }) });
@@ -247,15 +247,15 @@ test('"waiting" with the room record fills roomInfo; a bare "waiting" (old relay
 // #694 · partner-ready names the partner (a relay from this change on); an older relay doesn't.
 test('partner-ready with a name sets partnerName; one without leaves it null', () => {
   const t = transport();
-  t.enterRoom('TNDM-AAAA', 'stoker');
+  t.enterRoom('TNDM-AAAA', 'second');
   sockets.at(-1).open();
-  sockets.at(-1).onmessage({ data: JSON.stringify({ type: 'partner-ready', role: 'captain' }) });
+  sockets.at(-1).onmessage({ data: JSON.stringify({ type: 'partner-ready', role: 'first' }) });
   assert.equal(t.partnerName, null);
   t._stopHeartbeat();
   const t2 = transport();
-  t2.enterRoom('TNDM-BBBB', 'stoker');
+  t2.enterRoom('TNDM-BBBB', 'second');
   sockets.at(-1).open();
-  sockets.at(-1).onmessage({ data: JSON.stringify({ type: 'partner-ready', role: 'captain', name: 'Pete' }) });
+  sockets.at(-1).onmessage({ data: JSON.stringify({ type: 'partner-ready', role: 'first', name: 'Pete' }) });
   assert.equal(t2.partnerName, 'Pete');
   t2._stopHeartbeat();
 });
@@ -263,7 +263,7 @@ test('partner-ready with a name sets partnerName; one without leaves it null', (
 // 2026-11-17 · rooms belong to their riders.
 test('peer ids carry the room’s P2P key; without one (an older relay) there is no P2P attempt', async () => {
   const t = transport();
-  t.roomCode = 'TNDM-AAAA'; t.role = 'captain';
+  t.roomCode = 'TNDM-AAAA'; t.role = 'first';
   delete t._attemptP2PUpgrade;
   const peers = [];
   let onConnection = null;
@@ -277,19 +277,19 @@ test('peer ids carry the room’s P2P key; without one (an older relay) there is
     t._attemptP2PUpgrade();
     await flush();
   } finally { delete globalThis.window; }
-  assert.equal(peers[0].id, 'TNDM-AAAA-abc123-captain');
+  assert.equal(peers[0].id, 'TNDM-AAAA-abc123-first');
   // Only the partner's peer id is let in: someone who just knows the room code is refused.
   let closed = false;
-  onConnection({ peer: 'TNDM-AAAA-captain'.replace('captain', 'stoker'), close() { closed = true; }, on() {} });
+  onConnection({ peer: 'TNDM-AAAA-first'.replace('first', 'second'), close() { closed = true; }, on() {} });
   assert.equal(closed, true, 'a stranger’s connection is closed');
-  assert.notEqual(t.conn && t.conn.peer, 'TNDM-AAAA-stoker');
+  assert.notEqual(t.conn && t.conn.peer, 'TNDM-AAAA-second');
 });
 
 test('partner-ready keeps the pair proof, P2P key and guest key; "room-full" stops dialling and says so', () => {
   const t = transport();
-  t.enterRoom('TNDM-AAAA', 'stoker');
+  t.enterRoom('TNDM-AAAA', 'second');
   sockets[0].open();
-  t._handleMessage(JSON.stringify({ type: 'partner-ready', role: 'captain', name: 'Pete', pair: 'p.r.f', p2p: 'k9', partnerGuest: 'h_' + 'a'.repeat(22) }));
+  t._handleMessage(JSON.stringify({ type: 'partner-ready', role: 'first', name: 'Pete', pair: 'p.r.f', p2p: 'k9', partnerGuest: 'h_' + 'a'.repeat(22) }));
   assert.equal(t.pairProof, 'p.r.f');
   assert.equal(t.p2pKey, 'k9');
   assert.equal(t.partnerGuestKey, 'h_' + 'a'.repeat(22));
@@ -298,7 +298,7 @@ test('partner-ready keeps the pair proof, P2P key and guest key; "room-full" sto
   const u = transport();
   let said = null;
   u.onDisconnected = (r) => { said = r; };
-  u.enterRoom('TNDM-BBBB', 'stoker');
+  u.enterRoom('TNDM-BBBB', 'second');
   sockets.at(-1).open();
   sockets.at(-1).drop('room-full');
   runTimers();

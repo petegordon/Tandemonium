@@ -13,11 +13,15 @@
 // `takePosition` also tells the roster that a place counts once its player
 // has a seat on the bike, as 0.6 counted.
 
-/** @type {{ slots: string, slotted: string, available: string, positioned: string, takePosition: string }} */
+// `places` are the game's words for the lab's order in a team (0, 1), for a row that
+// carries `orderInTeam` and no position of the game's own (none does today).
+
+/** @type {{ slots: string, slotted: string, available: string, positioned: string, takePosition: string, places: string[] }} */
 export const ROSTER_LABELS = Object.freeze({
   slots: 'seats',
   slotted: 'JOINED',
   available: 'CONNECTED',
   positioned: 'SEATED',
   takePosition: 'take a seat',
+  places: ['Captain', 'Stoker'],
 });

@@ -1,6 +1,6 @@
 // @ts-check
 // ============================================================
-// pad-protocol — phone controller (#421) wire format + pairing helpers
+// pad-protocol — phone controller (#421) wire format + link and key helpers
 // ============================================================
 //
 // The phone sends one 8-byte binary INPUT frame per tick:
@@ -13,36 +13,40 @@
 //   [6] u8  tapsR
 //   [7] u8  nav            bit0 up 1 down 2 left 3 right 4 ok 5 back 6 recenter 7 pause
 //
-// Through the relay the host receives it with a 1-byte seat prefix (9 bytes).
-// Control messages are JSON text. Pure module: runs in the browser, Node tests
-// and the relay Worker.
+// Through the relay the host receives it with one byte in front: the phone
+// controller's number (9 bytes). Control messages are JSON text. Pure module:
+// runs in the browser, Node tests and the relay Worker.
 //
-// Versions (#454). PAD_PROTOCOL 1 is the first release, which never says
-// hello. From 2 on, the phone sends {type:'hello', v} each time the game is
-// there, and a game that knows hello answers {type:'hello', v}. Each side
-// uses the lower of the two versions, and a side that never says hello is
-// version 1. So old Steam builds pair with the newest phone page, and the
-// newest game pairs with an older cached phone page: both just fall back to
-// version 1 behaviour. The frame layout is the same in both (layout 0 in
-// byte 0). A future layout gets a new low nibble, and a phone sends it only
-// to a game whose hello says it reads it; a game skips layouts it doesn't know.
+// Names (lab #188). The wire says "phone controller", as the code does: a
+// room has phone controllers 1..4 (roles `phone-controller-1`..`-4`), and a
+// message names one by that number in `phoneController`. Version 3 is the
+// first with these names. Nothing older can talk to it (the relay refuses the
+// older roles), and every deploy updates the game, the phone page and the
+// relay together, so there is no fallback to an older version.
+//
+// Hello (#454). The phone sends {type:'phone-controller-hello', v} each time
+// the game is there, and the game answers {type:'hello', v}. Until a side has
+// heard the other's hello it treats it as version 1: full-rate frames, and no
+// mode or key messages. The frame layout is layout 0 in byte 0. A future
+// layout gets a new low nibble, and a phone sends it only to a game whose
+// hello says it reads it; a game skips layouts it doesn't know.
 // ============================================================
 
 export const PAD_INPUT = 0x50;
 export const FRAME_BYTES = 8;
-/** This build's protocol version (hello). 1 = no hello (the first release). */
-export const PAD_PROTOCOL = 2;
+/** This build's protocol version (hello). 3 = the phone-controller names (lab #188). */
+export const PAD_PROTOCOL = 3;
 /** The newest input-frame layout this build reads (byte 0's low nibble). */
 export const FRAME_LAYOUT = 0;
 
-/** The version the other side speaks: its hello's v, or 1 if it never said hello. */
+/** The version the other side speaks: its hello's v, or 1 while it hasn't said hello. */
 export function peerVersion(hello) {
   const v = hello ? Number(hello.v) : NaN;
   return Number.isInteger(v) && v >= 1 ? v : 1;
 }
 
 /**
- * Menu-mode sending (#454). A phone whose game said hello (v2+) and is in
+ * Menu-mode sending (#454). A phone whose game said hello and is in
  * menus sends on a change plus this heartbeat, instead of 30 Hz. The
  * heartbeat is well under the game's 2 s "phone gone" rule. While anything is
  * held the phone still sends at the full rate, so the game's 400 ms "let go
@@ -56,7 +60,7 @@ export const MENU_TILT_STEP = 1;
 
 /**
  * Should the phone send a frame now? Pure; exported for tests.
- * Full rate (every `sendMs`) unless `light` (menu mode with a v2+ game) and
+ * Full rate (every `sendMs`) unless `light` (menu mode, and the game said hello) and
  * idle: nothing held and nothing changed for MENU_ACTIVE_TAIL_MS. Idle sends
  * only the heartbeat. A change (`dirty`) always sends at once.
  * @param {{dirty: boolean, light: boolean, held: boolean, now: number,
@@ -68,7 +72,8 @@ export function shouldSendFrame({ dirty, light, held, now, lastSend, lastChange,
   if (!light || held || now - lastChange < MENU_ACTIVE_TAIL_MS) return since >= sendMs - 2;
   return since >= MENU_HEARTBEAT_MS;
 }
-export const MAX_SEATS = 4;
+/** Phone controllers in one pad room: numbers 1..MAX_PHONE_CONTROLLERS. */
+export const MAX_PHONE_CONTROLLERS = 4;
 
 export const NAV = Object.freeze({
   up: 1, down: 2, left: 4, right: 8, ok: 16, back: 32, recenter: 64, pause: 128,
@@ -167,51 +172,72 @@ export function isValidPadCode(code) {
   return typeof code === 'string' && /^[A-Z2-9]{4,10}$/.test(code);
 }
 
-/** 'host' | 'pad-1'..'pad-4' | null */
-export function parsePadRole(role) {
-  if (role === 'host') return 'host';
-  const m = /^pad-([1-9])$/.exec(role || '');
-  if (m && Number(m[1]) <= MAX_SEATS) return role;
-  return null;
-}
+/** The role the game connects with. */
+export const HOST_ROLE = 'host';
 
-export function seatOfRole(role) {
-  const m = /^pad-(\d)$/.exec(role || '');
-  return m ? Number(m[1]) : 0;
-}
+/** The role phone controller `n` connects with: 'phone-controller-1'..'phone-controller-4'. @param {number} n */
+export const phoneControllerRole = (n) => 'phone-controller-' + n;
 
 /**
- * #562 · the seats extra phones join on: Player 1's phone keeps seat 1, the
- * others share ONE QR for seats 2..4 (see buildPadLink's `seats`).
+ * 'host' | 'phone-controller-1'..'phone-controller-4' | null. Null is a role
+ * this version doesn't know (a page from before a deploy): the relay refuses it.
  */
-export const JOIN_SEATS = Object.freeze([2, 3, 4]);
+export function parsePadRole(role) {
+  if (role === HOST_ROLE) return HOST_ROLE;
+  return phoneControllerOfRole(role) ? role : null;
+}
+
+/** The number of the phone controller a role names, or 0. */
+export function phoneControllerOfRole(role) {
+  const m = /^phone-controller-([1-9])$/.exec(typeof role === 'string' ? role : '');
+  return m && Number(m[1]) <= MAX_PHONE_CONTROLLERS ? Number(m[1]) : 0;
+}
+
+/** How a phone controller got in: with the QR's key, or with the key the game gave that phone. */
+export const VIA_QR_KEY = 'qr-key';
+export const VIA_PHONE_CONTROLLER_KEY = 'phone-controller-key';
+
+/**
+ * #562 · the phone controllers extra phones join as: Player 1's phone keeps
+ * number 1, the others share ONE QR for 2..4 (see buildPadLink's `phoneControllers`).
+ */
+export const JOIN_PHONE_CONTROLLERS = Object.freeze([2, 3, 4]);
 
 /** #848 · each player's colour, on the controller overlay and on their phone. */
 export const PLAYER_COLORS = Object.freeze({ P1: '#44ff66', P2: '#ff4560', P3: '#6ea8ff', P4: '#c79dff' });
 
-/** The colour for a seat's label ("Player 3"), or null while it has no player number ("Phone 3"). */
-export function seatColor(label) {
+/** The colour for a phone controller's label ("Player 3"), or null while it has no player number ("Phone 3"). */
+export function playerColor(label) {
   const m = /^Player ([1-4])$/.exec(String(label || ''));
   return m ? PLAYER_COLORS['P' + m[1]] : null;
 }
+
+/** The phone page's folder in the game's site: the link in the QR points here. */
+export const PHONE_PAGE = 'phone/';
+/**
+ * Where that page was before the wire names changed (lab #188). The site
+ * redirects it, query string and all, to PHONE_PAGE (worker/site-worker.js).
+ */
+export const FORMER_PHONE_PAGE = 'remote/';
 
 /**
  * The link a phone opens. `base` is the game's folder URL (ending in "/").
  * `relay` is only set for local testing (a non-default relay URL).
  *
- * #562 · `seats`: a shared "Scan to join" link. Its secret opens every FREE
- * seat in the list (the game moves a seat to a secret of its own the moment a
- * phone takes it), so the phone tries the seats in order until one opens.
+ * #562 · `phoneControllers`: a shared "Scan to join" link. Its secret opens
+ * every FREE phone controller in the list (the game moves one to a secret of
+ * its own the moment a phone takes it), so the phone tries them in order
+ * until one opens.
  * #563 · `play`: the phone may offer "Play on this phone" besides
  * "Control the TV" (the co-op host step).
- * @param {string} base @param {string} code @param {number} seat @param {string} secret
- * @param {{relay?: string|null, seats?: readonly number[]|null, play?: boolean}} [opts]
+ * @param {string} base @param {string} code @param {number} phoneController @param {string} secret
+ * @param {{relay?: string|null, phoneControllers?: readonly number[]|null, play?: boolean}} [opts]
  */
-export function buildPadLink(base, code, seat, secret, { relay = null, seats = null, play = false } = {}) {
-  const url = new URL('remote/', base);
-  url.searchParams.set('pad', code);
-  url.searchParams.set('seat', String(seat));
-  if (seats && seats.length > 1) url.searchParams.set('seats', seats.join(','));
+export function buildPadLink(base, code, phoneController, secret, { relay = null, phoneControllers = null, play = false } = {}) {
+  const url = new URL(PHONE_PAGE, base);
+  url.searchParams.set('code', code);
+  url.searchParams.set('phoneController', String(phoneController));
+  if (phoneControllers && phoneControllers.length > 1) url.searchParams.set('phoneControllers', phoneControllers.join(','));
   if (play) url.searchParams.set('play', '1');
   if (relay) url.searchParams.set('relay', relay);
   url.hash = 'k=' + secret;
@@ -219,28 +245,29 @@ export function buildPadLink(base, code, seat, secret, { relay = null, seats = n
 }
 
 /**
- * Read a pad link on the phone. `seats` lists the seats to try, `seat` first
- * (just `[seat]` for a one-seat link); `play` is #563's choice.
+ * Read a pad link on the phone. `phoneControllers` lists the numbers to try,
+ * `phoneController` first (just `[phoneController]` for a link to one);
+ * `play` is #563's choice.
  * @param {string} href
- * @returns {{code: string, seat: number, secret: string|null, relay: string|null, seats: number[], play: boolean}|null}
+ * @returns {{code: string, phoneController: number, secret: string|null, relay: string|null, phoneControllers: number[], play: boolean}|null}
  */
 export function parsePadLink(href) {
   const url = new URL(href);
-  const code = (url.searchParams.get('pad') || '').toUpperCase();
-  const seat = Number(url.searchParams.get('seat') || '1');
-  if (!isValidPadCode(code) || !(seat >= 1 && seat <= MAX_SEATS)) return null;
+  const code = (url.searchParams.get('code') || '').toUpperCase();
+  const phoneController = Number(url.searchParams.get('phoneController') || '1');
+  if (!isValidPadCode(code) || !(phoneController >= 1 && phoneController <= MAX_PHONE_CONTROLLERS)) return null;
   const m = /(?:^#|&)k=([0-9a-f]{32})/.exec(url.hash);
-  const listed = (url.searchParams.get('seats') || '').split(',').filter(Boolean).map(Number)
-    .filter((n) => Number.isInteger(n) && n >= 1 && n <= MAX_SEATS);
-  // `seat` first, then the rest in order after it (wrapping round).
-  const seats = [...new Set([seat, ...listed.filter((n) => n > seat), ...listed.filter((n) => n < seat)])];
-  return { code, seat, secret: m ? m[1] : null, relay: url.searchParams.get('relay'), seats, play: url.searchParams.get('play') === '1' };
+  const listed = (url.searchParams.get('phoneControllers') || '').split(',').filter(Boolean).map(Number)
+    .filter((n) => Number.isInteger(n) && n >= 1 && n <= MAX_PHONE_CONTROLLERS);
+  // `phoneController` first, then the rest in order after it (wrapping round).
+  const phoneControllers = [...new Set([phoneController, ...listed.filter((n) => n > phoneController), ...listed.filter((n) => n < phoneController)])];
+  return { code, phoneController, secret: m ? m[1] : null, relay: url.searchParams.get('relay'), phoneControllers, play: url.searchParams.get('play') === '1' };
 }
 
 /**
  * #563 · where "Play on this phone" goes: the join link the TV sent, if it is
  * on the phone page's own site and names this room; otherwise the game folder
- * (one up from remote/) with ?room=CODE. Null for a malformed code.
+ * (one up from phone/) with ?room=CODE. Null for a malformed code.
  * @param {string} pageHref  the phone page's address
  * @param {unknown} code @param {unknown} [url]
  * @returns {string|null}
@@ -293,9 +320,8 @@ export function relayOverrideAllowed(hostname) {
 }
 
 /** The phone-pad relay Worker (worker/pad-relay.js, deployed separately). */
-// #454 · Q5: the custom domain on the tandemonium-pad Worker. The old
-// tandemonium-pad.pete-872.workers.dev address reaches the same Worker and rooms,
-// so older builds that still dial it pair fine with newer ones.
+// #454 · Q5: the custom domain on the tandemonium-pad Worker. The hostname is a
+// DNS record and a Worker route, so it keeps its name (lab #188).
 export const DEFAULT_PAD_RELAY = 'wss://tandemonium-remote.housetandem.com';
 
 /** WebSocket URL for one role in one pad room. */

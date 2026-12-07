@@ -3,6 +3,27 @@
 Status: **Signed off 2026-10-18 (D1–D10 as recommended; D3 landscape grip).**
 Phase 1 is built on this branch: see §10.
 
+**Names since lab #188.** This document is the design as it was written, and it
+quotes the first wire names. The wire now uses the words of
+`docs/CONTROLLERS-AND-PLAYERS.md`; the relay, the game, the phone page and the
+lab's Energy Blade changed in one deploy.
+
+| In this document | Now |
+|---|---|
+| page `/remote/`, folder `js/remote/` | `/phone/` (the former address redirects, query kept), `js/phone-controller/` |
+| link `?pad=CODE&seat=N`, `&seats=2,3,4` | `?code=CODE&phoneController=N`, `&phoneControllers=2,3,4` |
+| roles `pad-1`…`pad-4` | `phone-controller-1`…`phone-controller-4`; any role the relay does not know is refused |
+| host → relay `allow {seat, hash}` and `pair {seat, qr, phone}` | one message: `phone-controller-key {phoneController, qrKeyHash, phoneControllerKeyHash}` |
+| host → relay `to-pad {seat, msg}` | `to-phone-controller {phoneController, msg}` |
+| relay → host `pad-joined {seat, via: 'qr' or 'paired'}`, `pad-left {seat}`, `from-pad {seat, msg}` | `phone-controller-joined {phoneController, via: 'qr-key' or 'phone-controller-key'}`, `phone-controller-left {phoneController}`, `from-phone-controller {phoneController, msg}` |
+| host → phone `seat {seat, label, color, note}` | `phone-controller-label {phoneController, label, color, note}` |
+| phone → host `hello {v}` | `phone-controller-hello {v}` (the game's own `hello {v}` is unchanged) |
+| `PAD_PROTOCOL` 2, `relay {v: 2}` | 3 |
+
+Unchanged: the socket path `/pad` with `code`, `role`, `k`; role `host`; `host-ready`, `host-left`, `waiting`;
+`mode`, `cue`, `rekey`, `rekeyed`, `bye`, `room`, `open-room`; the binary frames; the relay's hostname; and every
+stored name (the relay's `hostkey`, `allow:N`, `phone:N`; the phone page's `tandemonium_pad_…` session keys).
+
 ## 1. What we're building
 
 The game runs on one screen (a laptop, a TV, a Discord Activity window). A
@@ -283,11 +304,11 @@ which already ship a phone controller inside Discord.
 
 | Piece | File |
 |---|---|
-| Wire format, pairing link, codes, secret hash | `js/remote/pad-protocol.js` |
+| Wire format, pairing link, codes, secret hash | `js/phone-controller/pad-protocol.js` |
 | Tilt mapping shared by game + phone | `js/tilt-math.js` (`InputManager` now uses it) |
 | Phone hooks on the seat's input | `InputManager.feedPhoneTilt / setPhonePedals / detachPhone` |
-| Game side | `js/remote/phone-pad-host.js`, panel `js/remote/phone-pad-ui.js` |
-| Phone page | `remote/index.html` + `js/remote/phone-pad.js` |
+| Game side | `js/phone-controller/phone-pad-host.js`, panel `js/phone-controller/phone-pad-ui.js` |
+| Phone page | `phone/index.html` + `js/phone-controller/phone-pad.js` |
 | Relay | `worker/pad-relay.js` + `worker/wrangler-pad.toml` |
 | Tests | `test/unit/phone-pad.test.mjs`; `npm run smoke:phone-pad` (local relay via `wrangler dev`, two headless browsers) |
 
@@ -326,7 +347,7 @@ connect.
 - **Short silences:** after 400 ms with no frame, held pedals and menu buttons are released. Frames resuming take over again. The 2 s rule below still decides a drop.
 
 **Hardening and running costs (#454).**
-- **Deploy:** `deploy-workers.yml` deploys `wrangler-pad.toml` with the other Workers, on a push to `main` that touches `worker/**` or `js/remote/pad-protocol.js` (bundled into the relay). A deploy drops open pad sockets; games and phones redial.
+- **Deploy:** `deploy-workers.yml` deploys `wrangler-pad.toml` with the other Workers, on a push to `main` that touches `worker/**` or `js/phone-controller/pad-protocol.js` (bundled into the relay). A deploy drops open pad sockets; games and phones redial.
 - **Rate limit by IP:** the `PAD_LIMITER` rate-limit binding allows 30 `/pad` connects a minute per IP, checked before the Durable Object, so a refused request costs no DO request or storage. With no binding (local dev, tests), no IP, or a binding error, requests go through.
 - **Versions:** the phone sends `{type:'hello', v}` each time the game is there; a game that knows hello answers `{type:'hello', v}`. The relay sends the game `{type:'relay', v}` first. A side that never says hello is version 1, and everything below happens only when both sides are 2+, so old Steam builds pair with the newest phone page and the newest game pairs with an older cached phone page. Byte 0 of a frame is type (high nibble) and layout (low nibble); today every phone sends layout 0 (`0x50`), which old games read. A game skips a layout it doesn't know.
 - **Single-use QR:** the relay keeps two secrets per seat: the QR's (`allow`, as before) and the paired phone's own key (`pair`). A phone that joins with the QR gets its own key over the relay (`rekey`), stores it, and acks (`rekeyed`). Only then does the game register the key and move the QR to a new secret, so a re-scan of the old QR is refused. The phone keeps the QR secret as a fallback until its own key has worked once, so a lost ack can't lock it out. A phone that drops reconnects with its key by itself. The new QR on screen still lets a phone that lost its tab back in.

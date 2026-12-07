@@ -146,7 +146,7 @@ const setRooms = (rooms) => page.evaluate((r) => localStorage.setItem('tandemoni
     rooms: JSON.parse(localStorage.getItem('tandemonium-rooms') || '[]').map((r) => r.roomCode),
     status: document.getElementById('host-status').textContent,
   }));
-  check(fresh && fresh[1] === 'captain' && fresh[0] !== 'TNDM-ABCD' && n.step === 'lobby-host' && n.code === fresh[0] && !n.rooms.includes('TNDM-ABCD') && /only one in room/.test(n.status),
+  check(fresh && fresh[1] === 'first' && fresh[0] !== 'TNDM-ABCD' && n.step === 'lobby-host' && n.code === fresh[0] && !n.rooms.includes('TNDM-ABCD') && /only one in room/.test(n.status),
     'RW-C New Room opens a REAL fresh room as captain on the host step (old room forgotten)', { fresh, n });
   await reset();
 }

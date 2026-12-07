@@ -14,6 +14,7 @@
 
 import { ledRgb } from './player-look.js';
 import { hapticFindMe } from './haptics.js';
+import { slotIn, slotHasController } from './controller-places.js';
 
 const SWITCH_VID = 0x057e;
 
@@ -21,8 +22,8 @@ const SWITCH_VID = 0x057e;
 export const ledHooks = {
   /** The WebHID driver of the pad in slot P<n>, or null. */
   driverFor(mgr, n) {
-    const slot = mgr && mgr.getSlot ? mgr.getSlot('P' + n) : null;
-    return (slot && slot.state === 'claimed' && slot.driver) || null;
+    const slot = slotIn(mgr, 'P' + n);   // the PlayerControllerSlot in that place now
+    return (slotHasController(slot) && slot.driver) || null;
   },
   /** setTimeout (tests run the flash synchronously). */
   timer: (fn, ms) => setTimeout(fn, ms),

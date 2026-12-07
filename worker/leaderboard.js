@@ -37,7 +37,7 @@ import { isAchievementId } from './achievement-ids.js';
 import { handleConsentRegion, handleConsentRecord, handleAccountConsent, consentMissing, CONSENT_ACCOUNT_TABLES } from './accounts/consent.js';
 import { gameProfile, recordGame, handleMeGames, handleGameSync, recordPlay, GAME_ACCOUNT_TABLES } from './games.js';
 import { handleShareRoute } from './share.js';   // #657
-import { partnerFromProof, guestKey, isGuestKey } from './room-proof.js';   // 2026-11-17 · who rode together
+import { partnerFromProofAs, isWireRole, guestKey, isGuestKey } from './room-proof.js';   // 2026-11-17 · who rode together
 
 /**
  * #612 · what other House Tandem game Workers may do, through the private
@@ -596,7 +596,7 @@ async function submitScore(request, env, corsOrigin, userId, loginId) {
   // (the relay signs who held each seat). A couch whose Player 1 is signed out posts under
   // Player 2 with this device as the guest captain (couch-pair.js guestCaptainSubmit).
   const partner = !isLocal && (mode === 'captain' || mode === 'stoker')
-    ? await partnerFromProof(env.RELAY_SECRET, body.pairProof, userId, mode) : null;
+    ? await partnerFromProofAs(env.RELAY_SECRET, body.pairProof, userId, mode) : null;   // the proof names wire roles; `mode` and `partner.role` stay captain / stoker (D1)
   const couchGuest = !partner && body.couchGuest === true && mode === 'stoker' && contributions && contributions.captain
     ? await guestKey(env.RELAY_SECRET, cleanDeviceId(contributions.captain.guestDeviceId)) : null;
   if (contributions && typeof contributions === 'object' && !isLocal) {
@@ -963,7 +963,7 @@ async function handleDailySubmit(request, env, corsOrigin, userId, loginId) {
  */
 async function dailyPartner(env, body, userId, partnerId) {
   for (const role of ['captain', 'stoker']) {
-    const p = await partnerFromProof(env.RELAY_SECRET, body.pairProof, userId, role);
+    const p = await partnerFromProofAs(env.RELAY_SECRET, body.pairProof, userId, role);
     if (p && p.userId && String(p.userId) === String(partnerId)) {
       const who = await partnerLogin(env, p);
       if (who && !who.guest) return { userId: who.userId, loginId: who.loginId };
@@ -1359,7 +1359,9 @@ async function issueRelayToken(request, env, corsOrigin, userId, loginId) {
   }
   const body = await request.json();
   const { room, role } = body;
-  if (!room || !role || !['captain', 'stoker'].includes(role)) {
+  // The wire's role (rooms wire version 2: 'first' | 'second'). The relay refuses a token whose
+  // role is not the role dialled, so it is signed as it arrives.
+  if (!room || !role || !isWireRole(role)) {
     return jsonResponse({ error: 'Missing room or role' }, 400, corsOrigin);
   }
 

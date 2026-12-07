@@ -4,8 +4,8 @@
 // ============================================================
 //
 // The button opens a panel with ONE QR that stays put: every phone that
-// scans it joins as a controller ("Phone 2", "Phone 3" …) on the next free
-// seat of the shared pad room, so several people can scan at once. A joined
+// scans it joins as a controller ("Phone 2", "Phone 3" …), the next free
+// phone controller of the shared pad room, so several people can scan at once. A joined
 // phone then takes a seat on the screen behind (OK on the phone), like any pad.
 // The co-op host step shows the same QR inline instead (#563, lobby.js).
 // A SEATED phone that drops mid-ride brings the panel back with that phone's
@@ -69,7 +69,7 @@ const CSS = `
  * Make the phone pool and its panel, and wire the screens' "Join with phone"
  * buttons to it.
  * @param {object} deps
- * @param {import('./phone-pad-host.js').PhonePadHost} deps.room  the shared pad room (Player 1's phone is its seat 1)
+ * @param {import('./phone-pad-host.js').PhonePadHost} deps.room  the shared pad room (Player 1's phone is its phone controller 1)
  * @param {() => any} deps.makeInput  a phoneOnly InputManager
  * @param {any} deps.p1Input  Player 1's InputManager (its B / Start close the panel)
  * @param {(entry: import('./phone-entry.js').PhoneEntry) => void} [deps.onPause]
@@ -104,10 +104,10 @@ export function installPhonePoolUI({ room, makeInput, p1Input, onPause, onChange
 
   const pool = new PhonePool({
     makeInput,
-    makeSeat: (n, opts) => room.addSeat(n, opts),
+    makePhoneController: (n, opts) => room.addPhoneController(n, opts),
     joinLink: (opts) => room.joinLink(opts),
     rotateJoin: () => room.rotateJoin(),
-    seatOneOpen: () => room.seatOneOpen,
+    phoneControllerOneOpen: () => room.phoneControllerOneOpen,
     onChange: (p) => { render(); onChange?.(p); },
     onDrop: (e) => { dropped = e; open(); },
     onReturn: (e) => { if (dropped === e) { dropped = null; close(); } },
@@ -135,7 +135,7 @@ export function installPhonePoolUI({ room, makeInput, p1Input, onPause, onChange
     if (!panel.classList.contains('open')) return;
     $('ppool-title').textContent = dropped ? `\u{1F4F1} ${dropped.identity.name.toUpperCase()} DISCONNECTED` : PHONE_JOIN_COPY.title;
     $('ppool-caption').textContent = PHONE_JOIN_COPY.caption;
-    // The shared join QR (controller only, #563), or a dropped phone's own seat QR.
+    // The shared join QR (controller only, #563), or a dropped phone's own QR.
     drawLink(dropped ? dropped.link : pool.joinLink());
     const firstPhone = room.connected ? [{ present: true, identity: { name: 'Phone 1' } }] : [];   // #848
     $('ppool-phones').innerHTML = [...firstPhone, ...pool.joinedEntries()]
@@ -172,7 +172,7 @@ export function installPhonePoolUI({ room, makeInput, p1Input, onPause, onChange
     panel.classList.add('open');
     if (!dropped && !pool.offering) {
       offered = true;
-      if (p1Free && p1Free()) room.setSeatOneOffer(true);   // #848 · the first phone is Player 1
+      if (p1Free && p1Free()) room.setPhoneControllerOneOffer(true);   // #848 · the first phone is Player 1
       pool.setOffering(true);
     }
     render();
@@ -181,7 +181,7 @@ export function installPhonePoolUI({ room, makeInput, p1Input, onPause, onChange
   const close = () => {
     panel.classList.remove('open');
     dropped = null;
-    if (offered) { offered = false; pool.setOffering(false); room.setSeatOneOffer(false); }
+    if (offered) { offered = false; pool.setOffering(false); room.setPhoneControllerOneOffer(false); }
   };
 
   wireJoinEntry(buttonIds, () => { dropped = null; open(); });

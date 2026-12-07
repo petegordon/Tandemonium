@@ -14,7 +14,7 @@ const REPO = path.resolve(HERE, '..');
 
 const ROOT_FILES = new Set(['index.html', 'tourist-lookup.html', 'achievements.json']);
 const DIRS = ['assets', 'bike-customizer', 'controller', 'css', 'dashboard', 'goose-stage', 'goose-wardrobe',
-  'images', 'js', 'migrate', 'model-viewer', 'remote', 'share', 'shared', 'tandem-3d'];
+  'images', 'js', 'migrate', 'model-viewer', 'phone', 'share', 'shared', 'tandem-3d'];
 const NEVER = /(^|\/)(README[^/]*|CHANGELOG[^/]*|[^/]+\.md|[^/]+\.map|\.[^/]+)$/i;
 const MAX_FILE = 25 * 1024 * 1024;
 const TEXT = /\.(html?|m?js|json|css|svg|txt)$/i;
@@ -40,7 +40,7 @@ export const STAGING_HOSTS = [
 const SCRIPT_HOSTS = ['https://cdn.jsdelivr.net', 'https://esm.sh', 'https://unpkg.com'];
 /** Google's Maps script (Tourist's place search) and what it loads. */
 const MAPS_SCRIPT_HOSTS = ['https://maps.googleapis.com', 'https://maps.gstatic.com'];
-/** Our own servers: the account and game API, the ride relay, the phone-remote relay. */
+/** Our own servers: the account and game API, the ride relay, the phone controller relay. */
 const OUR_HOSTS = [
   'https://tandemonium-api.pete-872.workers.dev', 'https://api.housetandem.com',
   'https://tandemonium-relay.pete-872.workers.dev', 'wss://tandemonium-relay.pete-872.workers.dev',

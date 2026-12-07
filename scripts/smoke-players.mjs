@@ -247,7 +247,7 @@ async function coop(viewport) {
   check(pro && pro.focusable && /Player 3/.test(pro.text), 'PL-07 the Pro Controller is under Available controllers, ready to be Player 3', avail);
   await page.evaluate((k) => document.querySelector(`#pl-available .ucr-row[data-key="${CSS.escape(k)}"]`)?.click(), pro ? pro.key : '');
   check(await until(page, () => window._game.lobby._versusPlayers.length === 3), 'PL-07 selecting it seats it');
-  const p3 = await page.evaluate(() => { const p = window._game.lobby._versusPlayers.find((x) => x.n === 3); const s = p && window.__controllerManager.getSlot(p.slotId); return p ? { slotId: p.slotId, slot: s ? s.state : null } : null; });
+  const p3 = await page.evaluate(() => { const p = window._game.lobby._versusPlayers.find((x) => x.n === 3); const s = p && window.__controllerManager.playerControllerSlots.find((x) => x.id === p.slotId); return p ? { slotId: p.slotId, slot: s ? 'claimed' : 'empty' } : null; });
   check(p3 && /^P[2-4]$/.test(p3.slotId) && p3.slot === 'claimed', 'PL-07 Player 3 holds a ControllerManager slot', p3);
   check(await until(page, () => document.querySelectorAll('#players-sheet .pl-row').length === 3), 'PL-07 Players shows three rows', await rowCount(page));
   check(/switch pro|pro controller/i.test((await row(page, 3)).pad), "PL-07 P3's row names the Pro Controller", await row(page, 3));

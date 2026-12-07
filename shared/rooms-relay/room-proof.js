@@ -8,12 +8,14 @@
 //
 // Words (lab #176): "pair" here is the two players who rode together, and stays. It is not
 // the retired "pair a controller", which is "bind a PlayerControllerSlot". The proof's
-// fields (typ, room, captain, stoker, u, l, g) are signed and read by deployed code and
-// keep their names.
+// fields (typ, room, u, l, g, and the two wire role strings of wire-roles.js) are signed and
+// read by deployed code and keep their names.
 //
 // A guest is never named by their device id outside our servers: device ids open a guest's
 // ride history when they sign in, so they work like a password. The proof and the partner
 // see a GUEST KEY instead, an HMAC of the device id that only our servers can make.
+
+import { WIRE_ROLE_FIRST, WIRE_ROLE_SECOND, isWireRole, partnerWireRole } from './wire-roles.js';
 
 const enc = new TextEncoder();
 
@@ -83,8 +85,8 @@ function proofPlayer(s) {
 }
 
 /** The relay: sign who the player in each role is. */
-export async function signPairProof(secret, room, captain, stoker) {
-  return signToken({ typ: 'pair', room, captain: proofPlayer(captain), stoker: proofPlayer(stoker) }, secret, PAIR_PROOF_TTL_S);
+export async function signPairProof(secret, room, first, second) {
+  return signToken({ typ: 'pair', room, [WIRE_ROLE_FIRST]: proofPlayer(first), [WIRE_ROLE_SECOND]: proofPlayer(second) }, secret, PAIR_PROOF_TTL_S);
 }
 
 /**
@@ -94,13 +96,13 @@ export async function signPairProof(secret, room, captain, stoker) {
  */
 export async function partnerFromProof(secret, proof, userId, myRole) {
   if (!secret || !proof || typeof proof !== 'string' || proof.length > 2000) return null;
-  if (myRole !== 'captain' && myRole !== 'stoker') return null;
+  if (!isWireRole(myRole)) return null;
   let p;
   try { p = await readToken(proof, secret); } catch { return null; }
   if (!p || p.typ !== 'pair') return null;
   const me = proofPlayer(p[myRole]);
   if (!me || me.u !== String(userId)) return null;
-  const role = myRole === 'captain' ? 'stoker' : 'captain';
+  const role = partnerWireRole(myRole);
   const other = proofPlayer(p[role]);
   if (!other) return null;
   if (other.u) return other.u === String(userId) ? null : { role, userId: other.u, loginId: other.l ?? null };

@@ -4,7 +4,7 @@
 const IS_PRODUCTION = process.argv.includes('--production');
 const BASE = IS_PRODUCTION ? 'https://tandemonium.housetandem.com' : 'https://tandemonium-staging.housetandem.com';
 const VIDEO = '/goose-stage/reels/watching_victorian_9x16.mp4';
-const OK = ['/', '/remote/', '/share/', '/dashboard/', '/js/config.js', '/js/game.js'];
+const OK = ['/', '/phone/', '/share/', '/dashboard/', '/js/config.js', '/js/game.js'];
 const GONE = ['/package.json', '/README.md', '/docs/', '/worker/leaderboard.js', '/scripts/build-site.mjs', '/electron/main.js'];
 const PRODUCTION = /tandemonium-api\.pete|tandemonium-relay\.pete|usersfirst-store\.pete|\/\/api\.housetandem|tandemonium-remote\.housetandem|\/\/tandemonium\.housetandem/;
 
@@ -18,8 +18,14 @@ async function problems() {
   try {
     for (const p of OK) { const r = await get(p); if (r.status !== 200) bad.push(`${p}: ${r.status}`); }
     for (const p of GONE) { const r = await get(p); if (r.status !== 404) bad.push(`${p} should be 404: ${r.status}`); }
+    // The phone controller page's former address goes on to the new one, with its query string (lab #188).
+    for (const old of ['/remote/?code=ABCDEF&phoneController=1', '/remote?code=ABCDEF&phoneController=1']) {
+      const r = await fetch(BASE + old, { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      const to = r.headers.get('location') || '';
+      if (r.status !== 302 || new URL(to, BASE).href !== BASE + '/phone/?code=ABCDEF&phoneController=1') bad.push(`${old} should redirect to /phone/ with its query: ${r.status} ${to}`);
+    }
     if (!IS_PRODUCTION) {
-      for (const p of ['/js/config.js', '/js/analytics.js', '/js/remote/pad-protocol.js']) {
+      for (const p of ['/js/config.js', '/js/analytics.js', '/js/phone-controller/pad-protocol.js']) {
         if (PRODUCTION.test(await (await get(p)).text())) bad.push(`${p} names a production address`);
       }
     }

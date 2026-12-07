@@ -122,21 +122,29 @@ function animatePads(t) {
   });
 }
 
-// ── Fake slots: the tiny Slot surface the HUD touches ──
+// ── Fake PlayerControllerSlots: the tiny surface the HUD touches (id, exists, hidDevice,
+// driver, hidActiveSince, fusion, controllerLabel, gamepadIndex, effectiveGamepad, on).
+// `bound` / `hid` and claim() / release() are this page's own switches for its scenarios. ──
 class FakeSlot {
-  constructor(id) { this.id = id; this.state = 'empty'; this.gamepadIndex = null; this.controllerLabel = null; this.fusion = null; this._hidEntry = null; this._l = []; }
+  constructor(id) { this.id = id; this.bound = false; this.gamepadIndex = null; this.controllerLabel = null; this.fusion = null; this.hid = null; this.controller = null; this._l = []; }
+  get exists() { return this.bound; }
+  get hidDevice() { return this.hid ? this.hid.device : null; }
+  get driver() { return (this.hid && this.hid.driver) || null; }
+  get hidActiveSince() { return (this.hid && this.hid.hidActiveSince) || 0; }
   on(fn) { this._l.push(fn); return () => { this._l = this._l.filter((f) => f !== fn); }; }
-  claim(pad) { this.state = 'claimed'; this.gamepadIndex = pad.index; this.controllerLabel = pad.id; }
-  release() { this.state = 'empty'; this.gamepadIndex = null; this.controllerLabel = null; }
+  claim(pad) { this.bound = true; this.gamepadIndex = pad.index; this.controllerLabel = pad.id; }
+  release() { this.bound = false; this.gamepadIndex = null; this.controllerLabel = null; }
   effectiveGamepad(list) { return this.gamepadIndex != null ? list[this.gamepadIndex] : null; }
 }
-const manager = { slots: ['P1', 'P2', 'P3', 'P4'].map((id) => new FakeSlot(id)) };
-manager.getSlot = (id) => manager.slots.find((s) => s.id === id) || null;
-manager.slots.forEach((s, i) => s.claim(pads[i]));
+const places = ['P1', 'P2', 'P3', 'P4'].map((id) => new FakeSlot(id));
+const place = (id) => places.find((s) => s.id === id) || null;
+// The manager lists only the slots that exist (controller-core 0.11).
+const manager = { get playerControllerSlots() { return places.filter((s) => s.bound); } };
+places.forEach((s, i) => s.claim(pads[i]));
 // P2 is the Steam case: Steam's virtual XInput pad is what the Gamepad API
 // sees (so the id says "Xbox 360"), but the slot's WebHID binding is the real
 // DualSense — the tile must name and model it as a DualSense.
-manager.getSlot('P2')._hidEntry = { device: { vendorId: 0x054c, productId: 0x0ce6, productName: 'DualSense Wireless Controller' } };
+place('P2').hid = { device: { vendorId: 0x054c, productId: 0x0ce6, productName: 'DualSense Wireless Controller' } };
 
 const idleInput = {};
 
@@ -174,7 +182,7 @@ const ctx = { state: 'playing', mode: 'solo', manager, versusRigs: null, input: 
 const scenarios = {
   solo:   () => { ctx.state = 'playing'; ctx.mode = 'solo'; ctx.versusRigs = null; ctx.inputP2 = null; ctx.localP2Type = null; },
   'steam-xinput': () => { ctx.state = 'playing'; ctx.mode = 'local'; ctx.versusRigs = null; ctx.inputP2 = idleInput; ctx.localP2Type = 'gamepad'; },
-  local:  () => { ctx.state = 'playing'; ctx.mode = 'local'; ctx.versusRigs = null; ctx.inputP2 = { _slot: manager.getSlot('P2') }; ctx.localP2Type = 'gamepad'; },
+  local:  () => { ctx.state = 'playing'; ctx.mode = 'local'; ctx.versusRigs = null; ctx.inputP2 = { _slot: place('P2') }; ctx.localP2Type = 'gamepad'; },
   lobby:  () => { ctx.state = 'lobby';   ctx.mode = 'solo'; ctx.versusRigs = null; ctx.inputP2 = null; ctx.localP2Type = null; },
   versus: () => {
     ctx.state = 'playing'; ctx.mode = 'versus'; ctx.inputP2 = null; ctx.localP2Type = null;
@@ -192,16 +200,16 @@ let scenario = new URLSearchParams(location.search).get('scenario') || 'solo';
 function setScenario(name) {
   scenario = scenarios[name] ? name : 'solo';
   scenarios[scenario]();
-  const p1 = manager.getSlot('P1'), p2 = manager.getSlot('P2');
+  const p1 = place('P1'), p2 = place('P2');
   // Reset the seats the special scenarios rewire.
-  p1._hidEntry = null; p1.fusion = null; p2._hidEntry = { device: { vendorId: 0x054c, productId: 0x0ce6, productName: 'DualSense Wireless Controller' } }; p2.fusion = null;
-  if (p1.state === 'empty') p1.claim(pads[0]);
-  if (p2.state === 'empty' || p2.gamepadIndex !== 1) p2.claim(pads[1]);
+  p1.hid = null; p1.fusion = null; p2.hid = { device: { vendorId: 0x054c, productId: 0x0ce6, productName: 'DualSense Wireless Controller' } }; p2.fusion = null;
+  if (!p1.bound) p1.claim(pads[0]);
+  if (!p2.bound || p2.gamepadIndex !== 1) p2.claim(pads[1]);
   ctx.input = idleInput;
   window.steam = scenario === 'steam-xinput' ? fakeSteamXInput : undefined;
   if (scenario === 'steam-xinput') {
-    p1.claim({ index: -1, id: 'HID::Steam Controller Puck Vendor: 28de Product: 1304' }); p1._hidEntry = puckLive; p1.fusion = p1PuckFusion;
-    p2.claim(xinputPad); p2._hidEntry = null; p2.fusion = null;   // the DualSense: 2nd XInput pad, nothing else
+    p1.claim({ index: -1, id: 'HID::Steam Controller Puck Vendor: 28de Product: 1304' }); p1.hid = puckLive; p1.fusion = p1PuckFusion;
+    p2.claim(xinputPad); p2.hid = null; p2.fusion = null;   // the DualSense: 2nd XInput pad, nothing else
   }
   document.body.classList.toggle('mode-versus', scenario === 'versus');
   document.querySelectorAll('[data-scenario]').forEach((b) => b.classList.toggle('on', b.dataset.scenario === scenario));

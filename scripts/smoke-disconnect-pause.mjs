@@ -33,7 +33,13 @@ const overlay = (page) => page.evaluate(() => {
   };
 });
 const skipWait = (page) => page.evaluate(() => { window._game._drop.since -= 20000; });
-const p1Slot = (page) => page.evaluate(() => { const s = window.__controllerManager.getSlot('P1'); return { state: s.state, index: s.gamepadIndex }; });
+// Place P1 in this smoke's own words: 'empty' (no slot), 'orphan' (slot kept, controller
+// disconnected), 'claimed' (slot with a controller that is here).
+const p1Slot = (page) => page.evaluate(() => {
+  const s = window.__controllerManager.playerControllerSlots.find((x) => x.id === 'P1');
+  if (!s) return { state: 'empty', index: null };
+  return { state: (s.controller && s.controller.unavailableBecause === 'disconnected') ? 'orphan' : 'claimed', index: s.gamepadIndex };
+});
 
 /** Count race-manager steps, to prove the clock + progress stop while paused. */
 const countRaceSteps = (page) => page.evaluate(() => {

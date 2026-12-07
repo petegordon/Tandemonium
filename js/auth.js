@@ -28,6 +28,7 @@ import { API_BASE } from './config.js';
 import { getDeviceId, getSessionId, attachAccount } from './analytics.js';
 import { IdentityClient, loginPictures } from '../shared/identity/client.js';
 import { askInPage } from '../shared/identity/elements/ask-switch.js';
+import { wireRoleOf } from './net/wire-role.js';   // a relay token names the wire's role (rooms wire version 2)
 
 /**
  * #678 · this device's id, sent with Player 1's sign-in so the rides it
@@ -431,7 +432,7 @@ export class AuthManager {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${this.token}`,
         },
-        body: JSON.stringify({ room, role }),
+        body: JSON.stringify({ room, role: wireRoleOf(role) }),   // the wire's role (first / second)
       });
       if (res.ok) {
         const data = await res.json();

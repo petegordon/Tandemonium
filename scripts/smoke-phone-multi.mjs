@@ -105,7 +105,7 @@ async function phoneOpens(link, choice) {
     return req.continue();
   });
   // The harness serves index.html only for "/", so name the phone page's file.
-  await phone.goto(link.replace('/remote/?', '/remote/index.html?'), { waitUntil: 'domcontentloaded' });
+  await phone.goto(link.replace('/phone/?', '/phone/index.html?'), { waitUntil: 'domcontentloaded' });
   await phone.evaluate(() => {
     window.__tilt = 0;
     setInterval(() => { const e = new Event('deviceorientation'); Object.assign(e, { alpha: 0, beta: 5, gamma: window.__tilt }); window.dispatchEvent(e); }, 16);
@@ -166,7 +166,7 @@ async function toHostStep(game) {
 /** The host step's "Scan to join" link, once its room is up. */
 const hostQr = (game) => until(game, () => {
   const v = document.getElementById('host-join-qr')?.value || '';
-  return /seats=/.test(v) ? v : null;
+  return /phoneControllers=/.test(v) ? v : null;
 }, null, 60000);
 
 try {
@@ -188,7 +188,7 @@ try {
     }));
     check(/scan to join/i.test(tv.head || '') && !tv.oldQr && !tv.phoneBtn, 'MC-16: the host step shows one "Scan to join" QR (no online QR, no separate phone button)', tv);
     check(!tv.net && !tv.codeShown && tv.codeBtn, 'MC-16: no online room is opened yet; a button opens one to type its code elsewhere', tv);
-    check(/play=1/.test(link) && /seats=2%2C3%2C4/.test(link), 'MC-16: the QR offers both choices and every free phone seat', link);
+    check(/play=1/.test(link) && /phoneControllers=2%2C3%2C4/.test(link), 'MC-16: the QR offers both choices and every free phone seat', link);
     check(/scan the code/.test(tv.hint || ''), 'MC-16: the stoker seat says a phone can scan the code', tv.hint);
 
     const phoneA = await phoneOpens(link, null);
@@ -216,7 +216,7 @@ try {
       return l._localSeatedOnHost && l._localP2InputManager?.phoneOnly ? { name: l._localP2Name, stoker: document.getElementById('host-seat-stoker').who } : null;
     });
     check(!!seated, 'MC-16: OK on the phone seats it as Player 2 (the stoker)', seated);
-    const label = await until(phoneA, () => /Player 2/.test(document.getElementById('seat-label').textContent) && document.getElementById('seat-label').textContent);
+    const label = await until(phoneA, () => /Player 2/.test(document.getElementById('player-label').textContent) && document.getElementById('player-label').textContent);
     check(!!label, 'MC-16: the phone now shows it is Player 2', label);
     const after = await until(game, () => {
       const step = document.getElementById('lobby-host');
@@ -246,7 +246,7 @@ try {
       return g._dropWho && g._dropWho() === 'p2' && panel.classList.contains('open')
         ? { title: document.getElementById('ppool-title').textContent, qr: document.getElementById('ppool-qr').dataset.link } : null;
     }, null, 20000);
-    check(!!drop && /PHONE 2 DISCONNECTED/.test(drop.title) && /seat=2/.test(drop.qr) && !/seats=/.test(drop.qr), 'MC-16: Phone 2 dropping pauses the ride and shows its own seat\'s code', drop && drop.title);
+    check(!!drop && /PHONE 2 DISCONNECTED/.test(drop.title) && /phoneController=2/.test(drop.qr) && !/phoneControllers=/.test(drop.qr), 'MC-16: Phone 2 dropping pauses the ride and shows its own seat\'s code', drop && drop.title);
     await h.shot(game, '2-coop-drop');
     await game.close();
   }
@@ -326,7 +326,7 @@ try {
     await clickId(game, 'btn-versus');
     await game.waitForFunction(() => document.getElementById('lobby-flow').current === 'lobby-versus', { timeout: 15000 });
     await clickId(game, 'btn-versus-join-phone');
-    const link = await until(game, () => { const l = window.__phonePool.pool.joinLink(); return l && /seats=1%2C2%2C3%2C4/.test(l) ? l : null; }, null, 45000);
+    const link = await until(game, () => { const l = window.__phonePool.pool.joinLink(); return l && /phoneControllers=1%2C2%2C3%2C4/.test(l) ? l : null; }, null, 45000);
     check(!!link, 'MC-19: with nobody on Player 1, one QR offers all four seats', link);
     const phones = [];
     for (let i = 0; i < 4; i++) {
@@ -347,7 +347,7 @@ try {
     check(seatedAll === '1:Phone 1,2:Phone 2,3:Phone 3,4:Phone 4', 'MC-19: four phones are Players 1 to 4', seatedAll);
     const badges = [];
     for (const p of phones) {
-      badges.push(await until(p, () => { const b = document.getElementById('seat-badge'); return !b.hidden && /^Player/.test(b.textContent) ? b.textContent + ' ' + b.style.getPropertyValue('--seat-color') : null; }));
+      badges.push(await until(p, () => { const b = document.getElementById('player-badge'); return !b.hidden && /^Player/.test(b.textContent) ? b.textContent + ' ' + b.style.getPropertyValue('--player-color') : null; }));
     }
     check(badges.join() === 'Player 1 #44ff66,Player 2 #ff4560,Player 3 #6ea8ff,Player 4 #c79dff', 'MC-19: each phone shows its player in its colour', badges);
     const teamSizes = await game.evaluate(() => { const v = window._game.lobby._versusPlayers; return [v.filter((p) => p.team === 'A').length, v.filter((p) => p.team === 'B').length]; });
@@ -380,7 +380,7 @@ try {
       const btn = await p.$('#btn-connect');
       if (btn && await p.evaluate(() => document.getElementById('screen-connect').classList.contains('on'))) await p.click('#btn-connect');
       const back = await until(game, (n) => (n === 0 ? window.__phonePad.connected : window.__phonePool.pool.entries.get(n + 1)?.present) && window._game._versusPaused === false, i, 25000);
-      const label = await until(p, () => { const b = document.getElementById('seat-badge'); return b && !b.hidden ? b.textContent : null; }, null, 15000);
+      const label = await until(p, () => { const b = document.getElementById('player-badge'); return b && !b.hidden ? b.textContent : null; }, null, 15000);
       check(back && label === name, `MC-19: ${name}'s phone comes back to its own seat and the race resumes`, { back, label });
       await game.evaluate(() => { for (const id of ['phone-pad-panel', 'phone-pool-panel']) document.getElementById(id)?.classList.remove('open'); window._game._closePause(); });
       await sleep(300);

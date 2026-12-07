@@ -1527,6 +1527,25 @@ test('online score: a partner named in the body is not kept; the room’s proof 
   } finally { restore(); }
 });
 
+test('relay token (rooms wire version 2): signed for the wire role first / second; the game’s captain / stoker is refused', async () => {
+  const db = freshDb();
+  const env = envFor(db);
+  const restore = mockFetch(DISCORD_PETE);
+  try {
+  const sam = await deviceSignIn(env);
+  const ask = (role) => call(env, '/relay-token', { method: 'POST', token: sam.token, body: { room: 'TNDM-ABCD', role } });
+  for (const role of ['first', 'second']) {
+    const res = await ask(role);
+    assert.equal(res.status, 200);
+    const claims = JSON.parse(Buffer.from((await res.json()).token.split('.')[1], 'base64url').toString());
+    assert.equal(claims.role, role);
+    assert.equal(claims.room, 'TNDM-ABCD');
+    assert.equal(String(claims.sub), String(sam.user.id));
+  }
+  for (const role of ['captain', 'stoker', 'solo', '']) assert.equal((await ask(role)).status, 400);
+  } finally { restore(); }
+});
+
 test('online score with a guest partner: keyed by the guest key from the proof, claimed when that device signs in', async () => {
   const db = freshDb();
   const env = { ...envFor(db), SCORE_LIMITER: allow };
