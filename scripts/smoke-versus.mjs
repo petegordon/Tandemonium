@@ -343,6 +343,52 @@ for (const [label, viewport] of [['desktop', { width: 1600, height: 900 }], ['ph
 }
 
 check(h.errors.length === 0, 'no page errors', h.errors);
+// ── VS-01c · back from a race with no controller in place P1, Player 1 can still pick one up ──
+// Player 1's controller goes during the race (here its slot is unbound, as when it is switched
+// off), so back in the lobby Player 1 is on the keyboard with two joiners' controllers bound.
+// The one team must keep a place for Player 1: one team of two, full of joiners, would refuse
+// the press and the forced bind of place P1.
+console.log('after the race: Player 1 picks a controller up');
+{
+  const { page, pads } = await openVersus(['xbox']);
+  await join(pads, 'dualsense');
+  await join(pads, 'switchpro');
+  await startRace(page);
+  await page.evaluate(() => { const m = window.__controllerManager; m.unbindPlayerControllerSlot(m.playerControllerSlots.find((s) => s.id === 'P1'), { reason: 'unavailable' }); });
+  await sleep(300);
+  await page.evaluate(() => window._game._returnToLobby());
+  await page.waitForFunction(() => window._game.state === 'lobby', { timeout: 30000 });
+  await sleep(1200);
+  const labTeams = () => page.evaluate(() => { const m = window.__controllerManager; return { limits: [m.maxTeams, m.maxPlayersPerTeam], teams: m.teams.map((t) => t.players.map((p) => p.playerControllerSlots.map((s) => s.id).join('+'))), slots: m.playerControllerSlots.map((s) => s.id).sort() }; });
+  let lab = await labTeams();
+  check(lab.limits.join() === '1,2' && JSON.stringify(lab.slots) === '["P2","P3"]', 'VS-01c back in the lobby: one team of two, and both joiners kept their slots', lab);
+  check(JSON.stringify(lab.teams) === '[["P2"],["P3"]]', 'VS-01c the one team holds one joiner and keeps a place for Player 1; the other stays on team 2', lab);
+  // (a) a press on a free controller is Player 1's, in place P1
+  await pads.tap(0, 'LB', 200);
+  await page.waitForFunction(() => window.__controllerManager.playerControllerSlots.some((s) => s.id === 'P1'), { timeout: 8000 }).catch(() => {});
+  lab = await labTeams();
+  const p1Pad = await page.evaluate(() => ({ index: window._game.input.gamepadIndex, connected: window._game.input.gamepadConnected }));
+  check(lab.slots.includes('P1') && p1Pad.index === 0 && p1Pad.connected, 'VS-01c (a) a press on a free controller binds it for Player 1 in place P1', { lab, p1Pad });
+  check(JSON.stringify(lab.teams[0]) === '["P1","P2"]', 'VS-01c Player 1 is first on the one team, with the joiner it kept', lab);
+  // (b) the lobby's forced bind of place P1 (the local second player's detection runs it)
+  await page.evaluate(() => { const m = window.__controllerManager; m.unbindPlayerControllerSlot(m.playerControllerSlots.find((s) => s.id === 'P1'), { reason: 'game' }); });
+  await sleep(300);
+  const forced = await page.evaluate(() => {
+    const l = window._game.lobby, m = window.__controllerManager;
+    const st = l._detectLocalP2State();
+    const p1 = m.playerControllerSlots.find((s) => s.id === 'P1');
+    const kept = m.teams[0].players.map((p) => p.playerControllerSlots[0]).find((s) => s && s.id !== 'P1');
+    return { p1: p1 ? p1.gamepadIndex : null, kept: kept ? { place: kept.id, pad: kept.gamepadIndex } : null,
+      second: st ? { available: st.available, pad: st.gpIndex ?? null, via: st.via || null } : null };
+  });
+  check(forced.p1 === 0, 'VS-01c (b) the forced bind puts the free controller in place P1', forced);
+  // (c) the joiner kept on the team is the controller offered as the local second player
+  check(forced.second && forced.second.available && forced.kept && forced.kept.place === 'P2' && forced.second.pad === forced.kept.pad, 'VS-01c (c) the joiner kept on the one team (place P2) is the controller offered as the local second player', forced);
+  lab = await labTeams();
+  check(JSON.stringify(lab.teams) === '[["P1","P2"],["P3"]]' && JSON.stringify(lab.slots) === '["P1","P2","P3"]', 'VS-01c the team is Player 1 and that joiner; the third controller still has its slot on team 2', lab);
+  await page.close();
+}
+
 // ── VB-01..03 each team rides its own bike (Pete, 2026-11-09) ──
 console.log('team bikes');
 {

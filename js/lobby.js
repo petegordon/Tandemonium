@@ -104,7 +104,7 @@ import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 import { GyroTip, gyroOptionAvailable } from './gyro-tip.js';
 import { isPresentableEntry } from '../shared/manager.js';
 import { identityOf, identifyGamepadId, identifyHidDevice, KEYBOARD_IDENTITY } from '../shared/device-identity.js';
-import { slotIn, slotHasController, placeNumber, bindGamepadIn, bindHidDeviceIn, bindFirstAvailableGamepadIn, leavePlace } from './controller-places.js';
+import { slotIn, slotHasController, placeNumber, backToOneTeam, bindGamepadIn, bindHidDeviceIn, bindFirstAvailableGamepadIn, leavePlace } from './controller-places.js';
 import { prettyGamepadName, prettyHidName, hidDeviceIdentity, slotIdentityHidFirst, fixRosterRow, versusJoinSeat, lowestFreePlayerNumber } from './lobby/controller-labels.js';
 import { ROSTER_LABELS } from './lobby/roster-labels.js';
 import { isJoinPress } from './lobby/join-poll.js';
@@ -8097,15 +8097,11 @@ export class Lobby {
     if (!mgr) return;
     for (const pl of mgr.players) if (!pl.playerControllerSlots.length) mgr.removePlayer(pl);
     mgr.removePlayerWhenLastPlayerControllerSlotUnbound = true;
-    mgr.configureTeams({ maxTeams: 1, maxPlayersPerTeam: 2 });
-    // The one team takes who it has room for: Player 1's controller first, then the
-    // second team's players in number order. The rest stay on the second team with
-    // their slots (they watch); the lab drops that team once it is empty.
-    const t1 = mgr.teams[0];
-    const p1 = slotIn(mgr, 'P1');
-    if (p1 && p1.player && t1 && p1.player.team !== t1) mgr.movePlayerToTeam(p1.player, t1, { order: 0 });
-    const past = mgr.players.filter((pl) => pl.team && pl.team !== t1).sort((a, b) => a.number - b.number);
-    for (const pl of past) if (t1 && !t1.full) mgr.movePlayerToTeam(pl, t1);
+    // One team of up to two, with Player 1's controller first on it. With Player 1 on the
+    // keyboard the team keeps a place free, so the controller Player 1 picks up next still
+    // has a team with room. The rest stay on the second team with their slots (they
+    // watch); the lab drops that team once it is empty.
+    backToOneTeam(mgr);
     this._orderLabTeams();
   }
 

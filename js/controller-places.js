@@ -54,16 +54,68 @@ export function slotHasController(slot) {
  */
 export function bindIn(mgr, id, run, { team } = {}) {
   const number = placeNumber(id);
-  if (!mgr || !number || slotIn(mgr, id)) return null;
+  // Checked before anything is bound: the place is free and not waiting for idle. A bind
+  // that lands in another place and is undone would send bound / unbound for that place.
+  if (!mgr || !number || slotIn(mgr, id) || placeAwaitsIdle(mgr, id)) return null;
   let player = playerOfPlace(mgr, id);
   if (player && player.playerControllerSlots.length) return null;
   const made = !player;
   if (made) player = mgr.addPlayer({ id, number, ...(team != null ? { team } : {}) });
   if (!player) return null;
   let slot = run(player) || null;
+  // Cannot happen after the checks above (the player's number is the place's); kept so a
+  // change in the lab's choice of place never seats a controller in the wrong one.
   if (slot && slot.id !== id) { mgr.unbindPlayerControllerSlot(slot, { reason: 'game' }); slot = null; }
   if (!slot && made) mgr.removePlayer(player);
   return slot;
+}
+
+/**
+ * Was the place unbound a moment ago, with its controller not seen idle since? The lab
+ * binds no slot there until it has (so the press that left a place cannot take it back),
+ * and gives a bind from code another place instead. The lab has no call for this yet (see
+ * the PR for lab #176): it is read from the manager's pre-made place.
+ */
+export function placeAwaitsIdle(mgr, id) {
+  const place = mgr && Array.isArray(mgr.slots) ? mgr.slots[placeNumber(id) - 1] : null;
+  return !!(place && place._awaitingIdle);
+}
+
+/**
+ * Back to one team of up to two (leaving Versus). Limits govern joining, never removal:
+ * nobody is unbound or removed, the players are only arranged between the lab's two teams
+ * before the limit is lowered, and whoever is on the second team keeps their slot.
+ *   - Player 1's controller (the slot in place P1) is first on the one team.
+ *     The one team's other player stays; when it has room, the second team's lowest
+ *     number joins it.
+ *   - With no slot in place P1 (Player 1 is on the keyboard), the one team keeps a place
+ *     free, so a press, or a bind in place P1, still has a team with room. It holds one
+ *     player: the lowest number, the controller the lobby offers as the local second player.
+ * @param {import('../shared/manager.js').ControllerManager} mgr
+ */
+export function backToOneTeam(mgr) {
+  if (!mgr || !mgr.configureTeams) return;
+  // Room to arrange in: both teams, no size limit that could refuse a move.
+  mgr.configureTeams({ maxTeams: 2, maxPlayersPerTeam: 8 });
+  const [t1, t2] = mgr.teams;
+  const p1 = slotIn(mgr, 'P1');
+  const first = p1 ? p1.player : null;
+  if (first && first.team !== t1) mgr.movePlayerToTeam(first, t1, { order: 0 });
+  const hold = first ? 2 : 1;
+  const byNumber = (a, b) => a.number - b.number;
+  if (!first) {
+    const keep = mgr.players.filter((pl) => pl.team).sort(byNumber)[0];
+    if (keep && keep.team !== t1) mgr.movePlayerToTeam(keep, t1, { order: 0 });
+    for (const pl of t1.players) if (pl !== keep) mgr.movePlayerToTeam(pl, t2);
+  }
+  while (t1.players.length > hold) {
+    const out = t1.players.filter((pl) => pl !== first).sort(byNumber).pop();
+    if (!out || !mgr.movePlayerToTeam(out, t2)) break;
+  }
+  while (t1.players.length < hold && t2.players.length) {
+    if (!mgr.movePlayerToTeam(t2.players.slice().sort(byNumber)[0], t1)) break;
+  }
+  mgr.configureTeams({ maxTeams: 1, maxPlayersPerTeam: 2 });
 }
 
 /** Bind the place to an exact Gamepad API pad (older: claimPadForSlot). */
