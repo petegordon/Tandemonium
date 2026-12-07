@@ -34,7 +34,7 @@
 
 import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 import { steamTypeForGamepad } from './input-manager.js';
-import { slotIn, slotHasController } from './controller-places.js';
+import { slotIn, slotHasController, slotIsPhone } from './controller-places.js';
 import { PLAYER_COLORS } from './phone-controller/pad-protocol.js';
 
 export const CONTROLLER_OVERLAY_PREF = 'tandemonium_controller_overlay';
@@ -355,6 +355,7 @@ export class ControllerOverlayHud {
       if (p1.kind !== 'keyboard') entries.push(p1);
       for (const s of mgr.playerControllerSlots) {
         if (s.id === 'P1') continue;
+        if (slotIsPhone(s)) continue;   // #908 · a seated phone's tile comes with its seat's input
         entries.push(this._playerEntry(s.id, s, 'br'));
       }
       if (!entries.length) entries.push(p1);
@@ -368,7 +369,7 @@ export class ControllerOverlayHud {
 
   _playerEntry(id, slot, anchor, input = null) {
     // A paired phone is what this seat is using, even with an idle controller still claimed on the slot.
-    const phone = isPhoneInput(input);
+    const phone = isPhoneInput(input) || slotIsPhone(slot);   // #908 · a phone controller's slot
     const live = !phone && !!slot && slot.exists !== false;
     return {
       key: id, label: id, seat: '', color: PLAYER_COLORS[id] || '#ffffff',

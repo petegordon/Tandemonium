@@ -334,7 +334,7 @@ connect.
   - **riding** in `countdown`, `calibrating`, `playing` and the finish cinematics: the pedals pedal, the arrows/OK/BACK do nothing;
   - **menus** everywhere else, and whenever the options overlay is open (that overlay is the pause): the arrows/OK/BACK are a gamepad. The pedals still count as ←/→ pedal keys, as touch pedals do when the game runs on a phone.
   - Pause and Recenter work in both.
-- The phone sends menu buttons as *held* bits. In menus, `InputManager.setPhoneNav` makes Player 1's input report a gamepad: `mergePhoneNavPad` maps the D-pad to 12–15, OK/BACK to A/B (honouring the A/B swap) and Pause to Start.
+- The phone sends menu buttons as *held* bits. In menus, `InputManager.setPhoneNav` makes Player 1's input report a gamepad: `phoneNavPad` maps the D-pad to 12–15, OK/BACK to A/B (honouring the A/B swap) and Pause to Start. #908: Player 1's phone is a lab phone controller (controller-core 0.15) bound in place P1, and an InputManager follows only its place's controller: the phone's input reaches Player 1 only while the phone holds P1, and it is never merged into a pad's (a pad's press binds the next place).
   - So every lobby step, overlay and the "tap to start" screen work through the existing `FocusController`, with no per-screen phone code.
   - While riding, the phone is *not* a pad, so ride-time checks such as the "Alternate LB/RB" hint are unchanged.
 - **Held-button rule:** buttons held when the mode switches are ignored until they're released, so the Pause press that opens the menu can't also press Start and close it.

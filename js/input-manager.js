@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { isMobile, TUNE, stickResponse } from './config.js';
 import { orientationToRawTilt, gravityToRawTilt } from './tilt-math.js';
 import * as analytics from './analytics.js';
-import { slotIn, slotHasController } from './controller-places.js';
+import { slotIn, slotHasController, slotIsPhone } from './controller-places.js';
 import { addHapticSource, removeHapticSource } from './haptics.js';
 import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 
@@ -186,26 +186,25 @@ const _PRESSED = Object.freeze({ pressed: true, touched: true, value: 1 });
 const _RELEASED = Object.freeze({ pressed: false, touched: false, value: 0 });
 
 /**
- * A gamepad snapshot with the phone's held menu buttons OR-ed in. With no real
- * pad it is a synthetic one (stick centred, no shoulders) so only navigation
- * changes. Exported for tests.
- * @param {any} real  a Gamepad-like snapshot, or null
+ * The phone's held menu buttons as a standard gamepad snapshot (stick centred, no
+ * shoulders), so only navigation changes. #908: it is never merged into a real pad's:
+ * one player is driven by one controller. Exported for tests.
  * @param {number} nav @param {boolean} swapAB
  */
-export function mergePhoneNavPad(real, nav, swapAB) {
-  const n = Math.max(17, real ? real.buttons.length : 0);
+export function phoneNavPad(nav, swapAB) {
+  const n = 17;
   const buttons = new Array(n);
-  for (let i = 0; i < n; i++) buttons[i] = (real && real.buttons[i]) || _RELEASED;
+  for (let i = 0; i < n; i++) buttons[i] = _RELEASED;
   for (const [bit, idx] of NAV_BUTTONS) if (nav & bit) buttons[idx] = _PRESSED;
   if (nav & 16) buttons[swapAB ? 1 : 0] = _PRESSED;   // OK = A
   if (nav & 32) buttons[swapAB ? 0 : 1] = _PRESSED;   // Back = B
   return {
-    id: real ? real.id : 'Phone controller',
-    index: real ? real.index : -1,
+    id: 'Phone controller',
+    index: -1,
     connected: true,
     mapping: 'standard',
     timestamp: performance.now(),
-    axes: real ? real.axes : [0, 0, 0, 0],
+    axes: [0, 0, 0, 0],
     buttons,
   };
 }
@@ -405,6 +404,9 @@ export class InputManager {
   // owns the lifecycle; InputManager is a pure consumer.
   get gamepadConnected() {
     if (this.phoneOnly) return this.phonePresent;
+    // #908 · a phone controller holds this place: a gamepad to the menus while it shows
+    // its menu pad (#421), never while riding (the pad room says whether it is here).
+    if (this.phoneSlot) return !!this._phoneMenu;
     // A switched-off Steam Controller keeps its slot mid-ride (the Puck stays
     // plugged in) but is not connected (#581): the ride's disconnect pause and
     // the versus freeze read this, and its first report back reconnects it.
@@ -421,6 +423,17 @@ export class InputManager {
     return false;
   }
   get gamepadIndex() { return this._slot?.gamepadIndex ?? null; }
+  /**
+   * #908 · this place's slot holds a phone controller (controller-core 0.15), here or
+   * kept while it is away. The phone's own input (tilt, pedals, menu pad) drives this
+   * InputManager only then, or when it is a phone's own (phoneOnly).
+   */
+  get phoneSlot() { return slotIsPhone(this._slot); }
+  /**
+   * #908 · the phone's input may drive this InputManager: a phone's own, one that follows
+   * no place (no manager), or one whose place a phone controller holds.
+   */
+  get _phoneHeld() { return this.phoneOnly || !this._manager || this.phoneSlot; }
   /**
    * Does the attached slot have a WebHID fusion that can actually steer?
    * A fan-out receiver interface (Steam Puck) that has never streamed a
@@ -501,7 +514,11 @@ export class InputManager {
   }
 
   _onSlotChange(slot, reason) {
-    const connected = slotHasController(slot);
+    // #908 · a phone controller's slot is no pad: no pad badge, no pad analytics, and the
+    // phone's input stops the moment its slot leaves this place.
+    const phone = slotIsPhone(slot);
+    const connected = slotHasController(slot) && !phone;
+    if (!phone && this._manager && !this.phoneOnly && (this._phoneMenu || this._phoneTilt || this._phoneLeft || this._phoneRight)) this.detachPhone();
     const hidBound = !!slot && slot.exists && !!slot.hidDevice;
 
     // Update Cyclone A/B quirk from the claimed controller label.
@@ -768,6 +785,7 @@ export class InputManager {
 
   /** A tilt sample from a phone controller. @param {number} rawTilt degrees */
   feedPhoneTilt(rawTilt) {
+    if (!this._phoneHeld) return;   // #908 · not this place's controller
     if (!this._phoneTilt) this._motionBeforePhone = this.motionEnabled;
     this._phoneTilt = true;
     this._leanEase = null;   // the phone is back: it steers again
@@ -781,6 +799,7 @@ export class InputManager {
    * @param {number} [tapsL] @param {number} [tapsR]
    */
   setPhonePedals(left, right, tapsL = 0, tapsR = 0) {
+    if (!this._phoneHeld) { left = false; right = false; tapsL = 0; tapsR = 0; }   // #908
     if (tapsL > 0) this._leftTapped = true;
     if (tapsR > 0) this._rightTapped = true;
     if (left !== !!this._phoneLeft || right !== !!this._phoneRight || tapsL || tapsR) this._markActive();
@@ -791,12 +810,13 @@ export class InputManager {
   /**
    * The phone controller's menu pad (#421): while `active`, the phone shows a
    * D-pad + OK/Back and this InputManager reports a gamepad whose buttons are
-   * the phone's (see mergePhoneNavPad), so every menu, overlay and the
+   * the phone's (see phoneNavPad), so every menu, overlay and the
    * "tap to start" screen work from the phone with no per-screen code.
    * Off while riding, so ride-time "is a pad here?" checks are unchanged.
    * @param {boolean} active @param {number} [nav] NAV bits held right now
    */
   setPhoneNav(active, nav = 0) {
+    if (!this._phoneHeld) active = false;   // #908 · not this place's controller
     this._phoneMenu = !!active;
     this._phoneNav = active ? nav : 0;
   }
@@ -1301,8 +1321,10 @@ export class InputManager {
    * @returns {Gamepad|null}
    */
   getGamepadState() {
-    const real = this._realGamepadState();
-    return this._phoneMenu ? mergePhoneNavPad(real, this._phoneNav || 0, !!this._gpSwapAB) : real;
+    // #908 · one controller per player: the phone's menu pad when a phone holds this
+    // place (or this is a phone's own InputManager), else the slot's pad. Never both.
+    if (this._phoneHeld) return this._phoneMenu ? phoneNavPad(this._phoneNav || 0, !!this._gpSwapAB) : null;
+    return this._realGamepadState();
   }
 
   _realGamepadState() {

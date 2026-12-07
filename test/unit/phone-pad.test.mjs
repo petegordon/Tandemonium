@@ -206,11 +206,11 @@ test('detach keeps motion on when the host device tilts by itself', () => {
 });
 
 // ── Phase 2: menu pad, modes, drop / return, pause ──
-import { mergePhoneNavPad } from '../../js/input-manager.js';
+import { phoneNavPad } from '../../js/input-manager.js';
 import { PhonePadHost } from '../../js/phone-controller/phone-pad-host.js';
 
 test('the phone menu pad is a standard gamepad: d-pad, A/B (with the swap), Start', () => {
-  const pad = mergePhoneNavPad(null, NAV.up | NAV.ok | NAV.pause, false);
+  const pad = phoneNavPad(NAV.up | NAV.ok | NAV.pause, false);
   assert.equal(pad.buttons.length, 17);
   assert.equal(pad.buttons[12].pressed, true);
   assert.equal(pad.buttons[0].pressed, true, 'OK = A');
@@ -218,16 +218,15 @@ test('the phone menu pad is a standard gamepad: d-pad, A/B (with the swap), Star
   assert.equal(pad.buttons[1].pressed, false);
   assert.deepEqual(pad.axes, [0, 0, 0, 0], 'stick centred: no gamepad lean');
   assert.equal(pad.buttons[4].pressed || pad.buttons[6].pressed, false, 'no pedal buttons');
-  const swapped = mergePhoneNavPad(null, NAV.back, true);
+  const swapped = phoneNavPad(NAV.back, true);
   assert.equal(swapped.buttons[0].pressed, true, 'Back = B, which is button 0 on a swapped pad');
 });
 
-test('a real pad keeps its buttons and stick; the phone only adds presses', () => {
-  const real = { id: 'X', index: 0, axes: [0.7, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === 5, touched: i === 5, value: i === 5 ? 1 : 0 })) };
-  const pad = mergePhoneNavPad(real, NAV.down, false);
-  assert.equal(pad.buttons[5].pressed, true);
+test('#908 · the phone menu pad is the phone alone: nothing of any other controller', () => {
+  const pad = phoneNavPad(NAV.down, false);
   assert.equal(pad.buttons[13].pressed, true);
-  assert.equal(pad.axes[0], 0.7);
+  assert.equal(pad.buttons.filter((b) => b.pressed).length, 1);
+  assert.deepEqual(pad.axes, [0, 0, 0, 0]);
 });
 
 test('setPhoneNav makes the input look like a gamepad only while the phone shows its menu', () => {

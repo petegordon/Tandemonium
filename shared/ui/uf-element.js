@@ -80,8 +80,8 @@ export function coerce(spec, v, name = '') {
 /** Escape text for interpolation into an html string. */
 export const esc = (/** @type {unknown} */ s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c));
 
-// Light-DOM sheets already in the page, by their text: a deprecated alias tag
-// (UfSeat extends UfPlayerController) shares its parent's sheet, once.
+// Light-DOM sheets already in the page, by their text: a subclass that
+// registers its own tag with its parent's sheet shares it, once.
 const injected = new Set();
 
 export class UfElement extends Base {

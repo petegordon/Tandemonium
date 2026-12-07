@@ -40,13 +40,6 @@
 // still exists, the element stays `joined`, and the app says so in `dev` or
 // `hint` ("Unavailable").
 //
-// Deprecated, kept until the kit's next major (lab #176 step 8):
-//   <uf-seat>          the older tag. Same class body (UfSeat extends
-//                      UfPlayerController), same attributes, same looks; it also
-//                      prints the older `uf-seat__*` class names beside the new
-//                      ones, so page CSS and tests written for it still match.
-//   seat="…" / .seat   the older name of `position`. Either works on either tag.
-//
 // Replaces: the lab's .seat (+ .cap/.sto/.ta/.tb/.open/.joined/.ready/.locked);
 // the game's .versus-player-card (+ .vp-join / .vp-empty) and the
 // "JOIN AS PLAYER 2" buttons (docs/UI-KIT-TV-COMPONENTS.md §5).
@@ -54,9 +47,7 @@
 import { UfElement, prop, esc } from '../uf-element.js';
 import { personTag } from './uf-person.js';
 
-// One sheet for both tags. :is() takes the specificity of a type selector, so
-// every rule weighs what it did when it was written for `uf-seat` alone.
-const HOST = ':is(uf-player-controller, uf-seat)';
+const HOST = 'uf-player-controller';
 
 export class UfPlayerController extends UfElement {
   /** @override */ static tag = 'uf-player-controller';
@@ -67,26 +58,12 @@ export class UfPlayerController extends UfElement {
     dev: prop.string(''),
     hint: prop.string(''),
     state: prop.enum(/** @type {const} */ (['open', 'candidate', 'joined', 'ready', 'locked']), 'open'),
-    // 'captain' / 'stoker': deprecated tone names (kit ≤ 0.8), the same colours as 'first' / 'second'.
-    tone: prop.enum(/** @type {const} */ (['first', 'second', 'team-a', 'team-b', 'captain', 'stoker']), 'first'),
+    tone: prop.enum(/** @type {const} */ (['first', 'second', 'team-a', 'team-b']), 'first'),
     badge: prop.string(''),
     pic: prop.string(''),      // the player's picture: `who` then shows as a <uf-person>
     source: prop.string(''),   // where their sign-in came from: 'discord' | 'steam'
     order: prop.number(-1),    // the player's order in its lab team (0 first); -1 = not said
   };
-
-  /**
-   * Older attribute names → the prop they set. Read on every change and passed
-   * on through the property, so the prop's own attribute follows.
-   * @type {Record<string, string>}
-   */
-  static attributeAliases = { seat: 'position' };
-
-  /** Older class-name prefix printed beside `uf-player-controller__*` ('' = none). @type {string} */
-  static legacyClassPrefix = '';
-
-  /** @override */
-  static get observedAttributes() { return [...super.observedAttributes, ...Object.keys(this.attributeAliases)]; }
 
   /** @override */ static styles = `
     ${HOST} {
@@ -96,7 +73,7 @@ export class UfPlayerController extends UfElement {
       background: var(--uf-color-surface-3); border: 1.5px solid var(--uf-color-line-soft); color: var(--uf-color-fg);
       font-family: var(--uf-font-ui); transition: border-color var(--uf-motion-base), box-shadow var(--uf-motion-base), opacity var(--uf-motion-base);
     }
-    ${HOST}[tone="second"], ${HOST}[tone="stoker"] { --_tone: var(--uf-color-second); }
+    ${HOST}[tone="second"] { --_tone: var(--uf-color-second); }
     ${HOST}[tone="team-a"] { --_tone: var(--uf-color-team-a); }
     ${HOST}[tone="team-b"] { --_tone: var(--uf-color-team-b); }
     ${HOST}[state="joined"], ${HOST}[state="ready"] { border-color: var(--_tone); }
@@ -117,18 +94,12 @@ export class UfPlayerController extends UfElement {
     ${HOST}.gamepad-focus, ${HOST}:focus-visible { outline: none; box-shadow: var(--uf-focus-ring); }
     @keyframes uf-player-controller-pop { 0% { transform: scale(.86); } 60% { transform: scale(1.04); } 100% { transform: scale(1); } }
     @keyframes uf-player-controller-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
-    /* The older keyframe names, for page CSS that still animates with them. */
-    @keyframes uf-seat-pop { 0% { transform: scale(.86); } 60% { transform: scale(1.04); } 100% { transform: scale(1); } }
-    @keyframes uf-seat-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
     @media (prefers-reduced-motion: reduce) { ${HOST} { animation: none !important; } }
   `;
 
   /** The game's word for the place this player fills (First, Player 3…). @returns {string} */
   get position() { return this.get('position'); }
   /** @param {string} v */ set position(v) { this.set('position', v); }
-
-  /** @deprecated Use `position`. @returns {string} */ get seat() { return this.position; }
-  /** @deprecated Use `position`. @param {string} v */ set seat(v) { this.position = v; }
 
   /** @returns {string} */ get who() { return this.get('who'); }
   /** @param {string} v */ set who(v) { this.set('who', v); }
@@ -143,8 +114,8 @@ export class UfPlayerController extends UfElement {
   /** @returns {'open' | 'candidate' | 'joined' | 'ready' | 'locked'} */ get state() { return this.get('state'); }
   /** @param {'open' | 'candidate' | 'joined' | 'ready' | 'locked'} v */ set state(v) { this.set('state', v); }
 
-  /** @returns {'first' | 'second' | 'team-a' | 'team-b' | 'captain' | 'stoker'} */ get tone() { return this.get('tone'); }
-  /** @param {'first' | 'second' | 'team-a' | 'team-b' | 'captain' | 'stoker'} v */ set tone(v) { this.set('tone', v); }
+  /** @returns {'first' | 'second' | 'team-a' | 'team-b'} */ get tone() { return this.get('tone'); }
+  /** @param {'first' | 'second' | 'team-a' | 'team-b'} v */ set tone(v) { this.set('tone', v); }
 
   /** @returns {string} */ get badge() { return this.get('badge'); }
   /** @param {string} v */ set badge(v) { this.set('badge', v); }
@@ -159,15 +130,6 @@ export class UfPlayerController extends UfElement {
   get order() { return this.get('order'); }
   /** @param {number} v */ set order(v) { this.set('order', v); }
 
-  /** @override @param {string} attr @param {string|null} old @param {string|null} val */
-  attributeChangedCallback(attr, old, val) {
-    const ctor = /** @type {typeof UfPlayerController} */ (this.constructor);
-    const aliased = ctor.attributeAliases[attr];
-    if (!aliased) { super.attributeChangedCallback(attr, old, val); return; }
-    // Removing the older attribute leaves the value where it is: the prop's own attribute holds it.
-    if (val !== null) this.set(aliased, val);
-  }
-
   /** Open and candidate take focus; the rest are read-only. */
   #syncFocusable() {
     const focusable = this.state === 'open' || this.state === 'candidate';
@@ -177,11 +139,8 @@ export class UfPlayerController extends UfElement {
     this.setAttribute('aria-label', `${this.position}: ${this.who}`);
   }
 
-  /** `uf-player-controller__<part>`, plus the older class name on the older tag. @param {string} part @param {string} [legacyPart] */
-  #cls(part, legacyPart = part) {
-    const legacy = /** @type {typeof UfPlayerController} */ (this.constructor).legacyClassPrefix;
-    return `uf-player-controller__${part}` + (legacy ? ` ${legacy}__${legacyPart}` : '');
-  }
+  /** `uf-player-controller__<part>`. @param {string} part */
+  #cls(part) { return `uf-player-controller__${part}`; }
 
   /** @override */
   render() {
@@ -190,7 +149,7 @@ export class UfPlayerController extends UfElement {
       : (this.dev ? `<span class="${this.#cls('dev')}">${esc(this.dev)}</span>` : '');
     return (this.badge ? `<span class="${this.#cls('badge')}">${esc(this.badge)}</span>` : '') +
       (this.state === 'ready' ? `<span class="${this.#cls('check')}">✓ READY</span>` : '') +
-      `<span class="${this.#cls('position', 'role')}">${esc(this.position)}</span>` +
+      `<span class="${this.#cls('position')}">${esc(this.position)}</span>` +
       `<span class="${this.#cls('who')}">${this.pic || this.source ? personTag({ name: this.who, pic: this.pic, source: this.source }) : esc(this.who)}</span>` + sub;
   }
 
@@ -199,18 +158,3 @@ export class UfPlayerController extends UfElement {
 }
 
 UfPlayerController.define();
-
-/**
- * @deprecated `<uf-seat>` is the older tag of `<uf-player-controller>`: same
- * attributes, properties and looks. Here `seat` is the reflected attribute (as
- * it always was) and `position` is the one read as an alias. Removed with the
- * kit's next major (lab #176 step 8).
- */
-export class UfSeat extends UfPlayerController {
-  /** @override */ static tag = 'uf-seat';
-  /** @override */ static props = { ...UfPlayerController.props, position: prop.string('First', { attribute: 'seat' }) };
-  /** @override */ static attributeAliases = { position: 'position' };
-  /** @override */ static legacyClassPrefix = 'uf-seat';
-}
-
-UfSeat.define();
