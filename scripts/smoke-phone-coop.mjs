@@ -21,6 +21,12 @@
 //          joins as the next player (Phone 2, an Available phone controller)
 //          instead of sharing Player 1: it does not pedal Player 1. Phones as
 //          Player 2..4 on the co-op and versus screens: smoke:phone-multi.
+//   MC-15d lab #196 · a phone controller's Become host: it is the host and Player 1.
+//   MC-15e lab #196 · co-op ride, a phone as Player 2: one take-over path (Become host;
+//          no separate take-over button); its tap ends the ride to the lobby as a pad's
+//          confirm does, the phone is Player 1 and pedals it, Player 2's seat is empty.
+//   MC-15f lab #196 · Versus race, a phone riding: its Become host leads from its own
+//          place and bike (not moved into P1); the race rides on.
 //
 // Real pad relay under `wrangler dev` (port 8793), the game on the shared
 // harness (port 8984) with no pad at boot (a fake Xbox pad is plugged in
@@ -78,8 +84,8 @@ try {
   /** Where each controller is: 'P1:phone', 'P2:gamepad' … */
   const places = () => game.evaluate(() => window.__controllerManager.playerControllerSlots
     .map((s) => s.id + ':' + (s.controller ? s.controller.kind : '?')).sort());
-  /** Open a phone page at `link` in its own browser and press Connect. */
-  const openPhone = async (link) => {
+  /** Open a phone page at `link` in its own browser and press Connect (or `btn`: the host step QR asks Control the TV / Play). */
+  const openPhone = async (link, btn = '#btn-connect') => {
     const b = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox', '--mute-audio'] });
     phoneBrowsers.push(b);
     const phone = await b.newPage();
@@ -91,7 +97,7 @@ try {
       window.__tilt = 0;
       setInterval(() => { const e = new Event('deviceorientation'); Object.assign(e, { alpha: 0, beta: 5, gamma: window.__tilt }); window.dispatchEvent(e); }, 16);
     });
-    await phone.click('#btn-connect');
+    await phone.click(btn);
     return phone;
   };
   /** Hold a phone's left pedal; poll the game's `read` until `ok` (up to 4 s). */
@@ -540,6 +546,117 @@ try {
     await phone2.mouse.up();
     check(pedals === true, 'MC-15d: the second phone pedals Player 1 now', pedals);
     await phone2.close();
+    await pg.close();
+  }
+
+  // ── Lab #196 final check: a phone that rides takes the host like a pad that rides ──
+  /** Tap a phone's menu button (ok / back / left / right). */
+  const phoneTap = async (phone, nav) => {
+    await phone.evaluate((n) => {
+      const el = document.querySelector(`#controls [data-nav="${n}"]`);
+      el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 7 }));
+      setTimeout(() => el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7 })), 250);
+    }, nav);
+    await sleep(450);
+  };
+  /** A fresh game page with an Xbox pad as Player 1 (and the host). */
+  const padGame = async () => {
+    const pg = await h.gamePage({
+      viewport: { width: 1280, height: 720 }, storage: { tandemonium_tutorial_done: 'smoke' },
+      query: `?padRelay=${encodeURIComponent(RELAY)}`,
+      before: (x) => installFakeGamepads(x, { atBoot: [] }),
+    });
+    await pg.waitForFunction(() => !!window.__phonePad && !!window.__phonePool && !!window.__controllerManager, { timeout: 30000 });
+    const pad = await wakePad(pg, 'xbox');
+    await sleep(1000);
+    return { pg, pad };
+  };
+  const waitOffer = (phone) => phone.waitForFunction(() => document.getElementById('host-offer').classList.contains('on'), { timeout: 15000 }).then(() => true).catch(() => false);
+
+  console.log('MC-15e co-op ride: a phone Player 2 taps Become host: the ride ends to the lobby');
+  {
+    const { pg, pad } = await padGame();
+    await clickId(pg, 'btn-together'); await sleep(500); await clickId(pg, 'btn-captain');
+    await pg.waitForFunction(() => document.getElementById('lobby-flow').current === 'lobby-host', { timeout: 15000 }).catch(() => {});
+    const jl = await pg.waitForFunction(() => { const v = document.getElementById('host-join-qr')?.value || ''; return /phoneControllers=/.test(v) ? v : null; }, { timeout: 60000 }).then((x) => x.jsonValue()).catch(() => null);
+    const phone = await openPhone(jl, '#btn-control');
+    await pg.waitForFunction(() => !!window.__phonePool.pool.entries.get(2)?.present, { timeout: 60000 }).catch(() => {});
+    await phoneTap(phone, 'ok');
+    const seated = await pg.waitForFunction(() => { const l = window._game.lobby; return !!(l._localSeatedOnHost && l._localP2InputManager && l._localP2InputManager.phoneOnly); }, { timeout: 15000 }).then(() => true).catch(() => false);
+    check(seated && JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:gamepad', 'P2:phone']), 'MC-15e: the pad is Player 1, the phone is seated as Player 2 (place P2)', await placesOf(pg));
+    await clickId(pg, 'btn-host-local-next');
+    await sleep(700);
+    await clickId(pg, 'btn-start-ride');
+    const riding = await waitState(pg, 'playing').then(() => true).catch(() => false);
+    check(riding && await pg.evaluate(() => window._game.mode === 'local' && !!window._game.inputP2?.phoneOnly), 'MC-15e: a co-op ride with Player 2 on the phone');
+    await sleep(1500);
+    await pg.evaluate((i) => window.__fakePads.unplug(i), pad);
+    await sleep(10800);
+    const offered = await waitOffer(phone);
+    const st = await pg.evaluate(() => ({ lab: window.__controllerManager.hostPrompt?.reason || null, sub: document.getElementById('disconnect-sub').textContent,
+      card: document.getElementById('hpp-status').textContent, alone: !document.getElementById('btn-ride-alone').hidden }));
+    check(offered && st.lab === 'unavailable' && /Player 2: tap Become host on your phone to play as Player 1[.] The ride ends/.test(st.sub) && /Player 2 taps Become host on their phone to play as Player 1/.test(st.card) && !st.alone,
+      'MC-15e: one take-over path: the phone shows Become host; pause and card say Player 2 taps it (the ride ends); no separate take-over button', { offered, ...st });
+    await phone.click('#host-offer');
+    await waitState(pg, 'lobby').catch(() => {});
+    await sleep(1500);
+    const r = await pg.evaluate(() => {
+      const g = window._game, l = g.lobby, m = window.__controllerManager, e = window.__phonePool.pool.entries.get(2);
+      const s = m.playerControllerSlots.find((x) => x.id === 'P1');
+      return { state: g.state, p1IsPhone: !!(s && e && s.controller === e.controller), hostP1: !!(s && m.host === s.player), inputP2: !!g.inputP2,
+        seated: !!l._localSeatedOnHost, p2: !!l._localP2InputManager, lab: !!m.hostPrompt, panel: document.getElementById('host-prompt-panel').classList.contains('open') };
+    });
+    check(r.state === 'lobby' && r.p1IsPhone && r.hostP1 && !r.inputP2 && !r.seated && !r.p2 && !r.lab, 'MC-15e: Become host: the phone is Player 1 and the host, the ride ended to the lobby, Player 2’s seat is empty', { places: await placesOf(pg), ...r });
+    check(JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:phone']), 'MC-15e: place P2 is free (the pad’s kept P1 slot went to the phone)', await placesOf(pg));
+    await phone.mouse.move(150, 250); await phone.mouse.down();
+    let pedals = false;
+    for (const t1 = Date.now(); Date.now() - t1 < 4000 && !pedals;) { pedals = await pg.evaluate(() => window._game.input.isPressed('ArrowLeft')); if (!pedals) await sleep(150); }
+    await phone.mouse.up();
+    check(pedals === true, 'MC-15e: the phone pedals Player 1 now', pedals);
+    await phone.close();
+    await pg.close();
+  }
+
+  console.log('MC-15f Versus race: a riding phone taps Become host: it leads from its own bike');
+  {
+    const { pg, pad } = await padGame();
+    await clickId(pg, 'btn-together'); await sleep(500);
+    await clickId(pg, 'btn-versus');
+    await pg.waitForFunction(() => document.getElementById('lobby-flow').current === 'lobby-versus', { timeout: 15000 });
+    await sleep(800);
+    await clickId(pg, 'btn-versus-join-phone');
+    const jl = await pg.waitForFunction(() => window.__phonePool.pool.joinLink() || null, { timeout: 60000 }).then((x) => x.jsonValue()).catch(() => null);
+    const phone = await openPhone(jl);
+    await pg.waitForFunction(() => !!window.__phonePool.pool.entries.get(2)?.present, { timeout: 60000 }).catch(() => {});
+    await clickId(pg, 'btn-ppool-done').catch(() => {});
+    await phoneTap(phone, 'ok');
+    await pg.waitForFunction(() => window._game.lobby._versusPlayers.some((p) => p.input && p.input.phoneOnly), { timeout: 15000 }).catch(() => {});
+    const teams = await pg.evaluate(() => window._game.lobby._versusPlayers.map((p) => ({ team: p.team, phone: !!(p.input && p.input.phoneOnly) })));
+    if (teams.length === 2 && teams[0].team === teams[1].team) await phoneTap(phone, teams[1].team === 'A' ? 'right' : 'left');
+    await pg.waitForFunction(() => !document.getElementById('btn-versus-continue').disabled, { timeout: 10000 }).catch(() => {});
+    await clickId(pg, 'btn-versus-continue');
+    await sleep(800);
+    await clickId(pg, 'btn-start-ride');
+    const racing = await pg.waitForFunction(() => window._game.state === 'playing' && window._game.mode === 'versus', { timeout: 180000 }).then(() => true).catch(() => false);
+    const before = await pg.evaluate(() => { const e = window.__phonePool.pool.entries.get(2); return { place: e && e.placeId, rigs: (window._game.versusRigs || []).length }; });
+    check(racing && before.place && before.place !== 'P1' && before.rigs === 2, 'MC-15f: a Versus race: the pad is Player 1, the phone rides its own bike', before);
+    await sleep(1500);
+    await pg.evaluate((i) => window.__fakePads.unplug(i), pad);
+    await sleep(10800);
+    const offered = await waitOffer(phone);
+    check(offered && await pg.evaluate(() => window.__controllerManager.hostPrompt?.reason === 'unavailable'), 'MC-15f: the host’s pad gone 10 s: the riding phone shows Become host');
+    await phone.click('#host-offer');
+    await sleep(1500);
+    const r = await pg.evaluate(() => {
+      const g = window._game, m = window.__controllerManager, e = window.__phonePool.pool.entries.get(2);
+      const p1 = m.playerControllerSlots.find((x) => x.id === 'P1');
+      const mine = e && e.controller ? m.playerControllerSlotOf(e.controller) : null;
+      return { state: g.state, mode: g.mode, rigs: (g.versusRigs || []).length, place: mine ? mine.id : null, hostIsPhone: !!(mine && m.host === mine.player),
+        p1Kept: !!(p1 && p1.controller && p1.controller.kind !== 'phone' && !p1.controller.available), lab: !!m.hostPrompt, routed: !!(e && e.host && e.host.input !== e.input) };
+    });
+    check(r.state === 'playing' && r.mode === 'versus' && r.rigs === 2 && r.place === before.place && r.hostIsPhone && r.p1Kept && !r.lab && !r.routed,
+      'MC-15f: Become host: the phone is the host from its own place and bike (not moved into P1); P1 stays kept for its pad; the race rides on', r);
+    await phone.close();
     await pg.close();
   }
 } catch (e) {

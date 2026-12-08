@@ -18,7 +18,10 @@
 //            host (P1 is not stranded); a spare pad's A moves into P1 and rides on
 //   steam    a Steam Controller switched off in the lobby with Player 2 here: the
 //            "unavailable" prompt at 10 s, never "left" (lab #196 review)
-//   coop     a co-op ride: the card sits under the disconnect pause, both read (TV, phone)
+//   coop     a co-op ride: the card sits under the disconnect pause, both read (TV, phone);
+//            one focus only (no focus ring on the pause under the card)
+//   versus screen  the screen binds no slot on a press: during the prompt a free pad's
+//            bumper does nothing, its confirm joins, takes the host and Player 1
 //   solo     owner: no other controller → no prompt at 11 s; a second pad connects → the
 //            prompt; its press takes the host and Player 1
 //   versus   a Versus team switch keeps the host
@@ -257,6 +260,39 @@ console.log('race');
   await page.close();
 }
 
+// ── versus screen (lab #196 final check): the screen binds no slot on a press; during the
+//    prompt a free pad's confirm still joins, takes the host and Player 1, as the prompt says ──
+console.log('versus screen');
+{
+  const { page, pads } = await open([], { width: 1600, height: 900 });
+  await clickId(page, 'btn-together');
+  await sleep(800);
+  await clickId(page, 'btn-versus');
+  await page.waitForFunction(() => window._game.lobby._currentStep === window._game.lobby.versusStep, { timeout: 20000 });
+  await sleep(600);
+  const join = async (model) => { const n = await pads.plug(model); await sleep(500); await pads.tap(n, 'A', 200); await sleep(500); return n; };
+  const a = await join('xbox');
+  const b = await join('dualsense');
+  await pads.unplug(a);
+  await sleep(10600);
+  let s = await state(page);
+  check(s.labPrompt === 'unavailable' && s.panel && /on another controller to play as Player 1/.test(s.text), 'versus screen: the host’s pad gone 10 s: the prompt invites another controller’s confirm', s);
+  const seats = () => page.evaluate(() => window._game.lobby._versusPlayers.length);
+  const c = await pads.plug('ds4');
+  await sleep(600);
+  await pads.tap(c, 'RB', 200);
+  await sleep(800);
+  s = await state(page);
+  check(s.labPrompt === 'unavailable' && s.p1 && s.p1.index === null && (await seats()) === 2, 'versus screen: the free pad’s bumper does nothing', { ...s, seats: await seats() });
+  await pads.tap(c, 'A', 200);
+  await sleep(1500);
+  s = await state(page);
+  const after = await page.evaluate(() => ({ seats: window._game.lobby._versusPlayers.length, step: window._game.lobby._currentStep === window._game.lobby.versusStep }));
+  check(s.hostPlace === 'P1' && s.p1 && s.p1.index === c && s.p1.available && s.p2 && s.p2.index === b && !s.labPrompt && !s.panel && after.seats === 2 && after.step,
+    'versus screen: its ✕ joins, takes the host and Player 1 (Player 1’s seat rides on with it); Player 2 stays', { ...s, ...after });
+  await page.close();
+}
+
 // ── steam (lab #196 review): a Steam Controller switched off in the lobby with Player 2 here ──
 console.log('steam');
 {
@@ -317,10 +353,13 @@ for (const vp of [{ width: 1920, height: 1080, name: 'tv' }, { width: 844, heigh
     const texts = ov ? Array.from(ov.querySelectorAll('*')).filter((e) => e.children.length === 0 && e.textContent.trim() && e.getBoundingClientRect().height > 0).map((e) => e.getBoundingClientRect()) : [];
     const overlap = texts.some((r) => r.bottom > card.top && r.top < card.bottom && r.right > card.left && r.left < card.right);
     return { open: document.getElementById('host-prompt-panel').classList.contains('open'), low: document.getElementById('host-prompt-panel').classList.contains('low'), pause: !!ov && ov.style.display !== 'none',
-      fits: card.top >= 0 && card.bottom <= innerHeight, overlap, texts: texts.length, sub: document.getElementById('disconnect-sub').textContent, card: document.getElementById('hpp-status').textContent, alone: !document.getElementById('btn-ride-alone').hidden };
+      fits: card.top >= 0 && card.bottom <= innerHeight, overlap, texts: texts.length, sub: document.getElementById('disconnect-sub').textContent, card: document.getElementById('hpp-status').textContent, alone: !document.getElementById('btn-ride-alone').hidden,
+      // One focus only: no pad focus ring shows under the card.
+      ringsUnder: Array.from(document.querySelectorAll('.gamepad-focus')).filter((e) => !e.closest('#host-prompt-panel') && e.getBoundingClientRect().height > 0).filter((e) => { const cs = getComputedStyle(e); return cs.outlineStyle !== 'none' || cs.boxShadow !== 'none'; }).length };
   });
   check(/Player 2: press A to play as Player 1. The ride ends and you go back to the lobby./.test(lay.sub) && /Player 2 presses A to play as Player 1 [(]the ride ends/.test(lay.card) && !lay.alone, `coop ${vp.name}: one take-over path: pause and card say Player 2's A plays as Player 1 and ends the ride; no separate take-over button`, lay);
   check(riding && lay.open && lay.low && lay.pause && lay.fits && !lay.overlap, `coop ${vp.name}: mid-ride the card sits under the disconnect pause; both read (${vp.width}x${vp.height})`, lay);
+  check(lay.ringsUnder === 0, `coop ${vp.name}: one focus only: the pause under the card shows no focus ring`, lay);
   if (vp.name === 'tv') await h.shot(page, 'host-prompt-coop-ride');
   else await h.shot(page, 'host-prompt-coop-ride-phone');
   await page.close();

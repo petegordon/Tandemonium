@@ -126,6 +126,8 @@ export class PhoneEntry {
     this.manager = manager || null;
     /** @type {any} */
     this.controller = null;
+    /** Lab #196 · routed into another place's InputManager (routeTo). */
+    this._routed = false;
     this.host = makePhoneController(n, {
       input: this.input,
       label: this.identity.name,
@@ -223,19 +225,21 @@ export class PhoneEntry {
   /**
    * Lab #196 · this phone tapped Become host and moved into a place whose InputManager is the
    * game's own (Player 1's): its tilt, pedals and menu pad drive that input from now on, until
-   * the seat gives it back (release), it is reoffered or let go.
+   * it is reoffered or let go (the seat it left releasing it changes nothing: see release).
    * @param {any} input  the place's InputManager @param {string} [label]
    */
   routeTo(input, label) {
     if (!input || this.host.input === input) return;
     this._unroute();
     this.host.input = input;
+    this._routed = true;
     this.attached = true;
     if (label) this.host.setLabel(label);
   }
 
   /** Lab #196 · back to its own InputManager. */
   _unroute() {
+    this._routed = false;
     const was = this.host.input;
     if (was && was !== this.input) {
       try { was.detachPhone?.(); } catch { /* gone */ }
@@ -251,7 +255,9 @@ export class PhoneEntry {
 
   /** The seat gave the phone back: it's a free controller again. */
   release() {
-    this._unroute();
+    // Lab #196 · it moved into Player 1 (Become host): the seat it left gives nothing back; it
+    // stays Player 1's (its slot and the routing stay).
+    if (this._routed) return;
     this.attached = false;
     this.host.setLabel(this.identity.name);
     const mgr = this.manager;

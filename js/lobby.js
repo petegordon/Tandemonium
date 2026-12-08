@@ -7608,6 +7608,19 @@ export class Lobby {
         const gp = c.pollGp;
         if (!gp || !gp.buttons) continue;
         const prev = this._versusPrevButtons.get(c.key) || { a: false, left: false, right: false };
+        // Lab #196 · while the host prompt is up this screen seats nobody (seatHold) and the lab binds
+        // no slot on a press here (bindPlayerControllerSlotOnPress is off): a free controller's
+        // confirm button (A; ✕; Nintendo order) takes the host through the game instead.
+        if (this.seatHold && this.seatHold() && this.onHostConfirm && c.kind !== 'phone') {
+          const mgr = this.controllerManager;
+          const ctl = c.unit || (mgr && c.gpIndex != null ? mgr.controllerForGamepad(c.gpIndex) : null);
+          const ci = ctl && ctl.confirmButton != null ? ctl.confirmButton : 0;
+          const ok = !!(gp.buttons[ci] && gp.buttons[ci].pressed);
+          if (ok && !prev.a && ctl) this.onHostConfirm(ctl);
+          prev.a = ok;
+          this._versusPrevButtons.set(c.key, prev);
+          continue;
+        }
         const a = !!(gp.buttons[0] && gp.buttons[0].pressed);
         if (a && !prev.a) {
           // _versusJoinCandidate enforces seats itself — including the
@@ -7776,16 +7789,16 @@ export class Lobby {
           const pollGp = u.frame(pads);
           if (gp) {
             // The join claims the pad and the manager attaches this WebHID source.
-            out.push({ kind: 'gamepad', key: 'gp:' + gp.index, gpIndex: gp.index, gp, device: u.entry.device, name: prettyHidName(u.entry.device), pollGp });
+            out.push({ kind: 'gamepad', key: 'gp:' + gp.index, gpIndex: gp.index, gp, device: u.entry.device, name: prettyHidName(u.entry.device), pollGp, unit: u });
           } else {
-            out.push({ kind: 'hid', key: 'hid:' + this._deviceKeyId(u.entry.device), device: u.entry.device, name: prettyHidName(u.entry.device), pollGp });
+            out.push({ kind: 'hid', key: 'hid:' + this._deviceKeyId(u.entry.device), device: u.entry.device, name: prettyHidName(u.entry.device), pollGp, unit: u });
           }
           continue;
         }
         if (!gp || ownedIndices.has(gp.index)) continue;
         // Gamepad API pads. A controller Steam has captured and we can't read
         // over WebHID arrives here too, as Steam's virtual XInput pad.
-        out.push({ kind: 'gamepad', key: 'gp:' + gp.index, gpIndex: gp.index, gp, name: this._prettyGamepadName(gp.id), pollGp: gp });
+        out.push({ kind: 'gamepad', key: 'gp:' + gp.index, gpIndex: gp.index, gp, name: this._prettyGamepadName(gp.id), pollGp: gp, unit: u });
       }
     } else {
       for (const gp of pads) {

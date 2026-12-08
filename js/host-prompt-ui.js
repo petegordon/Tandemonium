@@ -27,6 +27,8 @@ const CSS = `
 #host-prompt-panel { position: fixed; inset: 0; z-index: 9000; display: none;
   align-items: center; justify-content: center; background: var(--uf-color-scrim, rgba(0,0,0,.6)); }
 #host-prompt-panel.open { display: flex; }
+/* One focus only: while the card is up the screen under it (the disconnect pause, a menu) shows no pad focus ring. */
+body:has(#host-prompt-panel.open) .gamepad-focus:not(#host-prompt-panel *) { outline: none !important; box-shadow: none !important; }
 #host-prompt-panel.low { align-items: flex-end; padding-bottom: 3vh; background: transparent; pointer-events: none; }
 #host-prompt-panel.low .hpp-card { pointer-events: auto; box-shadow: 0 0 0 2px var(--uf-color-accent, #44ff66), 0 10px 40px rgba(0,0,0,.6); }
 #host-prompt-panel .hpp-card { background: var(--uf-color-surface, #1a1a2e); color: var(--uf-color-fg, #fff);

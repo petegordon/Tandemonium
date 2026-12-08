@@ -1000,6 +1000,16 @@ class Game {
     // #909 review · while the phone-or-controller prompt is up the join screens seat nobody: a
     // press is a controller taking Player 1, not a new Player 2.
     this.lobby.seatHold = () => !!this._hostPrompt;
+    // Lab #196 review · the Versus screen binds no slot on a press: a free controller's confirm
+    // during the prompt takes the host here (the lab joins it by the free-place rule, then
+    // _onHostChanged moves it into Player 1), as the prompt invites.
+    this.lobby.onHostConfirm = (c) => {
+      const mgr = this.controllerManager;
+      const st = this._hostPrompt;
+      if (!mgr.hostPrompt || !st || st.taken || st.pendingTake || mgr.playerControllerSlotOf(c)) return;
+      const p = mgr.takeHostWithController(c);
+      console.log(`[host] Versus screen: ${c.name || 'a controller'}'s confirm ${p ? 'took the host' : 'found no place'}`);
+    };
     // Lab #196 · the lobby's menus (its FocusControllers and pad poll) follow the host's controller.
     this.lobby.setMenuInput(this.menuInput);
     // housetandem-web #37 · time in game on the House Tandem account (signed in only; a ride counts
@@ -3064,20 +3074,21 @@ class Game {
     const versusRace = !!(this.versusRigs && this.versusRigs.length && this._rideActive());
     // Lab #196 review · a co-op ride: Player 2's confirm plays as Player 1 and ends the ride (the
     // pause says the same); a spare controller's confirm rides on as Player 1.
-    const p2Slot = this.mode === 'local' && this._rideActive() && this.inputP2 && slotHasController(this.inputP2._slot) && !slotIsPhone(this.inputP2._slot) ? this.inputP2._slot : null;
-    if (p2Slot && target === 'P1' && device !== 'phone') {
-      const g2 = this._p2ConfirmGlyph();
+    const t2 = this.mode === 'local' && this._rideActive() ? this._p2Taker() : null;
+    if (t2 && target === 'P1' && device !== 'phone') {
       const spare = [];
+      let otherPhones = false;
       for (const c of mgr.controllers()) {
-        if (!c || !c.available || mine.has(c) || c === p2Slot.controller || c.kind === 'phone') continue;
+        if (!c || !c.available || mine.has(c) || c === t2.controller) continue;
+        if (c.kind === 'phone') { otherPhones = true; continue; }
         spare.push((c.identity && c.identity.glyphFamily) || 'generic');
       }
       const who = `Player ${placeNumber(place) || 1}`;
       const take = reason === 'left'
-        ? `${who} left. Player 2: press ${g2} to play as Player 1. The ride ends and you go back to the lobby.`
-        : `${who}’s controller disconnected. Connect it again, or Player 2 presses ${g2} to play as Player 1 (the ride ends and you go back to the lobby).`;
+        ? `${who} left. Player 2: ${t2.act} to play as Player 1. The ride ends and you go back to the lobby.`
+        : `${who}’s controller disconnected. Connect it again, or Player 2 ${t2.acts} to play as Player 1 (the ride ends and you go back to the lobby).`;
       const more = spare.length ? ` Or press ${confirmLabelFor(spare)} on a spare controller to ride on as Player 1.` : '';
-      const ph = phones ? ' Or tap Become host on a phone controller.' : '';
+      const ph = otherPhones ? ' Or tap Become host on a phone controller.' : '';
       return { title: reason === 'left' ? `🎮 ${who.toUpperCase()} LEFT` : '🎮 CONTROLLER DISCONNECTED',
         status: `${take}${more}${ph}` };
     }
@@ -3163,6 +3174,7 @@ class Game {
     }
     // Already Player 1 (a fresh press bound P1 after Disconnect), or a Versus rider: no move.
     console.log(`[host] ${slot ? slot.id : 'a controller'} took the host from the prompt${slot && slot.id !== 'P1' ? ' (a Versus rider: stays in its place)' : ''}`);
+    this._hostPhoneEntry = null;   // a riding phone leads from its own bike: nothing is routed
     st.taken = controller;
   }
 
@@ -3235,7 +3247,8 @@ class Game {
     if (fromId && this._versusRiding(fromId)) return;
     // #909 review · only an active co-op ride (counting down, riding or paused) ends; on the
     // victory, game-over and instructions screens the controller just moves up.
-    const coopRide = !!(fromId && this.inputP2 && this.inputP2.slotId === fromId && this._rideActive());
+    // Lab #196 review · by place, so a phone Player 2 (its InputManager follows no place) counts.
+    const coopRide = !!(fromId && this.inputP2 && this._placeOfInput(this.inputP2) === fromId && this._rideActive());
     // Our own binds: the bound-event and host listeners skip them.
     const onBind = (fn) => { const was = this._takingP1; this._takingP1 = true; try { return fn(); } finally { this._takingP1 = was; } };
     const { slot, restore } = moveControllerToPlace(mgr, c, 'P1', { how: 'press', onBind });
@@ -3262,7 +3275,7 @@ class Game {
     // player the host when it joined; this only makes sure).
     if (mgr.host !== slot.player) onBind(() => mgr.setHost(slot.player));
     // Whoever the lobby seated with the place it left gets up: that seat is empty now.
-    if (fromId) this._emptySeatOf(fromId);
+    if (fromId) this._emptySeatOf(fromId, c);
     st.taken = c;
     if (this.phonePad.status !== 'idle') this.phonePad.close();   // status 'idle': Player 1's phone goes, its prompt ends
     this._hostPrompt = st;   // keep waiting for the press to be let go before the panel closes
@@ -3294,18 +3307,39 @@ class Game {
   }
 
   /** #909 · the lobby seat (co-op Player 2, or a Versus seat) held with place `id` gets up. */
-  _emptySeatOf(id) {
+  _emptySeatOf(id, c = null) {
     const lb = this.lobby;
     if (!lb) return;
-    if (lb._localP2InputManager && lb._localP2InputManager.slotId === id) lb._leaveLocalP2('moved up to Player 1');
-    const p = (lb._versusPlayers || []).find((x) => x.slotId === id && x.input !== lb.input);
+    // A phone seat follows no place: it is matched by its place, or (it has moved already) by
+    // the controller that moved.
+    const was = (im) => !!im && (this._placeOfInput(im) === id || (!!c && this._phoneControllerOf(im) === c));
+    if (lb._localP2InputManager && was(lb._localP2InputManager)) lb._leaveLocalP2('moved up to Player 1');
+    const p = (lb._versusPlayers || []).find((x) => (x.slotId === id || (!x.slotId && was(x.input))) && x.input !== lb.input);
     if (p) lb._versusUnseat(p);
   }
 
   /** #909 · does a Versus rider (racing now) hold the place `id`? */
   _versusRiding(id) {
-    for (const rig of this.versusRigs || []) for (const m of rig.members || []) if (m.slotId === id) return true;
+    for (const rig of this.versusRigs || []) for (const m of rig.members || []) if ((m.slotId || this._placeOfInput(m.input)) === id) return true;
     return false;
+  }
+
+  /** Lab #196 review · the phone controller of a phone's own InputManager, or null. @param {any} input */
+  _phoneControllerOf(input) {
+    const e = input && input.phoneOnly && this.phonePool && this.phonePool.pool ? this.phonePool.pool.entryForInput(input) : null;
+    return e ? e.controller : null;
+  }
+
+  /**
+   * Lab #196 review · the place an InputManager rides with: its own place, or (a phone's own
+   * InputManager follows no place) the place its phone controller is bound in.
+   * @param {any} input
+   */
+  _placeOfInput(input) {
+    if (!input) return null;
+    if (input.slotId) return input.slotId;
+    const e = input.phoneOnly && this.phonePool && this.phonePool.pool ? this.phonePool.pool.entryForInput(input) : null;
+    return e ? e.placeId : null;
   }
 
   /** #908 · place P1 holds a controller that is not a phone (here, or kept while it is away). */
@@ -3748,7 +3782,7 @@ class Game {
       // Lab #196 review · ONE path: with Player 2 on a controller the host prompt is the take-over
       // (Player 2's confirm moves it into Player 1 and the ride ends to the lobby), so the pause
       // offers no separate "Player 2: take over". Player 2 on the keyboard: the old button.
-      if (this.inputP2 && slotHasController(this.inputP2._slot) && !slotIsPhone(this.inputP2._slot)) { d.pressToTake = true; d.canTakeover = false; }
+      if (this._p2Taker()) { d.pressToTake = true; d.canTakeover = false; }   // a pad or a phone controller
     } else if (who === 'p2') {
       d.title = "Player 2's controller disconnected";
       d.waitText = 'Reconnect it to keep riding together.';
@@ -3804,14 +3838,16 @@ class Game {
     // on PlayStation) once the host prompt shows: it plays as Player 1 and the ride ends to the
     // lobby. The line says so, with Player 2's glyph (the card says the same).
     if (d.pressToTake) {
-      const glyph = this._p2ConfirmGlyph();
+      const t2 = this._p2Taker();
+      const act = t2 ? t2.act : `press ${confirmLabelFor([])}`;
+      const can = t2 ? t2.can : act;
       const mgr = this.controllerManager;
       const since = mgr.hostControllerUnavailableSince;
-      if (mgr.hostPrompt && !(this._hostPrompt && this._hostPrompt.taken)) return `${wait} Player 2: press ${glyph} to play as Player 1. The ride ends and you go back to the lobby.`;
+      if (mgr.hostPrompt && !(this._hostPrompt && this._hostPrompt.taken)) return `${wait} Player 2: ${act} to play as Player 1. The ride ends and you go back to the lobby.`;
       const el = since != null ? performance.now() - since : performance.now() - d.since;
       if (el < mgr.hostPromptAfterUnavailableMs && mgr.hostTakerConnected()) {
         const left = Math.max(1, Math.ceil((mgr.hostPromptAfterUnavailableMs - el) / 1000));
-        return `${wait} In ${left}s, Player 2 can press ${glyph} to play as Player 1 (the ride ends and you go back to the lobby).`;
+        return `${wait} In ${left}s, Player 2 can ${can} to play as Player 1 (the ride ends and you go back to the lobby).`;
       }
       return wait;   // DONE closed the prompt: reconnect, or Return to Lobby
     }
@@ -3821,12 +3857,24 @@ class Game {
     return `${wait} ${d.takeoverWho} can ${d.takeoverVerb} in ${left}s.`;
   }
 
-  /** Lab #196 · Player 2's confirm button's glyph (A; ✕ on PlayStation), as the host prompt says it. */
-  _p2ConfirmGlyph() {
-    const slot = this.inputP2 && this.inputP2._slot;
-    const c = slot && slot.controller;
-    const fam = c && c.kind !== 'phone' && c.identity ? c.identity.glyphFamily : null;
-    return confirmLabelFor(fam ? [fam] : []);
+  /**
+   * Lab #196 · how co-op Player 2 takes over in the host prompt: its pad's confirm button (A; ✕
+   * on PlayStation), or its phone controller's Become host. Null: Player 2 has no controller
+   * (the keyboard), so the pause keeps its own take-over button.
+   * @returns {{ controller: any, phone: boolean, act: string, acts: string, can: string }|null}
+   */
+  _p2Taker() {
+    const im = this.inputP2;
+    if (!im) return null;
+    const slot = im._slot;
+    if (slotHasController(slot) && !slotIsPhone(slot)) {
+      const c = slot.controller;
+      const g = confirmLabelFor(c && c.identity && c.identity.glyphFamily ? [c.identity.glyphFamily] : []);
+      return { controller: c, phone: false, act: `press ${g}`, acts: `presses ${g}`, can: `press ${g}` };
+    }
+    const e = im.phoneOnly && this.phonePool && this.phonePool.pool ? this.phonePool.pool.entryForInput(im) : null;
+    if (e && e.controller) return { controller: e.controller, phone: true, act: 'tap Become host on your phone', acts: 'taps Become host on their phone', can: 'tap Become host on their phone' };
+    return null;
   }
 
   _endDropPause() {
