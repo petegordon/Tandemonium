@@ -1369,8 +1369,8 @@ export class ControllerManager {
   _hostAfterSlotBound(slot) {
     const p = slot.player;
     if (!p || !this._players.includes(p)) return;
-    // Only the confirm button takes the role (owner, lab #196): a free controller that joins
-    // with any other press joins as usual.
+    // Only the confirm button takes the role (owner, lab #196). During the prompt only the
+    // confirm button binds a free controller (_pressMayJoin), so a press join here is one.
     if (this._hostPrompt && slot.how === 'press' && this.takeHostOnPress && p !== this._host
       && slot.controller && this._confirmPressed(slot.controller)) {
       this._setHost(p, 'prompt', slot.controller);
@@ -1418,6 +1418,22 @@ export class ControllerManager {
     this._hostLeft = false;
     if (this._hostPrompt) this._endHostPrompt('returned');
     return true;
+  }
+
+  /**
+   * May this press bind a new slot? Always, except while a host prompt shows (owner, lab #196):
+   * then only the confirm button joins a free controller (and that join takes the role, with
+   * takeHostOnPress). A trigger, bumper, stick, d-pad, B, Start or gyro does nothing then: no
+   * join, no seat, no refusal.
+   * @param {Controller|null} c  the controller, when core knows it
+   * @param {{buttons?: ArrayLike<{pressed: boolean}>}|null} gp  the frame that pressed
+   */
+  _pressMayJoin(c, gp) {
+    if (!this._hostPrompt) return true;
+    const i = c ? c.confirmButton : 0;
+    if (i == null) return false;
+    const b = gp && gp.buttons ? gp.buttons[i] : null;
+    return !!(b && b.pressed);
   }
 
   /** Is the controller's confirm button (A; ✕ on PlayStation; Nintendo order) down now? */
@@ -3309,6 +3325,8 @@ export class ControllerManager {
       if (unboundAt != null && (now - unboundAt) < this.opts.rebindCooldownMs) continue;
       const heldPress = !!(info && info.bindPress && now - info.onsetAt < this.opts.twinBindHoldMs + 500);
       if (!gamepadHasButtonPress(gp) && !heldPress) continue;
+      // Owner (lab #196): while a host prompt shows, only the confirm button joins.
+      if (!this._pressMayJoin((info && info.unit) || this.controllerForGamepad(gp.index), gp)) continue;
       const unboundSlot = this._freeSlotForPress();
       if (!unboundSlot) break;
       // The press would make a player: every team full → it stays Available.
@@ -3389,6 +3407,8 @@ export class ControllerManager {
       // The cooldown is this controller's (it just left on purpose), not the
       // slot's: it never stops another controller's press binding a free slot.
       if (this._hidDeviceCoolingDown(entry.device, now)) continue;
+      // Owner (lab #196): while a host prompt shows, only the confirm button joins.
+      if (!this._pressMayJoin(unit || null, entry.synthetic || null)) continue;
       const unboundSlot = this._freeSlotForPress();
       if (!unboundSlot) break;
       // The press would make a player: every team full → it stays Available.
