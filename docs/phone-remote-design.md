@@ -24,6 +24,8 @@ Unchanged: the socket path `/pad` with `code`, `role`, `k`; role `host`; `host-r
 `mode`, `cue`, `rekey`, `rekeyed`, `bye`, `room`, `open-room`; the binary frames; the relay's hostname; and every
 stored name (the relay's `hostkey`, `allow:N`, `phone:N`; the phone page's `tandemonium_pad_…` session keys).
 
+Added later without a protocol bump (lab #196, an older page or game ignores them): host → phone `host-offer {on}` (show or hide the page's BECOME HOST button while the game's host prompt is up) and phone → host `become-host` (its tap).
+
 ## 1. What we're building
 
 The game runs on one screen (a laptop, a TV, a Discord Activity window). A

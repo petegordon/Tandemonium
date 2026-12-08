@@ -22,8 +22,9 @@
 //                 controller; Options (its own overlay) may open over it and
 //                 the caller re-focuses with `refocus()` when it closes.
 //
-// Only Player 1's pad drives these: the FocusController handed in is the
-// game's `_overlayFocus` (its input is P1's InputManager).
+// Only the host's pad drives these (lab #196: Player 1's, unless the host is in
+// another place): the FocusController handed in is the game's `_overlayFocus`
+// (its input is Game.menuInput).
 
 /** What the pad can land on inside a sheet. */
 const FOCUSABLE = 'uf-button, button, a[href], input[type="range"], [data-focusable]';

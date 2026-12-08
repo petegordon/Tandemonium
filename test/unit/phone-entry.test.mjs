@@ -86,6 +86,38 @@ test('entry: attach hands over the input and relabels the phone; release gives i
   assert.equal(e.host.label, 'Phone 3');
 });
 
+test('entry (lab #196): moved into Player 1 with Become host (routeTo), the seat it left releasing it changes nothing', () => {
+  const e = new PhoneEntry(3, { makeInput: fakeInput, makePhoneController: fakePhoneController });
+  e.attach('Player 2');
+  const p1 = fakeInput();
+  e.routeTo(p1, 'Player 1');
+  e.release();
+  assert.equal(e.attached, true, 'still Player 1');
+  assert.equal(e.host.input, p1, 'still drives Player 1');
+  assert.equal(e.host.label, 'Player 1');
+  e._unroute();
+  assert.equal(e.host.input, e.input);
+  e.release();
+  assert.equal(e.attached, false, 'once back on its own input, release lets it go as before');
+});
+
+test('entry (lab #196): routed into Player 1, its phone controller in no place any more: it gives Player 1 back', () => {
+  const e = new PhoneEntry(3, { makeInput: fakeInput, makePhoneController: fakePhoneController });
+  assert.equal(e.letGoOfPlace(), false, 'not routed: nothing to give back');
+  e.attach('Player 2');
+  const p1 = fakeInput();
+  e.routeTo(p1, 'Player 1');
+  let place = 'P1';
+  Object.defineProperty(e, 'placeId', { get: () => place });
+  assert.equal(e.letGoOfPlace(), false, 'still bound in P1: keeps it');
+  assert.equal(e.host.input, p1);
+  place = null;
+  assert.equal(e.letGoOfPlace(), true);
+  assert.equal(e.host.input, e.input, 'its own input again (does not drive Player 1)');
+  assert.equal(e.attached, false, 'a free phone (a join candidate)');
+  assert.equal(e.host.label, 'Phone 3');
+});
+
 test('pool: offering opens every free phone number at once, behind ONE join link that stays put', async () => {
   const { p } = pool();
   const first = p.setOffering(true);

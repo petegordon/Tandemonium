@@ -105,6 +105,10 @@ export class PhoneControllerHost {
     /** @type {PhonePadHost} */
     this.room = /** @type {any} */ (room);
     this.input = input;
+    /** Lab #196 · the "Become host" button is offered (setHostOffer), and what its tap does. */
+    this._hostOffer = false;
+    /** @type {(() => void)|null} */
+    this.onBecomeHost = null;
     /** Which of the room's phone controllers this is, 1..4: `phoneController` on the wire. */
     this.number = number;
     /** #562: one that uses the join link (2..4) registers the room's shared join QR while it is free. */
@@ -378,7 +382,23 @@ export class PhoneControllerHost {
       this._keyAcked();
     } else if (msg.type === 'open-room') {
       this.room._openRoomFor(this);
+    } else if (msg.type === 'become-host') {
+      // Lab #196 · the phone's "Become host" button (shown while the game's host prompt is up).
+      if (this._hostOffer && this.onBecomeHost) this.onBecomeHost();
     }
+  }
+
+  /**
+   * Lab #196 · offer (or stop offering) the phone a "Become host" button: the game's host
+   * prompt is up and this phone could take the role. Sent again whenever the phone (re)greets.
+   * Additive message ({type:'host-offer', on}); an older phone page ignores it.
+   * @param {boolean} on
+   */
+  setHostOffer(on) {
+    const next = !!on;
+    if (next === !!this._hostOffer) return;
+    this._hostOffer = next;
+    if (this._phoneHere) this.sendToPhoneController({ type: 'host-offer', on: next });
   }
 
   /** @param {import('./pad-protocol.js').PadFrame} f */
@@ -464,6 +484,7 @@ export class PhoneControllerHost {
     const msg = { type: 'phone-controller-label', phoneController: this.number, label, color: playerColor(label) };   // #848
     if (this.note) /** @type {any} */ (msg).note = this.note;
     this.sendToPhoneController(msg);
+    if (this._hostOffer) this.sendToPhoneController({ type: 'host-offer', on: true });   // lab #196
   }
 
   /** #562 · change what the phone shows as its player (e.g. once it takes a seat on a bike). @param {string} label */

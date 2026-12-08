@@ -364,15 +364,23 @@ console.log('after the race: Player 1 picks a controller up');
   check(lab.limits.join() === '1,2' && JSON.stringify(lab.slots) === '["P2","P3"]', 'VS-01c back in the lobby: one team of two, and both joiners kept their slots', lab);
   check(JSON.stringify(lab.teams) === '[["P2"],["P3"]]', 'VS-01c the one team holds one joiner and keeps a place for Player 1; the other stays on team 2', lab);
   // (a) a press on a free controller is Player 1's, in place P1
-  await pads.tap(0, 'LB', 200);
+  // Lab #196 (owner): Player 1 left, so the "left" prompt is up: only the confirm button joins.
+  await pads.tap(0, 'A', 200);
   await page.waitForFunction(() => window.__controllerManager.playerControllerSlots.some((s) => s.id === 'P1'), { timeout: 8000 }).catch(() => {});
   lab = await labTeams();
   const p1Pad = await page.evaluate(() => ({ index: window._game.input.gamepadIndex, connected: window._game.input.gamepadConnected }));
   check(lab.slots.includes('P1') && p1Pad.index === 0 && p1Pad.connected, 'VS-01c (a) a press on a free controller binds it for Player 1 in place P1', { lab, p1Pad });
   check(JSON.stringify(lab.teams[0]) === '["P1","P2"]', 'VS-01c Player 1 is first on the one team, with the joiner it kept', lab);
-  // (b) the lobby's forced bind of place P1 (the local second player's detection runs it)
+  // (b) the lobby's forced bind of place P1 (the local second player's detection runs it).
+  // Lab #196 (owner): Player 1 (the host) leaving shows the "left" prompt, and taking Player 1
+  // then is explicit: the forced bind waits; the free controller's A takes the host and P1.
   await page.evaluate(() => { const m = window.__controllerManager; m.unbindPlayerControllerSlot(m.playerControllerSlots.find((s) => s.id === 'P1'), { reason: 'game' }); });
   await sleep(300);
+  const waits = await page.evaluate(() => { const m = window.__controllerManager; window._game.lobby._detectLocalP2State(); return { prompt: m.hostPrompt && m.hostPrompt.reason, p1: m.playerControllerSlots.some((s) => s.id === 'P1') }; });
+  check(waits.prompt === 'left' && !waits.p1, 'VS-01c (b) Player 1 left: the "left" prompt, and the forced bind of place P1 waits (lab #196: taking it is explicit)', waits);
+  await pads.tap(0, 'A', 200);
+  await page.waitForFunction(() => window.__controllerManager.playerControllerSlots.some((s) => s.id === 'P1'), { timeout: 8000 }).catch(() => {});
+  await sleep(600);
   const forced = await page.evaluate(() => {
     const l = window._game.lobby, m = window.__controllerManager;
     const st = l._detectLocalP2State();
@@ -381,7 +389,7 @@ console.log('after the race: Player 1 picks a controller up');
     return { p1: p1 ? p1.gamepadIndex : null, kept: kept ? { place: kept.id, pad: kept.gamepadIndex } : null,
       second: st ? { available: st.available, pad: st.gpIndex ?? null, via: st.via || null } : null };
   });
-  check(forced.p1 === 0, 'VS-01c (b) the forced bind puts the free controller in place P1', forced);
+  check(forced.p1 === 0, 'VS-01c (b) the free controller’s A puts it in place P1', forced);
   // (c) the joiner kept on the team is the controller offered as the local second player
   check(forced.second && forced.second.available && forced.kept && forced.kept.place === 'P2' && forced.second.pad === forced.kept.pad, 'VS-01c (c) the joiner kept on the one team (place P2) is the controller offered as the local second player', forced);
   lab = await labTeams();

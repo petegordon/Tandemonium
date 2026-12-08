@@ -143,6 +143,27 @@ for (const who of ['p2', 'p1']) {
     await pads.unplug(idx);
     await sleep(1200);
   }
+  if (who === 'p1') {
+    // Lab #196 review · ONE path: with Player 2 on a pad the host prompt is the take-over. The
+    // pause offers no "Player 2: take over"; it and the card say Player 2's A plays as Player 1
+    // and ends the ride to the lobby.
+    check(/In [0-9]+s, Player 2 can press (A|✕) to play as Player 1 [(]the ride ends and you go back to the lobby[)]/.test(o.sub), 'local p1: the pause says Player 2 can press A / ✕ to play as Player 1 once the prompt shows', o.sub);
+    await sleep(10000);
+    o = await overlay(page);
+    const card = await page.evaluate(() => ({ open: document.getElementById('host-prompt-panel').classList.contains('open'), text: document.getElementById('hpp-status').textContent }));
+    check(!o.alone && /Player 2: press (A|✕) to play as Player 1. The ride ends and you go back to the lobby./.test(o.sub) && card.open && /Player 2 presses (A|✕) to play as Player 1 [(]the ride ends and you go back to the lobby[)]/.test(card.text), 'local p1: at 10 s the host prompt is the take-over; pause and card say the same; no separate take-over button', { ...o, card });
+    await h.shot(page, 'local-p1-host-prompt');
+    await skipWait(page);
+    await sleep(800);
+    o = await overlay(page);
+    check(!o.alone, 'local p1: still no "Player 2: take over" after 20 s', o);
+    await pads.tap(p2, 'A', 200);
+    await sleep(2500);
+    const end = await page.evaluate(() => { const m = window.__controllerManager; const s1 = m.playerControllerSlots.find((x) => x.id === 'P1'); return { state: window._game.state, p1Pad: s1 ? s1.gamepadIndex : null, host: !!(m.host && s1 && m.host === s1.player) }; });
+    check(end.state === 'lobby' && end.p1Pad === p2 && end.host, 'local p1: Player 2’s confirm plays as Player 1 (the host) and the ride ends to the lobby', end);
+    await page.close();
+    continue;
+  }
   await skipWait(page);
   await sleep(800);
   o = await overlay(page);

@@ -33,6 +33,7 @@ import { GOOSE_OUTFITS } from './goose-outfits.js';
 import { colourwaysFor } from './goose-colourways.js';
 import { applyPlayerLed, findMe } from './player-led.js';
 import qrcode from '../shared/ui/third_party/qrcode-generator.js';
+import { hostSlot } from './host-input.js';   // lab #196
 
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
@@ -385,13 +386,21 @@ export class DressingRoom {
     return colourwaysFor(look.outfit).map((w) => `<button class="opt-btn${w.key === cur ? ' active' : ''}" data-pick="colourway" data-val="${esc(w.key)}">${esc(w.label)}</button>`).join('');
   }
 
+  /** Lab #196 · is this the host's card? Player 1's when the host is in place P1 (or there is none). */
+  _hostCard(c) {
+    const s = hostSlot(this._mgr);
+    if (!s || s.id === 'P1') return c.n === 1;
+    return !!(c.player && c.player.input && c.player.input.slotId === s.id);
+  }
+
   /** The card's own focusables (+ BACK TO SEATS when it shows), focus on `initial`. */
   _items(c) {
     const shown = (b) => b.getBoundingClientRect().width > 0 && !b.disabled;
     const own = [...c.el.querySelectorAll('button')].filter(shown);
-    // Only Player 1's pad navigates into the Buzz strip (down past the card's last row lands on
-    // P1's chip, up returns to the card); every other pad's scope never includes it.
-    if (c.n === 1 && this._buzzEl) own.push(...[...this._buzzEl.querySelectorAll('button[data-buzz]')].filter(shown));
+    // Only the host's pad (Player 1's, unless the host is in another place, lab #196) navigates
+    // into the Buzz strip (down past the card's last row lands on its chip, up returns to the
+    // card); every other pad's scope never includes it.
+    if (this._hostCard(c) && this._buzzEl) own.push(...[...this._buzzEl.querySelectorAll('button[data-buzz]')].filter(shown));
     if (!this.anyEditing() && this._backBtn && shown(this._backBtn)) own.push(this._backBtn);
     return own;
   }
