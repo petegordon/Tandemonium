@@ -347,6 +347,21 @@ class Game {
     // drives the menus. What the host's last controller was, and where: the host prompt after the
     // host left says it (the lab sends this event before it removes the host).
     this._lastHost = { kind: 'controller', place: 'P1' };
+    // Lab #196 final check · a phone routed into Player 1 (Become host) whose place another
+    // controller took gives Player 1 back (after the lab has finished: a refused move binds the
+    // phone again at once).
+    this.controllerManager.on('player-controller-slot-unbound', () => {
+      if (this._phoneLetGoQueued) return;
+      this._phoneLetGoQueued = true;
+      queueMicrotask(() => {
+        this._phoneLetGoQueued = false;
+        const pool = this.phonePool && this.phonePool.pool;
+        if (!pool) return;
+        let any = false;
+        for (const e of pool.entries.values()) if (e.letGoOfPlace && e.letGoOfPlace()) { any = true; console.log(`[host] ${e.identity.name} gave Player 1 back (another controller took it)`); }
+        if (any) pool._changed();
+      });
+    });
     this.controllerManager.on('player-controller-slot-unbound', ({ slot }) => {
       if (slot.player && slot.player === this.controllerManager.host) this._lastHost = { kind: slotIsPhone({ exists: true, controller: slot.controller }) ? 'phone' : 'controller', place: slot.id };
     });
@@ -1008,7 +1023,13 @@ class Game {
       const st = this._hostPrompt;
       if (!mgr.hostPrompt || !st || st.taken || st.pendingTake || mgr.playerControllerSlotOf(c)) return;
       const p = mgr.takeHostWithController(c);
-      console.log(`[host] Versus screen: ${c.name || 'a controller'}'s confirm ${p ? 'took the host' : 'found no place'}`);
+      console.log(`[host] Versus screen: ${c.name || 'a controller'}'s confirm ${p ? 'took the host' : 'found no free place: it moves into Player 1'}`);
+      // Every place taken (four seated): it cannot join first, so it moves straight into Player 1
+      // (the kept slot there goes), as the prompt invites.
+      if (!p && this._hostTargetPlace() === 'P1') {
+        this._takePlayerOne(c);
+        if (st.taken === c && mgr.hostPrompt) mgr.dismissHostPrompt();
+      }
     };
     // Lab #196 · the lobby's menus (its FocusControllers and pad poll) follow the host's controller.
     this.lobby.setMenuInput(this.menuInput);
@@ -3243,6 +3264,7 @@ class Game {
     if (!st || st.taken || !c) return;
     const from = mgr.playerControllerSlotOf(c);
     const fromId = from ? from.id : null;
+    const fromPlayer = from ? from.player : null;
     if (fromId === 'P1') return;
     if (fromId && this._versusRiding(fromId)) return;
     // #909 review · only an active co-op ride (counting down, riding or paused) ends; on the
@@ -3274,6 +3296,11 @@ class Game {
     // The controller that took the role leads from Player 1 (the lab already made P1's new
     // player the host when it joined; this only makes sure).
     if (mgr.host !== slot.player) onBind(() => mgr.setHost(slot.player));
+    // Lab #196 final check · the player it left behind has no controller now. Where the lab keeps
+    // such players (the Versus screen) it would hold a team place: it goes.
+    if (fromPlayer && fromPlayer !== slot.player && !fromPlayer.playerControllerSlots.length && mgr.players.includes(fromPlayer)) {
+      onBind(() => mgr.removePlayer(fromPlayer, { reason: 'game', cooldown: false }));
+    }
     // Whoever the lobby seated with the place it left gets up: that seat is empty now.
     if (fromId) this._emptySeatOf(fromId, c);
     st.taken = c;
@@ -3867,13 +3894,13 @@ class Game {
     const im = this.inputP2;
     if (!im) return null;
     const slot = im._slot;
-    if (slotHasController(slot) && !slotIsPhone(slot)) {
+    if (slotHasController(slot) && !slotIsPhone(slot) && slot.controller.available) {
       const c = slot.controller;
       const g = confirmLabelFor(c && c.identity && c.identity.glyphFamily ? [c.identity.glyphFamily] : []);
       return { controller: c, phone: false, act: `press ${g}`, acts: `presses ${g}`, can: `press ${g}` };
     }
     const e = im.phoneOnly && this.phonePool && this.phonePool.pool ? this.phonePool.pool.entryForInput(im) : null;
-    if (e && e.controller) return { controller: e.controller, phone: true, act: 'tap Become host on your phone', acts: 'taps Become host on their phone', can: 'tap Become host on their phone' };
+    if (e && e.controller && e.controller.available) return { controller: e.controller, phone: true, act: 'tap Become host on your phone', acts: 'taps Become host on their phone', can: 'tap Become host on their phone' };
     return null;
   }
 

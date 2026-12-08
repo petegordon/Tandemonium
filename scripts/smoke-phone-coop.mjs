@@ -21,7 +21,9 @@
 //          joins as the next player (Phone 2, an Available phone controller)
 //          instead of sharing Player 1: it does not pedal Player 1. Phones as
 //          Player 2..4 on the co-op and versus screens: smoke:phone-multi.
-//   MC-15d lab #196 · a phone controller's Become host: it is the host and Player 1.
+//   MC-15d lab #196 · a phone controller's Become host: it is the host and Player 1. When it
+//          drops and a pad's A takes Player 1, it gives Player 1 back: back, it is a free
+//          phone (a join candidate, its own name) and does not pedal Player 1.
 //   MC-15e lab #196 · co-op ride, a phone as Player 2: one take-over path (Become host;
 //          no separate take-over button); its tap ends the ride to the lobby as a pad's
 //          confirm does, the phone is Player 1 and pedals it, Player 2's seat is empty.
@@ -545,6 +547,34 @@ try {
     for (const t1 = Date.now(); Date.now() - t1 < 4000 && !pedals;) { pedals = await pg.evaluate(() => window._game.input.isPressed('ArrowLeft')); if (!pedals) await sleep(150); }
     await phone2.mouse.up();
     check(pedals === true, 'MC-15d: the second phone pedals Player 1 now', pedals);
+    // Final check · that phone drops in turn; a pad's confirm takes Player 1: the phone gives
+    // Player 1 back (it is a free phone again, a join candidate, and does not drive Player 1).
+    const dropPhone2 = async (g, ph2) => {
+      await ph2.evaluate(() => { window.__pad.ws.onclose = null; window.__pad.ws.close(); window.__pad.ws = null; });
+      await g.waitForFunction(() => { const e = window.__phonePool.pool.entries.get(2); return !!e && !(e.controller && e.controller.available); }, { timeout: 15000 }).catch(() => {});
+      return Date.now();
+    };
+    const t1 = await dropPhone2(pg, phone2);
+    await pg.waitForFunction(() => !!window.__controllerManager.hostPrompt, { timeout: Math.max(500, 13000 - (Date.now() - t1)) }).catch(() => {});
+    await sleep(400);
+    await wakePad(pg, 'xbox');
+    await sleep(1500);
+    const gave = await pg.evaluate(() => {
+      const e = window.__phonePool.pool.entries.get(2);
+      return { attached: !!e?.attached, ownInput: !!e && e.host.input === e.input, label: e?.host?.label || null };
+    });
+    check(JSON.stringify(await placesOf(pg)) === JSON.stringify(['P1:gamepad']) && !gave.attached && gave.ownInput && gave.label === 'Phone 2',
+      'MC-15d: dropped, a pad’s A takes Player 1: the phone gives Player 1 back (its own input and name again)', { places: await placesOf(pg), ...gave });
+    await phone2.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await pg.waitForFunction(() => !!window.__phonePool.pool.entries.get(2)?.present, { timeout: 20000 }).catch(() => {});
+    await sleep(800);
+    const back = await pg.evaluate(() => ({ present: !!window.__phonePool.pool.entries.get(2)?.present,
+      candidate: window.__phonePool.pool.presentableEntries().some((x) => x.n === 2), label: window.__phonePool.pool.entries.get(2)?.host?.label || null }));
+    await phone2.mouse.move(150, 250); await phone2.mouse.down();
+    let drives = false;
+    for (const t2 = Date.now(); Date.now() - t2 < 2500 && !drives;) { drives = await pg.evaluate(() => window._game.input.isPressed('ArrowLeft')); if (!drives) await sleep(150); }
+    await phone2.mouse.up();
+    check(back.present && back.candidate && back.label === 'Phone 2' && !drives, 'MC-15d: the phone back: a free phone that can join (not “Player 1”), and it does not pedal Player 1', { ...back, drives });
     await phone2.close();
     await pg.close();
   }

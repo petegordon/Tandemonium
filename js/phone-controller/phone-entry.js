@@ -265,6 +265,20 @@ export class PhoneEntry {
     if (s) mgr.unbindPlayerControllerSlot(s, { reason: 'game', cooldown: false });
   }
 
+  /**
+   * Lab #196 · routed into Player 1 (Become host) but its phone controller is in no place any
+   * more (another controller took Player 1): it gives Player 1 back and is a free phone again
+   * (its own input, its own name, a join candidate). Returns true if it let go.
+   */
+  letGoOfPlace() {
+    if (!this._routed) return false;
+    if (this.placeId) return false;
+    this._unroute();
+    this.attached = false;
+    this.host.setLabel(this.identity.name);
+    return true;
+  }
+
   /** #908 · no phone joined as this phone controller any more: its lab controller goes. */
   _dropController() {
     if (this.controller && this.manager) this.manager.removePhoneController(this.controller);

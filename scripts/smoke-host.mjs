@@ -287,9 +287,41 @@ console.log('versus screen');
   await pads.tap(c, 'A', 200);
   await sleep(1500);
   s = await state(page);
-  const after = await page.evaluate(() => ({ seats: window._game.lobby._versusPlayers.length, step: window._game.lobby._currentStep === window._game.lobby.versusStep }));
-  check(s.hostPlace === 'P1' && s.p1 && s.p1.index === c && s.p1.available && s.p2 && s.p2.index === b && !s.labPrompt && !s.panel && after.seats === 2 && after.step,
-    'versus screen: its ✕ joins, takes the host and Player 1 (Player 1’s seat rides on with it); Player 2 stays', { ...s, ...after });
+  const after = await page.evaluate(() => ({ seats: window._game.lobby._versusPlayers.length, step: window._game.lobby._currentStep === window._game.lobby.versusStep, players: window.__controllerManager.players.length }));
+  check(s.hostPlace === 'P1' && s.p1 && s.p1.index === c && s.p1.available && s.p2 && s.p2.index === b && !s.labPrompt && !s.panel && after.seats === 2 && after.step && after.players === 2,
+    'versus screen: its ✕ joins, takes the host and Player 1 (Player 1’s seat rides on with it); Player 2 stays; no player is left behind without a controller', { ...s, ...after });
+  await page.close();
+}
+
+// ── versus screen, four seated (lab #196 final check): no free place to join, a spare pad's
+//    confirm still takes Player 1 as the prompt invites ──
+console.log('versus screen, four seated');
+{
+  const { page, pads } = await open([], { width: 1600, height: 900 });
+  await clickId(page, 'btn-together');
+  await sleep(800);
+  await clickId(page, 'btn-versus');
+  await page.waitForFunction(() => window._game.lobby._currentStep === window._game.lobby.versusStep, { timeout: 20000 });
+  await sleep(600);
+  const join = async (model) => { const n = await pads.plug(model); await sleep(500); await pads.tap(n, 'A', 200); await sleep(500); return n; };
+  const a = await join('xbox');
+  const b = await join('dualsense');
+  await join('ds4');
+  await join('xbox');
+  const four = await page.evaluate(() => ({ seats: window._game.lobby._versusPlayers.length, players: window.__controllerManager.players.length }));
+  check(four.seats === 4 && four.players === 4, 'versus screen, four seated: (setup) four pads seated', four);
+  await pads.unplug(a);
+  await sleep(10600);
+  let s = await state(page);
+  check(s.labPrompt === 'unavailable' && s.panel && /on another controller to play as Player 1/.test(s.text), 'versus screen, four seated: the prompt invites another controller', s);
+  const c = await pads.plug('dualsense');
+  await sleep(600);
+  await pads.tap(c, 'A', 200);
+  await sleep(1500);
+  s = await state(page);
+  const after = await page.evaluate(() => ({ seats: window._game.lobby._versusPlayers.length, players: window.__controllerManager.players.length }));
+  check(s.hostPlace === 'P1' && s.p1 && s.p1.index === c && s.p1.available && s.p2 && s.p2.index === b && !s.labPrompt && !s.panel && after.seats === 4 && after.players === 4,
+    'versus screen, four seated: a spare pad’s confirm takes the host and Player 1 (the kept slot there goes); the other riders stay', { ...s, ...after });
   await page.close();
 }
 
