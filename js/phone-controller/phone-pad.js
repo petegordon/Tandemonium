@@ -62,6 +62,8 @@ const state = {
   link: /** @type {ReturnType<typeof parsePadLink>} */ (null),
   relay: DEFAULT_PAD_RELAY,
   ws: /** @type {WebSocket|null} */ (null),
+  /** Lab #196 · the game offers this phone the host (its Become host button shows). */
+  hostOffer: false,
   retry: 0,
   hostHere: false,
   closedForGood: false,
@@ -471,6 +473,8 @@ function connect() {
       try { ws.close(1000, 'bye'); } catch { /* closed */ }
     }
     else if (m.type === 'cue' && CUES[m.cue]) { state.lastCue = m.cue; CUES[m.cue](); }
+    // Lab #196 · the game's host prompt is up: show "Become host" (a tap sends become-host).
+    else if (m.type === 'host-offer') { state.hostOffer = !!m.on; $('host-offer')?.classList.toggle('on', state.hostOffer); document.body.classList.toggle('host-offer', state.hostOffer); }
   };
   ws.onclose = (ev) => {
     clearTimeout(openTimer);
@@ -575,6 +579,16 @@ async function requestWakeLock() {
 function showScreen(name) {
   for (const el of document.querySelectorAll('.screen')) el.classList.toggle('on', el.id === 'screen-' + name);
 }
+
+// Lab #196 · "Become host": the game makes this phone's player the host (and Player 1).
+$('host-offer')?.addEventListener('click', () => {
+  const ws = state.ws;
+  if (!state.hostOffer || !ws || ws.readyState !== 1) return;
+  try { ws.send(JSON.stringify({ type: 'become-host' })); } catch { /* closed */ }
+  state.hostOffer = false;
+  $('host-offer').classList.remove('on');
+  document.body.classList.remove('host-offer');
+});
 
 function setStatus(text, ok = false) {
   const el = $('status');

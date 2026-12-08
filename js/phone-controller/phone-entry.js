@@ -89,6 +89,9 @@ export function resetPhoneSynthetic(gp) {
  * @property {(label: string) => void} setLabel
  * @property {string|null} link
  * @property {string} status
+ * @property {any} [input]  the InputManager its phone drives (lab #196: routeTo moves it)
+ * @property {(on: boolean) => void} [setHostOffer]  lab #196 · Become host on the phone
+ * @property {(() => void)|null} [onBecomeHost]
  */
 
 export class PhoneEntry {
@@ -123,6 +126,8 @@ export class PhoneEntry {
     this.manager = manager || null;
     /** @type {any} */
     this.controller = null;
+    /** Lab #196 · routed into another place's InputManager (routeTo). */
+    this._routed = false;
     this.host = makePhoneController(n, {
       input: this.input,
       label: this.identity.name,
@@ -147,6 +152,7 @@ export class PhoneEntry {
 
   /** #848 · no phone here any more: put this phone controller back on the shared QR. */
   reoffer() {
+    this._unroute();
     this._dropController();
     this.everJoined = false;
     this.present = false;
@@ -216,6 +222,31 @@ export class PhoneEntry {
     return this.input;
   }
 
+  /**
+   * Lab #196 · this phone tapped Become host and moved into a place whose InputManager is the
+   * game's own (Player 1's): its tilt, pedals and menu pad drive that input from now on, until
+   * it is reoffered or let go (the seat it left releasing it changes nothing: see release).
+   * @param {any} input  the place's InputManager @param {string} [label]
+   */
+  routeTo(input, label) {
+    if (!input || this.host.input === input) return;
+    this._unroute();
+    this.host.input = input;
+    this._routed = true;
+    this.attached = true;
+    if (label) this.host.setLabel(label);
+  }
+
+  /** Lab #196 · back to its own InputManager. */
+  _unroute() {
+    this._routed = false;
+    const was = this.host.input;
+    if (was && was !== this.input) {
+      try { was.detachPhone?.(); } catch { /* gone */ }
+      this.host.input = this.input;
+    }
+  }
+
   /** #908 · the place its phone controller is bound in, or null. */
   get placeId() {
     const s = this.manager && this.controller ? this.manager.playerControllerSlotOf(this.controller) : null;
@@ -224,11 +255,28 @@ export class PhoneEntry {
 
   /** The seat gave the phone back: it's a free controller again. */
   release() {
+    // Lab #196 · it moved into Player 1 (Become host): the seat it left gives nothing back; it
+    // stays Player 1's (its slot and the routing stay).
+    if (this._routed) return;
     this.attached = false;
     this.host.setLabel(this.identity.name);
     const mgr = this.manager;
     const s = mgr && this.controller ? mgr.playerControllerSlotOf(this.controller) : null;
     if (s) mgr.unbindPlayerControllerSlot(s, { reason: 'game', cooldown: false });
+  }
+
+  /**
+   * Lab #196 · routed into Player 1 (Become host) but its phone controller is in no place any
+   * more (another controller took Player 1): it gives Player 1 back and is a free phone again
+   * (its own input, its own name, a join candidate). Returns true if it let go.
+   */
+  letGoOfPlace() {
+    if (!this._routed) return false;
+    if (this.placeId) return false;
+    this._unroute();
+    this.attached = false;
+    this.host.setLabel(this.identity.name);
+    return true;
   }
 
   /** #908 · no phone joined as this phone controller any more: its lab controller goes. */
@@ -239,6 +287,7 @@ export class PhoneEntry {
 
   /** Let the phone go for good (its phone controller in the pad room closes). */
   destroy() {
+    this._unroute();
     this._dropController();
     this.attached = false;
     this.present = false;

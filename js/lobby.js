@@ -182,6 +182,9 @@ export class Lobby {
     this.onLocalReady = onLocalReady;
     this.onVersusReady = onVersusReady;
     this.input = input; // P1 InputManager (slot-bound via ControllerManager)
+    // Lab #196 · what the menus read: the host's controller (Game.menuInput, set by setMenuInput).
+    // Player 1's input until then, and whenever the host is Player 1 (nearly always).
+    this.menuInput = input;
     this.controllerManager = controllerManager; // shared with Game
     // Teams live in the lab (controller-core 0.12, lab #176): see _beginVersusTeams.
     this._versusLab = false;
@@ -598,7 +601,7 @@ export class Lobby {
     let attempts = 0;
     const pollForPad = () => {
       // #908 · a phone controller's slot takes place P1 too, here or kept while it is away.
-      if (slotIn(this.controllerManager, 'P1')) return;
+      if (slotIn(this.controllerManager, 'P1') || this.controllerManager.hostPrompt) return;   // lab #196: explicit during the prompt
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
       const claimed = bindFirstAvailableGamepadIn(this.controllerManager, 'P1', pads);
       if (claimed) return;
@@ -2001,7 +2004,7 @@ export class Lobby {
   _refreshTouristFocus(reset) {
     if (this._currentStep !== this.touristStep) return;
     this._syncTouristOsk();
-    if (!this.input || !this.input.gamepadConnected) return;
+    if (!this.menuInput || !this.menuInput.gamepadConnected) return;
     const items = this._touristFocusables();
     this._wireTouristNav();
     this._modeColumns[1] = items;
@@ -2649,7 +2652,7 @@ export class Lobby {
       // Refresh items (new cards) while PRESERVING the current focus — don't
       // reset to the step default, which would jump focus off a toggle the
       // user just pressed (e.g. ALL/gyro rebuilds the cards). (#318)
-      if (this.input && this.input.gamepadConnected) {
+      if (this.menuInput && this.menuInput.gamepadConnected) {
         this._stepFocus.refreshSpatial(this._stepNavItems());
       }
     }
@@ -5165,8 +5168,8 @@ export class Lobby {
       this._fixedBackBtn.style.visibility = 'hidden';
       // Re-prime edge-detect flags so a held button from connection
       // doesn't immediately fire a click in _pollGamepadNav.
-      if (this.input && this.input.gamepadConnected) {
-        const gp = this.input.getGamepadState();
+      if (this.menuInput && this.menuInput.gamepadConnected) {
+        const gp = this.menuInput.getGamepadState();
         if (gp) {
           const btns = this._gpButtons(gp);
           this._gpPrevA = btns.a;
@@ -5477,10 +5480,11 @@ export class Lobby {
       (this._currentStep === this.hostStep || this._currentStep === this.levelStep));
   }
 
-  /** Any button or stick on Player 1's pad moved this frame (F: this player is active). */
+  /** Any button or stick on the host's pad moved this frame (F: this player is active; lab #196: the host's). */
   _padActive() {
     try {
-      const gp = this.input && this.input.gamepadConnected && this.input.getGamepadState();
+      const mi = this.menuInput || this.input;
+      const gp = mi && mi.gamepadConnected && mi.getGamepadState();
       if (!gp) return false;
       return gp.buttons.some((b) => b && b.pressed) || gp.axes.some((v) => Math.abs(v) > 0.5);
     } catch (e) { return false; }
@@ -6738,7 +6742,8 @@ export class Lobby {
     // auto-claims on user input), and pressing A on what the UI labels
     // "P2" would end up claiming P1 instead. See #204 repro.
     // #908 · never while a phone controller holds place P1 (bindIn refuses a taken place too).
-    if (this.input && this.input.gamepadIndex === null && !this.input.phoneSlot && this.controllerManager) {
+    // Lab #196 · never while the host prompt is up: taking Player 1 then is explicit (A / ✕).
+    if (this.input && this.input.gamepadIndex === null && !this.input.phoneSlot && this.controllerManager && !this.controllerManager.hostPrompt) {
       bindFirstAvailableGamepadIn(this.controllerManager, 'P1', gamepads);
     }
 
@@ -7361,7 +7366,7 @@ export class Lobby {
     // auto-claim (pads plugged in pre-launch never fire gamepadconnected;
     // same rationale as _detectLocalP2State's forced claim).
     // #908 · never while a phone controller holds place P1 (bindIn refuses a taken place too).
-    if (this.input && this.input.gamepadIndex === null && !this.input.phoneSlot && this.controllerManager) {
+    if (this.input && this.input.gamepadIndex === null && !this.input.phoneSlot && this.controllerManager && !this.controllerManager.hostPrompt) {   // lab #196
       const pads = (navigator.getGamepads ? navigator.getGamepads() : []) || [];
       bindFirstAvailableGamepadIn(this.controllerManager, 'P1', pads);
     }
@@ -7603,6 +7608,19 @@ export class Lobby {
         const gp = c.pollGp;
         if (!gp || !gp.buttons) continue;
         const prev = this._versusPrevButtons.get(c.key) || { a: false, left: false, right: false };
+        // Lab #196 · while the host prompt is up this screen seats nobody (seatHold) and the lab binds
+        // no slot on a press here (bindPlayerControllerSlotOnPress is off): a free controller's
+        // confirm button (A; ✕; Nintendo order) takes the host through the game instead.
+        if (this.seatHold && this.seatHold() && this.onHostConfirm && c.kind !== 'phone') {
+          const mgr = this.controllerManager;
+          const ctl = c.unit || (mgr && c.gpIndex != null ? mgr.controllerForGamepad(c.gpIndex) : null);
+          const ci = ctl && ctl.confirmButton != null ? ctl.confirmButton : 0;
+          const ok = !!(gp.buttons[ci] && gp.buttons[ci].pressed);
+          if (ok && !prev.a && ctl) this.onHostConfirm(ctl);
+          prev.a = ok;
+          this._versusPrevButtons.set(c.key, prev);
+          continue;
+        }
         const a = !!(gp.buttons[0] && gp.buttons[0].pressed);
         if (a && !prev.a) {
           // _versusJoinCandidate enforces seats itself — including the
@@ -7771,16 +7789,16 @@ export class Lobby {
           const pollGp = u.frame(pads);
           if (gp) {
             // The join claims the pad and the manager attaches this WebHID source.
-            out.push({ kind: 'gamepad', key: 'gp:' + gp.index, gpIndex: gp.index, gp, device: u.entry.device, name: prettyHidName(u.entry.device), pollGp });
+            out.push({ kind: 'gamepad', key: 'gp:' + gp.index, gpIndex: gp.index, gp, device: u.entry.device, name: prettyHidName(u.entry.device), pollGp, unit: u });
           } else {
-            out.push({ kind: 'hid', key: 'hid:' + this._deviceKeyId(u.entry.device), device: u.entry.device, name: prettyHidName(u.entry.device), pollGp });
+            out.push({ kind: 'hid', key: 'hid:' + this._deviceKeyId(u.entry.device), device: u.entry.device, name: prettyHidName(u.entry.device), pollGp, unit: u });
           }
           continue;
         }
         if (!gp || ownedIndices.has(gp.index)) continue;
         // Gamepad API pads. A controller Steam has captured and we can't read
         // over WebHID arrives here too, as Steam's virtual XInput pad.
-        out.push({ kind: 'gamepad', key: 'gp:' + gp.index, gpIndex: gp.index, gp, name: this._prettyGamepadName(gp.id), pollGp: gp });
+        out.push({ kind: 'gamepad', key: 'gp:' + gp.index, gpIndex: gp.index, gp, name: this._prettyGamepadName(gp.id), pollGp: gp, unit: u });
       }
     } else {
       for (const gp of pads) {
@@ -8611,8 +8629,8 @@ export class Lobby {
     this._gpPrevRight = false;
     this._gpPrevLB = false;
     this._gpPrevRB = false;
-    if (this.input && this.input.gamepadConnected) {
-      const gp = this.input.getGamepadState();
+    if (this.menuInput && this.menuInput.gamepadConnected) {
+      const gp = this.menuInput.getGamepadState();
       if (gp) {
         this._gpPrevUp = (gp.buttons[12] && gp.buttons[12].pressed) || gp.axes[1] < -0.5;
         this._gpPrevDown = (gp.buttons[13] && gp.buttons[13].pressed) || gp.axes[1] > 0.5;
@@ -8763,6 +8781,17 @@ export class Lobby {
    * — up/down/left/right move to the nearest on-screen focusable, A confirms,
    * B backs out). (#318)
    */
+  /**
+   * Lab #196 · the menus follow the host's controller: the step and modal FocusControllers and
+   * the pad poll read `input` (Game.menuInput) in place of Player 1's InputManager.
+   * @param {any} input
+   */
+  setMenuInput(input) {
+    this.menuInput = input || this.input;
+    if (this._stepFocus) this._stepFocus.input = this.menuInput;
+    if (this._modalFocus) this._modalFocus.input = this.menuInput;
+  }
+
   _pollGamepadNav() {
     // Bar label / glyph family / an open Controls sheet: a few times a second is plenty.
     const nowSync = performance.now();
@@ -8788,7 +8817,9 @@ export class Lobby {
     // Player 1 is on a pad: the host join monitor does not tick on after the seat fills).
     if (this._currentStep === this.hostStep) this._pollSeatedP2Wardrobe();
 
-    if (!this.input || !this.input.gamepadConnected) return;
+    // Lab #196 · only the host's controller drives the menus (Player 1's, unless the host is elsewhere).
+    const menu = this.menuInput || this.input;
+    if (!menu || !menu.gamepadConnected) return;
 
     // ...or while the phone QR panel is on top (it takes B / Start itself);
     // the next frame here re-primes, so the closing press isn't reused.
@@ -8805,7 +8836,7 @@ export class Lobby {
       this._showSpinners(true);
     }
 
-    const gp = this.input.getGamepadState();
+    const gp = menu.getGamepadState();
     if (!gp) return;
 
     // D-pad up (button 12) or left stick up (axis 1 < -0.5)
@@ -9107,7 +9138,7 @@ export class Lobby {
    */
   _refreshJoinKeypadFocus() {
     if (this._currentStep !== this.joinStep || !document.getElementById('join-tv')?.classList.contains('on')) return;
-    if (!this.input || !this.input.gamepadConnected) return;
+    if (!this.menuInput || !this.menuInput.gamepadConnected) return;
     const { centerItems } = this._stepSpatialCenterItems(this.joinStep);
     this._modeColumns[1] = centerItems;
     const items = this._stepNavItems();
@@ -9133,7 +9164,7 @@ export class Lobby {
 
   _applyStepSpatialFocus(step) {
     if (!step) return;
-    if (this.input && this.input.gamepadConnected) {
+    if (this.menuInput && this.menuInput.gamepadConnected) {
       const { centerItems, waitBtns } = this._stepSpatialCenterItems(step);
       this._modeColumns[1] = centerItems;
       const waitFocus = waitBtns.find((b) => b.getAttribute('variant') === 'accent');

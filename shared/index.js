@@ -14,6 +14,7 @@ export {
   Team,
   PlayerControllerSlot,
   MAX_CONTROLLERS,
+  HOST_PROMPT_AFTER_UNAVAILABLE_MS,
   isHidEntryAvailable,
   gamepadHasActivity,
   gamepadHasFreshActivity,

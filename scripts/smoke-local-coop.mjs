@@ -260,10 +260,9 @@ console.log('MC-14 menu focus');
   await pads.tap(i, 'DOWN');
   await sleep(300);
   const p2moved = (await focus()) !== before;
-  // Documents current behaviour: lobby menus follow P1's input only
-  // (lobby._stepFocus is built on P1's InputManager). MC-14 in the test
-  // script says "either pad can drive menus"; that is not how the lobby works.
-  check(!p2moved, 'MC-14 (gap): P2\'s pad does not drive lobby menus; only P1 does', { before, after: await focus() });
+  // Lab #196: the lobby menus follow the host's controller (Game.menuInput); the host is the
+  // first player to join, P1 here. smoke:host covers P2 as the host.
+  check(!p2moved, 'MC-14: P2\'s pad does not drive lobby menus (not the host); only P1, the host, does', { before, after: await focus() });
   await page.close();
 }
 

@@ -18,6 +18,9 @@
 //   SC-04  B never seats: stood up, released, a fresh B press leaves the
 //          stoker standing; A still seats them (same playtest: B sat the
 //          second Steam Controller down just like A).
+//   SC-05  lab #196 review: under Steam each body is also an XInput twin; core unbinding a
+//          twin is not the host leaving: no "PLAYER 1 LEFT" prompt at any point, and the
+//          host stays Player 1 on body 1.
 import { startHarness, sleep } from './lib/smoke-harness.mjs';
 import { installFakeGamepads } from './lib/fake-gamepads.mjs';
 import { installFakeWebHid, hidDevice, FACE_A } from './lib/fake-webhid.mjs';
@@ -91,6 +94,13 @@ const TWIN = { 'body-1': 0, 'body-2': 1 };
 const B = { offset: FACE_A.steam.offset, mask: 0x02 };
 
 await until((s) => s.streaming >= 3);
+// SC-05 · every host prompt and host change from here on.
+await page.evaluate(() => {
+  const m = window.__controllerManager;
+  window.__hostLog = [];
+  m.on('host-prompt-changed', (e) => window.__hostLog.push('prompt:' + (e.shown ? e.reason : 'off')));
+  m.on('host-changed', (e) => window.__hostLog.push('host:' + e.reason));
+});
 const pads = fakePads(page);
 await pads.plug('xbox');
 await pads.plug('xbox');
@@ -135,5 +145,10 @@ await sleep(600);
 const bSeatsAgain = (await hold('body-2', B, (x) => x.seated, 2500)).seated || (await state()).seated;
 s = await hold('body-2', A, (x) => x.seated);
 check(!bSeats && !bSeatsAgain && s.seated, 'SC-04 a fresh B press never seats the stoker; A still does', { bSeats, bSeatsAgain, aSeats: s.seated });
+const sc5 = await page.evaluate(() => {
+  const m = window.__controllerManager; const s = m.host && m.host.playerControllerSlots[0];
+  return { log: window.__hostLog, hostPlace: s ? s.id : null, hostHid: s && s.hidDevice ? s.hidDevice.__fakeKey : null, prompt: m.hostPrompt };
+});
+check(!sc5.log.some((x) => x === 'prompt:left') && !sc5.prompt && sc5.hostPlace === 'P1' && sc5.hostHid === 'body-1', 'SC-05 Steam boot + churn: no "left" prompt; the host stays Player 1 on body 1', sc5);
 await h.shot(page, 'sc-end');
 await h.finish();

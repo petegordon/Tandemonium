@@ -14,7 +14,8 @@
 // own join path (co-op stoker / versus), which binds a PlayerControllerSlot as any join does.
 // Then "Use your phone instead".
 //
-// Only Player 1's pad drives the sheet (like every lobby menu); a mouse can click anything.
+// Only the host's pad drives the sheet (like every lobby menu; lab #196: Player 1's, unless the
+// host is in another place); a mouse can click anything.
 // The lobby owns the state; this module renders it and routes the presses back.
 
 import { PROMPT_LABELS, nextPrompt } from './controller-settings.js';
