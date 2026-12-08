@@ -12,7 +12,8 @@
 //   done     B on a pad closes the "unavailable" prompt like DONE (DONE has the focus); a
 //            press after that takes nothing
 //   left     the host leaves: the "left" prompt has no DONE (Escape doesn't close it);
-//            Player 2's pedal takes nothing; its A takes the host and Player 1
+//            Player 2's pedal takes nothing; a free pad's bumper / trigger neither joins nor
+//            takes it; that pad's ✕ joins, takes the host and Player 1
 //   race     a Versus race: the host's pad disconnects; a rider's pedal does not take the
 //            host (P1 is not stranded); a spare pad's A moves into P1 and rides on
 //   steam    a Steam Controller switched off in the lobby with Player 2 here: the
@@ -191,7 +192,7 @@ console.log('solo');
 console.log('left');
 {
   const { page, pads, i } = await twoPads({ width: 1920, height: 1080 });
-  await pads.plug('ds4');   // a free DualShock 4 is here too: the words name A and ✕
+  const k = await pads.plug('ds4');   // a free DualShock 4 is here too: the words name A and ✕
   await sleep(500);
   // The host leaves: its DualSense goes, and its kept slot is let go (no return).
   await pads.unplug(0);
@@ -205,10 +206,18 @@ console.log('left');
   await sleep(500);
   s = await state(page);
   check(s.labPrompt === 'left' && s.panel && s.p2 && s.p2.index === i, 'left: Escape and Player 2’s pedal leave it up (a free pad’s press would join, and a player joining ends it: owner)', s);
-  await pads.tap(i, 'A', 200);
+  // Owner: a free pad's bumper or trigger neither joins nor takes the host under "left"; its ✕ does.
+  await pads.tap(k, 'RB', 200);
+  await pads.tap(k, 'RT', 200);
+  await pads.tap(k, 'LB', 200);
+  await sleep(600);
+  const joined = () => page.evaluate((n) => window.__controllerManager.playerControllerSlots.some((x) => x.gamepadIndex === n), k);
+  s = await state(page);
+  check(s.labPrompt === 'left' && s.panel && !(await joined()) && !s.hasHost, 'left: a free pad’s bumper / trigger press does not join or take the host', { ...s, joined: await joined() });
+  await pads.tap(k, 'A', 200);
   await sleep(900);
   s = await state(page);
-  check(s.hostPlace === 'P1' && s.p1 && s.p1.index === i && !s.p2 && !s.panel && !s.labPrompt, 'left: A takes the host and Player 1', s);
+  check(s.hostPlace === 'P1' && s.p1 && s.p1.index === k && s.p2 && s.p2.index === i && !s.panel && !s.labPrompt, 'left: its ✕ (confirm) joins it, takes the host and Player 1; Player 2 stays', s);
   await page.close();
 }
 
@@ -308,8 +317,9 @@ for (const vp of [{ width: 1920, height: 1080, name: 'tv' }, { width: 844, heigh
     const texts = ov ? Array.from(ov.querySelectorAll('*')).filter((e) => e.children.length === 0 && e.textContent.trim() && e.getBoundingClientRect().height > 0).map((e) => e.getBoundingClientRect()) : [];
     const overlap = texts.some((r) => r.bottom > card.top && r.top < card.bottom && r.right > card.left && r.left < card.right);
     return { open: document.getElementById('host-prompt-panel').classList.contains('open'), low: document.getElementById('host-prompt-panel').classList.contains('low'), pause: !!ov && ov.style.display !== 'none',
-      fits: card.top >= 0 && card.bottom <= innerHeight, overlap, texts: texts.length };
+      fits: card.top >= 0 && card.bottom <= innerHeight, overlap, texts: texts.length, sub: document.getElementById('disconnect-sub').textContent };
   });
+  check(/Or Player 2 presses A to take over./.test(lay.sub), `coop ${vp.name}: the disconnect pause says Player 2 presses A to take over (its glyph)`, lay.sub);
   check(riding && lay.open && lay.low && lay.pause && lay.fits && !lay.overlap, `coop ${vp.name}: mid-ride the card sits under the disconnect pause; both read (${vp.width}x${vp.height})`, lay);
   if (vp.name === 'tv') await h.shot(page, 'host-prompt-coop-ride');
   else await h.shot(page, 'host-prompt-coop-ride-phone');

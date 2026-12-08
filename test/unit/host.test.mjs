@@ -197,3 +197,28 @@ test('owner: solo, no other controller: no prompt past 10 s; a second pad connec
   frame(mgr, [null, pad(1)]);
   assert.equal(mgr.hostPrompt && mgr.hostPrompt.reason, 'unavailable', 'a second pad: the prompt');
 });
+
+test('owner: under the "left" prompt a free pad\'s trigger or bumper neither joins nor takes the host; its A does', () => {
+  const mgr = game();
+  const pads = [pad(0), pad(1)];
+  bindGamepadIn(mgr, 'P1', pads[0], pads);
+  frame(mgr, pads);
+  frame(mgr, [pads[0], pad(1, { press: true })]);
+  frame(mgr, [pads[0], pad(1)]);
+  mgr.unbindPlayerControllerSlot(slotIn(mgr, 'P1'), { reason: 'game', cooldown: false });
+  const free = () => [null, pad(1), pad(2)];
+  frame(mgr, free());
+  assert.equal(mgr.hostPrompt && mgr.hostPrompt.reason, 'left');
+  for (const i of [7, 6, 5, 4]) {
+    const f = free(); f[2].buttons[i] = button(true);
+    frame(mgr, f);
+    frame(mgr, free(), 1100);
+    assert.ok(!mgr.playerControllerSlots.some((s) => s.gamepadIndex === 2), `button ${i} does not join`);
+  }
+  assert.equal(mgr.hostPrompt && mgr.hostPrompt.reason, 'left');
+  const f = free(); f[2] = pad(2, { press: true });
+  frame(mgr, f);
+  const s = mgr.playerControllerSlots.find((x) => x.gamepadIndex === 2);
+  assert.ok(s && mgr.host === s.player, 'A joins and takes the host');
+  assert.equal(mgr.hostPrompt, null);
+});

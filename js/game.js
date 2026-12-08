@@ -3726,6 +3726,7 @@ class Game {
       d.title = "Player 1's controller disconnected";
       d.waitText = 'Reconnect it to keep riding together.';
       d.takeoverWho = 'Player 2'; d.takeoverVerb = 'take over'; d.takeoverLabel = 'Player 2: take over';
+      d.pressToTake = true;   // lab #196 · Player 2 takes over with the confirm button (the host prompt's rule)
     } else if (who === 'p2') {
       d.title = "Player 2's controller disconnected";
       d.waitText = 'Reconnect it to keep riding together.';
@@ -3777,9 +3778,32 @@ class Game {
   /** The disconnect pause's second line: the wait (counting up for a partner) + the take-over countdown. */
   _dropSubText(d) {
     const wait = d.countUp ? ROOM_WAIT_COPY.dropWait(fmtClock(performance.now() - d.since)) : d.waitText;
-    if (!d.canTakeover || d.takeoverReady) return wait;
+    if (!d.canTakeover) return wait;
+    // Lab #196 (owner): in local co-op Player 2 takes over by pressing the confirm button (A; ✕ on
+    // PlayStation) once the host prompt shows, so the line says that, with Player 2's glyph.
+    if (d.pressToTake) {
+      const glyph = this._p2ConfirmGlyph();
+      const mgr = this.controllerManager;
+      const since = mgr.hostControllerUnavailableSince;
+      if (mgr.hostPrompt && !(this._hostPrompt && this._hostPrompt.taken)) return `${wait} Or Player 2 presses ${glyph} to take over.`;
+      const el = since != null ? performance.now() - since : performance.now() - d.since;
+      if (el < mgr.hostPromptAfterUnavailableMs && mgr.hostTakerConnected()) {
+        const left = Math.max(1, Math.ceil((mgr.hostPromptAfterUnavailableMs - el) / 1000));
+        return `${wait} In ${left}s, Player 2 can press ${glyph} to take over.`;
+      }
+      // DONE closed the prompt: the take-over button follows, as before.
+    }
+    if (d.takeoverReady) return wait;
     const left = Math.max(1, Math.ceil((DROP_TAKEOVER_MS - (performance.now() - d.since)) / 1000));
     return `${wait} ${d.takeoverWho} can ${d.takeoverVerb} in ${left}s.`;
+  }
+
+  /** Lab #196 · Player 2's confirm button's glyph (A; ✕ on PlayStation), as the host prompt says it. */
+  _p2ConfirmGlyph() {
+    const slot = this.inputP2 && this.inputP2._slot;
+    const c = slot && slot.controller;
+    const fam = c && c.kind !== 'phone' && c.identity ? c.identity.glyphFamily : null;
+    return confirmLabelFor(fam ? [fam] : []);
   }
 
   _endDropPause() {
