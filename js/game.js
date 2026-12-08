@@ -3062,6 +3062,25 @@ class Game {
     }
     const target = this._hostTargetPlace();
     const versusRace = !!(this.versusRigs && this.versusRigs.length && this._rideActive());
+    // Lab #196 review · a co-op ride: Player 2's confirm plays as Player 1 and ends the ride (the
+    // pause says the same); a spare controller's confirm rides on as Player 1.
+    const p2Slot = this.mode === 'local' && this._rideActive() && this.inputP2 && slotHasController(this.inputP2._slot) && !slotIsPhone(this.inputP2._slot) ? this.inputP2._slot : null;
+    if (p2Slot && target === 'P1' && device !== 'phone') {
+      const g2 = this._p2ConfirmGlyph();
+      const spare = [];
+      for (const c of mgr.controllers()) {
+        if (!c || !c.available || mine.has(c) || c === p2Slot.controller || c.kind === 'phone') continue;
+        spare.push((c.identity && c.identity.glyphFamily) || 'generic');
+      }
+      const who = `Player ${placeNumber(place) || 1}`;
+      const take = reason === 'left'
+        ? `${who} left. Player 2: press ${g2} to play as Player 1. The ride ends and you go back to the lobby.`
+        : `${who}’s controller disconnected. Connect it again, or Player 2 presses ${g2} to play as Player 1 (the ride ends and you go back to the lobby).`;
+      const more = spare.length ? ` Or press ${confirmLabelFor(spare)} on a spare controller to ride on as Player 1.` : '';
+      const ph = phones ? ' Or tap Become host on a phone controller.' : '';
+      return { title: reason === 'left' ? `🎮 ${who.toUpperCase()} LEFT` : '🎮 CONTROLLER DISCONNECTED',
+        status: `${take}${more}${ph}` };
+    }
     return hostPromptText({
       reason, device, who: `Player ${placeNumber(place) || 1}`,
       target: target ? `Player ${placeNumber(target) || 1}` : null,
@@ -3726,7 +3745,10 @@ class Game {
       d.title = "Player 1's controller disconnected";
       d.waitText = 'Reconnect it to keep riding together.';
       d.takeoverWho = 'Player 2'; d.takeoverVerb = 'take over'; d.takeoverLabel = 'Player 2: take over';
-      d.pressToTake = true;   // lab #196 · Player 2 takes over with the confirm button (the host prompt's rule)
+      // Lab #196 review · ONE path: with Player 2 on a controller the host prompt is the take-over
+      // (Player 2's confirm moves it into Player 1 and the ride ends to the lobby), so the pause
+      // offers no separate "Player 2: take over". Player 2 on the keyboard: the old button.
+      if (this.inputP2 && slotHasController(this.inputP2._slot) && !slotIsPhone(this.inputP2._slot)) { d.pressToTake = true; d.canTakeover = false; }
     } else if (who === 'p2') {
       d.title = "Player 2's controller disconnected";
       d.waitText = 'Reconnect it to keep riding together.';
@@ -3778,21 +3800,22 @@ class Game {
   /** The disconnect pause's second line: the wait (counting up for a partner) + the take-over countdown. */
   _dropSubText(d) {
     const wait = d.countUp ? ROOM_WAIT_COPY.dropWait(fmtClock(performance.now() - d.since)) : d.waitText;
-    if (!d.canTakeover) return wait;
-    // Lab #196 (owner): in local co-op Player 2 takes over by pressing the confirm button (A; ✕ on
-    // PlayStation) once the host prompt shows, so the line says that, with Player 2's glyph.
+    // Lab #196 (owner + review): in local co-op Player 2 takes over with the confirm button (A; ✕
+    // on PlayStation) once the host prompt shows: it plays as Player 1 and the ride ends to the
+    // lobby. The line says so, with Player 2's glyph (the card says the same).
     if (d.pressToTake) {
       const glyph = this._p2ConfirmGlyph();
       const mgr = this.controllerManager;
       const since = mgr.hostControllerUnavailableSince;
-      if (mgr.hostPrompt && !(this._hostPrompt && this._hostPrompt.taken)) return `${wait} Or Player 2 presses ${glyph} to take over.`;
+      if (mgr.hostPrompt && !(this._hostPrompt && this._hostPrompt.taken)) return `${wait} Player 2: press ${glyph} to play as Player 1. The ride ends and you go back to the lobby.`;
       const el = since != null ? performance.now() - since : performance.now() - d.since;
       if (el < mgr.hostPromptAfterUnavailableMs && mgr.hostTakerConnected()) {
         const left = Math.max(1, Math.ceil((mgr.hostPromptAfterUnavailableMs - el) / 1000));
-        return `${wait} In ${left}s, Player 2 can press ${glyph} to take over.`;
+        return `${wait} In ${left}s, Player 2 can press ${glyph} to play as Player 1 (the ride ends and you go back to the lobby).`;
       }
-      // DONE closed the prompt: the take-over button follows, as before.
+      return wait;   // DONE closed the prompt: reconnect, or Return to Lobby
     }
+    if (!d.canTakeover) return wait;
     if (d.takeoverReady) return wait;
     const left = Math.max(1, Math.ceil((DROP_TAKEOVER_MS - (performance.now() - d.since)) / 1000));
     return `${wait} ${d.takeoverWho} can ${d.takeoverVerb} in ${left}s.`;

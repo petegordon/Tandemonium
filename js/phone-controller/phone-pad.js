@@ -474,7 +474,7 @@ function connect() {
     }
     else if (m.type === 'cue' && CUES[m.cue]) { state.lastCue = m.cue; CUES[m.cue](); }
     // Lab #196 · the game's host prompt is up: show "Become host" (a tap sends become-host).
-    else if (m.type === 'host-offer') { state.hostOffer = !!m.on; $('host-offer')?.classList.toggle('on', state.hostOffer); }
+    else if (m.type === 'host-offer') { state.hostOffer = !!m.on; $('host-offer')?.classList.toggle('on', state.hostOffer); document.body.classList.toggle('host-offer', state.hostOffer); }
   };
   ws.onclose = (ev) => {
     clearTimeout(openTimer);
@@ -587,6 +587,7 @@ $('host-offer')?.addEventListener('click', () => {
   try { ws.send(JSON.stringify({ type: 'become-host' })); } catch { /* closed */ }
   state.hostOffer = false;
   $('host-offer').classList.remove('on');
+  document.body.classList.remove('host-offer');
 });
 
 function setStatus(text, ok = false) {

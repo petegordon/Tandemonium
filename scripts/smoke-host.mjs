@@ -159,7 +159,7 @@ console.log('prompt + take + done');
   await pads.tap(j, 'A');
   await sleep(600);
   s = await state(page);
-  check(s.p1 && s.p1.index === null && !s.p1.available && s.hostPlace === 'P1' && !s.panel, 'done: a press after DONE takes nothing: P1 stays kept for its pad and the host (the press joins as the next player, as any press does)', s);
+  check(s.p1 && s.p1.index === null && !s.p1.available && s.hostPlace === 'P1' && !s.panel, 'done: a press after DONE takes nothing: P1 stays kept for its pad and the host (DONE ended the prompt, so joining is as usual: the press joins as the next player)', s);
   await page.close();
 }
 
@@ -205,7 +205,7 @@ console.log('left');
   await pads.tap(i, 'RT', 200);
   await sleep(500);
   s = await state(page);
-  check(s.labPrompt === 'left' && s.panel && s.p2 && s.p2.index === i, 'left: Escape and Player 2’s pedal leave it up (a free pad’s press would join, and a player joining ends it: owner)', s);
+  check(s.labPrompt === 'left' && s.panel && s.p2 && s.p2.index === i, 'left: Escape and Player 2’s pedal leave it up', s);
   // Owner: a free pad's bumper or trigger neither joins nor takes the host under "left"; its ✕ does.
   await pads.tap(k, 'RB', 200);
   await pads.tap(k, 'RT', 200);
@@ -317,9 +317,9 @@ for (const vp of [{ width: 1920, height: 1080, name: 'tv' }, { width: 844, heigh
     const texts = ov ? Array.from(ov.querySelectorAll('*')).filter((e) => e.children.length === 0 && e.textContent.trim() && e.getBoundingClientRect().height > 0).map((e) => e.getBoundingClientRect()) : [];
     const overlap = texts.some((r) => r.bottom > card.top && r.top < card.bottom && r.right > card.left && r.left < card.right);
     return { open: document.getElementById('host-prompt-panel').classList.contains('open'), low: document.getElementById('host-prompt-panel').classList.contains('low'), pause: !!ov && ov.style.display !== 'none',
-      fits: card.top >= 0 && card.bottom <= innerHeight, overlap, texts: texts.length, sub: document.getElementById('disconnect-sub').textContent };
+      fits: card.top >= 0 && card.bottom <= innerHeight, overlap, texts: texts.length, sub: document.getElementById('disconnect-sub').textContent, card: document.getElementById('hpp-status').textContent, alone: !document.getElementById('btn-ride-alone').hidden };
   });
-  check(/Or Player 2 presses A to take over./.test(lay.sub), `coop ${vp.name}: the disconnect pause says Player 2 presses A to take over (its glyph)`, lay.sub);
+  check(/Player 2: press A to play as Player 1. The ride ends and you go back to the lobby./.test(lay.sub) && /Player 2 presses A to play as Player 1 [(]the ride ends/.test(lay.card) && !lay.alone, `coop ${vp.name}: one take-over path: pause and card say Player 2's A plays as Player 1 and ends the ride; no separate take-over button`, lay);
   check(riding && lay.open && lay.low && lay.pause && lay.fits && !lay.overlap, `coop ${vp.name}: mid-ride the card sits under the disconnect pause; both read (${vp.width}x${vp.height})`, lay);
   if (vp.name === 'tv') await h.shot(page, 'host-prompt-coop-ride');
   else await h.shot(page, 'host-prompt-coop-ride-phone');
