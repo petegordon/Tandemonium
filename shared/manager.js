@@ -1055,12 +1055,14 @@ export class ControllerManager {
     this.takeHostOnPress = options.takeHostOnPress !== false;
     /** When the host's controller became Unavailable (frame time), or null. */
     this._hostUnavailableSince = null;
-    /** @type {{ reason: 'unavailable'|'left', since: number, seen: Map<Controller, Set<number>> }|null} */
+    /** @type {{ reason: 'unavailable'|'left', since: number, seen: Map<Controller, boolean> }|null} */
     this._hostPrompt = null;
     /** DONE: no prompt until the host's controller is Available again, or another host. */
     this._hostPromptDismissed = false;
-    /** The host left: the 'left' prompt shows at the next frame unless a host is set first. */
-    this._hostLeftPending = false;
+    /** The player who keeps the role when core unbinds the host's Steam twin (see _resolveTwinPlayerControllerSlots). */
+    this._hostHeir = null;
+    /** The host left (removed, or its last slot unbound) while players stay: the "left" prompt is due. */
+    this._hostLeft = false;
     /** Inside takeHostWithController's join: addPlayer makes no 'joined' host. */
     this._joiningForHost = false;
     this._hidConnectHandler = null;
@@ -1161,7 +1163,10 @@ export class ControllerManager {
     const player = new Player(pid, n, rest);
     this._players.push(player);
     this._addPlayerToTeam(player, t);
-    if (!this._host && !this._joiningForHost) this._setHost(player, 'joined');
+    // No host (an empty game, or the host was removed): the player who joins is the host. Also
+    // while the "left" prompt shows for a host that has no controller: a player joining ends it.
+    const leftPrompt = this._hostPrompt && this._hostPrompt.reason === 'left';
+    if ((!this._host || leftPrompt) && !this._joiningForHost) this._setHost(player, 'joined');
     return player;
   }
 
@@ -1253,29 +1258,32 @@ export class ControllerManager {
   }
 
   /**
-   * DONE: end the host prompt, or cancel the one still to come (pressed
-   * while the host's controller is Unavailable, before the prompt shows). No
-   * press takes the role after that; the prompt comes back only when the
-   * host's controller is Available again and is then lost again (or when
-   * there is a new host). Returns true when a prompt was ended or cancelled.
+   * DONE: end the "unavailable" host prompt, or cancel the one still to come
+   * (pressed while the host's controller is Unavailable, before the prompt
+   * shows). No press takes the role after that; the prompt comes back only
+   * when the host's controller is Available again and is then lost again (or
+   * when there is a new host). The "left" prompt has no DONE (owner, lab
+   * #196): it stays until a controller takes the role or a player joins, so a
+   * game always has a host while it has players. Returns true when a prompt
+   * was ended or cancelled.
    * @returns {boolean}
    */
   dismissHostPrompt() {
     const h = this._host;
-    const waiting = this._hostLeftPending || (h && this._hostUnavailableSince != null);
+    if (this._hostPrompt && this._hostPrompt.reason === 'left') return false;
+    const waiting = !!(h && h.playerControllerSlots.length && this._hostUnavailableSince != null);
     if (!this._hostPrompt && !waiting) return false;
     this._hostPromptDismissed = true;
-    this._hostLeftPending = false;
     this._endHostPrompt('dismissed');
     return true;
   }
 
   /**
-   * A button press on `controller` while the host prompt shows: that
-   * controller's player becomes the host. A controller in no slot is first
-   * bound to a new player by the lab's free-place rule (`how: 'press'`); if
-   * that is refused (no room) nothing changes. For a press core does not see
-   * itself: a phone's (the game reads its buttons), or any press while
+   * Take the role on purpose while the host prompt shows: that controller's
+   * player becomes the host. A controller in no slot is first bound to a new
+   * player by the lab's free-place rule (`how: 'press'`); if that is refused
+   * (no room) nothing changes. For a choice core does not see itself: a phone
+   * controller's "Become host" button, or the confirm button while
    * `takeHostOnPress` is false. Returns the new host, or null (no prompt
    * showing, or no player for the controller).
    * @param {Controller} controller
@@ -1289,20 +1297,47 @@ export class ControllerManager {
       let p = null;
       try { p = this.joinPlayerWithController(controller, { how: 'press' }); } finally { this._joiningForHost = false; }
       slot = p ? this.playerControllerSlotOf(controller) : null;
-      if (!slot && p && this._host == null && this._players.includes(p)) this._setHost(p, 'joined');
     }
-    if (!slot || !this._hostPrompt) return slot ? slot.player : null;
+    if (!slot) return null;
+    if (!this._hostPrompt) return this._host === slot.player ? slot.player : null;
     this._setHost(slot.player, 'prompt', controller);
     return slot.player;
+  }
+
+  /**
+   * Show the host prompt now: a game that undid a take it could not carry out
+   * names the host back with `setHost`, then shows the prompt again for
+   * another try. Returns false with no players, or when a prompt shows already.
+   * @param {'unavailable'|'left'} [reason]
+   * @returns {boolean}
+   */
+  showHostPrompt(reason = 'unavailable') {
+    if (!this._players.length || this._hostPrompt) return false;
+    this._hostPromptDismissed = false;
+    this._showHostPrompt(reason === 'left' ? 'left' : 'unavailable', this._frameNow || 0);
+    return true;
+  }
+
+  /**
+   * Is a controller here that could take the host? An Available controller
+   * that is not in the host's slots: a pad or WebHID controller (its confirm
+   * button) or a phone controller (its "Become host" button, which the game
+   * shows). The host prompt shows only while one is (owner, lab #196): with
+   * none, a game's own disconnect pause covers it.
+   * @returns {boolean}
+   */
+  hostTakerConnected() {
+    const mine = new Set(this.hostControllers());
+    return this.controllers().some((c) => c && c.available && !mine.has(c));
   }
 
   /** @param {Player|null} player @param {string} reason @param {Controller} [controller] */
   _setHost(player, reason, controller) {
     const previous = this._host;
     const promptWas = this._hostPrompt;
-    if (player === previous && !promptWas && !this._hostLeftPending) return;
+    if (player === previous && !promptWas) return;
     this._host = player;
-    this._hostLeftPending = false;
+    this._hostLeft = false;
     if (player !== previous) {
       this._hostPromptDismissed = false;
       this._hostUnavailableSince = null;
@@ -1316,27 +1351,29 @@ export class ControllerManager {
   /** The player left the manager's players: if it was the host, there is none now. */
   _hostPlayerGone(player) {
     if (!player || player !== this._host || this._players.includes(player)) return;
-    const promptOn = !!this._hostPrompt;
-    const dismissed = this._hostPromptDismissed;
     this._host = null;
     this._hostUnavailableSince = null;
+    this._hostPromptDismissed = false;
     this._emitEvent('host-changed', { host: null, previous: player, reason: 'removed' });
-    // A host is set again before the next frame (a game moving its players about) → no prompt.
-    if (this._players.length && !dismissed) {
-      if (promptOn) this._hostPromptBecomesLeft();
-      else this._hostLeftPending = true;
-    } else {
-      this._hostPromptDismissed = dismissed && this._players.length > 0;
-      this._endHostPrompt('no-players');
-    }
+    // Core unbound Steam's twin of a controller another slot holds: that slot's player leads.
+    const heir = this._hostHeir;
+    if (heir && this._players.includes(heir)) { this._setHost(heir, 'joined'); return; }
+    if (!this._players.length) { this._endHostPrompt('no-players'); return; }
+    this._hostLeft = true;
+    // Players stay: the "left" prompt at the next frame (so a game moving its players about in
+    // one go shows none), or at once when the "unavailable" prompt shows.
+    this._hostPromptBecomesLeft();
   }
 
-  /** After 'player-controller-slot-bound': a new player with no host, or a press during the prompt. */
+  /** After 'player-controller-slot-bound': a confirm press during the prompt, or the host back. */
   _hostAfterSlotBound(slot) {
     const p = slot.player;
     if (!p || !this._players.includes(p)) return;
-    if (this._hostPrompt && slot.how === 'press' && this.takeHostOnPress && p !== this._host) {
-      this._setHost(p, 'prompt', slot.controller || undefined);
+    // Only the confirm button takes the role (owner, lab #196): a free controller that joins
+    // with any other press joins as usual.
+    if (this._hostPrompt && slot.how === 'press' && this.takeHostOnPress && p !== this._host
+      && slot.controller && this._confirmPressed(slot.controller)) {
+      this._setHost(p, 'prompt', slot.controller);
       return;
     }
     if (!this._host && !this._joiningForHost) this._setHost(p, 'joined');
@@ -1349,11 +1386,13 @@ export class ControllerManager {
     if (!p || p !== this._host) return;
     if (!this._players.includes(p)) { this._hostPlayerGone(p); return; }
     if (p.playerControllerSlots.length) return;
+    const heir = this._hostHeir;
+    if (heir && heir !== p && this._players.includes(heir)) { this._setHost(heir, 'joined'); return; }
     // The host stays a player with no slot: it left (no controller to come back).
     this._hostUnavailableSince = null;
-    if (this._hostPromptDismissed) return;
-    if (this._hostPrompt) this._hostPromptBecomesLeft();
-    else this._hostLeftPending = true;
+    this._hostPromptDismissed = false;
+    this._hostLeft = true;
+    this._hostPromptBecomesLeft();
   }
 
   /** The prompt was for an Unavailable controller, and the host has now left: it says so. */
@@ -1376,14 +1415,22 @@ export class ControllerManager {
     if (!h.playerControllerSlots.some((s) => !s.controller || s.controller.available)) return false;
     this._hostUnavailableSince = null;
     this._hostPromptDismissed = false;
-    this._hostLeftPending = false;
+    this._hostLeft = false;
     if (this._hostPrompt) this._endHostPrompt('returned');
     return true;
   }
 
+  /** Is the controller's confirm button (A; ✕ on PlayStation; Nintendo order) down now? */
+  _confirmPressed(c, pads) {
+    const i = c.confirmButton;
+    if (i == null) return false;
+    const gp = c.frame(pads);
+    const b = gp && gp.buttons ? gp.buttons[i] : null;
+    return !!(b && b.pressed);
+  }
+
   /** @param {'unavailable'|'left'} reason @param {number} now */
   _showHostPrompt(reason, now) {
-    this._hostLeftPending = false;
     this._hostPrompt = { reason, since: now, seen: new Map() };
     this._emitEvent('host-prompt-changed', { shown: true, reason, host: this._host });
   }
@@ -1397,39 +1444,49 @@ export class ControllerManager {
 
   /**
    * Once a frame, from ingestFrame: the Unavailable time, the prompt, and
-   * (with takeHostOnPress) a fresh button press on a controller in a slot
-   * while the prompt shows. A controller's first look while the prompt shows
-   * only notes the buttons it holds, so a button already held is no press.
+   * (with takeHostOnPress) a fresh press of the confirm button on a
+   * controller in a slot while the prompt shows. Pedals, bumpers, sticks, the
+   * d-pad, gyro and every other button never take the role. A controller's
+   * first look while the prompt shows only notes the button, so one already
+   * held is no press.
    * @param {number} now @param {Array<Gamepad|null>} pads
    */
   _updateHost(now, pads) {
-    if (this._hostLeftPending) {
-      if (this._host && this._hostCheckAvailable()) { /* it came back */ }
-      else if (this._players.length) this._showHostPrompt('left', now);
-      else this._hostLeftPending = false;
-    }
     const h = this._host;
-    if (h && h.playerControllerSlots.length && !this._hostCheckAvailable()) {
+    if (!this._players.length) {
+      this._hostUnavailableSince = null;
+      this._hostLeft = false;
+      this._endHostPrompt('no-players');
+      return;
+    }
+    // (A host with no slot that never had one, a Discord Activity's player or a keyboard
+    // player, did not leave: no prompt.)
+    if (this._hostLeft && (!h || !h.playerControllerSlots.length)) {
+      // The host left (removed, or a player with no controller): the "left" prompt, while a
+      // controller that could take the role is here (one connecting later brings it).
+      this._hostUnavailableSince = null;
+      if (this._hostPrompt) this._hostPromptBecomesLeft();
+      else if (this.hostTakerConnected()) this._showHostPrompt('left', now);
+    } else if (h && h.playerControllerSlots.length && !this._hostCheckAvailable()) {
       if (this._hostUnavailableSince == null) this._hostUnavailableSince = now;
+      // Owner, lab #196: only while another controller that could take the role is here.
+      // With none, no prompt (the game's own disconnect pause covers it); one that connects
+      // later, while the host's is still Unavailable past the time, brings it then.
       if (!this._hostPrompt && !this._hostPromptDismissed
-        && now - this._hostUnavailableSince >= this.hostPromptAfterUnavailableMs) this._showHostPrompt('unavailable', now);
+        && now - this._hostUnavailableSince >= this.hostPromptAfterUnavailableMs
+        && this.hostTakerConnected()) this._showHostPrompt('unavailable', now);
     }
     const prompt = this._hostPrompt;
     if (!prompt || !this.takeHostOnPress) return;
     for (const slot of this.playerControllerSlots) {
       const c = slot.controller;
-      if (!c || c.kind === 'phone' || !c.available) continue;
-      const gp = c.frame(pads);
-      const on = new Set();
-      (gp && gp.buttons || []).forEach((b, i) => { if (b && b.pressed) on.add(i); });
+      if (!c || c.kind === 'phone' || !c.available || slot.player === this._host) continue;
+      const down = this._confirmPressed(c, pads);
       const before = prompt.seen.get(c);
-      prompt.seen.set(c, on);
-      if (!before) continue;
-      for (const i of on) {
-        if (before.has(i)) continue;
-        this._setHost(slot.player, 'prompt', c);
-        return;
-      }
+      prompt.seen.set(c, down);
+      if (before === undefined || before || !down) continue;
+      this._setHost(slot.player, 'prompt', c);
+      return;
     }
   }
 
@@ -3021,7 +3078,11 @@ export class ControllerManager {
         continue;
       }
       const freedIndex = s.gamepadIndex;
-      s._unbind('duplicate');
+      // The host's slot held the twin: the player of the slot that holds the real controller
+      // keeps the role (no "left" prompt at a Steam boot).
+      const realSlot = u ? this.playerControllerSlotOf(u) : null;
+      this._hostHeir = realSlot && realSlot.player && realSlot.player !== (s._pcs && s._pcs.player) ? realSlot.player : null;
+      try { s._unbind('duplicate'); } finally { this._hostHeir = null; }
       this._unboundAtByPadIndex.set(freedIndex, now);   // Steam's twin pad, never a controller of its own
       console.log(`[manager] ${s.id}: held Steam's XInput twin of a slotted controller; slot unbound`);
     }

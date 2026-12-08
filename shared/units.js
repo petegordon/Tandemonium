@@ -269,6 +269,24 @@ export class Controller {
     return e ? identifyHidDevice(e.device) : identityOf(null);
   }
 
+  /**
+   * 0.16 · the standard-mapping index of the menu confirm button: A on Xbox, Steam and generic
+   * pads, ✕ (Cross) on PlayStation (both the bottom face button, 0), the right face button
+   * (1) for a Nintendo-order controller (`identity.swapAB`). Null for a phone controller (its
+   * buttons are the game's). Taking the host reads only this button (lab #196).
+   * @returns {number|null}
+   */
+  get confirmButton() {
+    if (this._phone) return null;
+    return this.identity.swapAB ? 1 : 0;
+  }
+
+  /** 0.16 · the menu back button's index (B, ○; the other face button in Nintendo order). Null for a phone. */
+  get backButton() {
+    if (this._phone) return null;
+    return this.identity.swapAB ? 0 : 1;
+  }
+
   get connection() {
     if (this._phone) return 'phone';
     if (this.entry) return connectionOf({ driver: this.entry.driver, device: this.entry.device });
