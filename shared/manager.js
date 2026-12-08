@@ -1427,11 +1427,14 @@ export class ControllerManager {
    * join, no seat, no refusal.
    * @param {Controller|null} c  the controller, when core knows it
    * @param {{buttons?: ArrayLike<{pressed: boolean}>}|null} gp  the frame that pressed
+   * @param {boolean[]|null} [held]  the buttons of a press held back for its hardware report (a
+   *   Steam twin hold): a quick tap already let go still counts as the button it was
    */
-  _pressMayJoin(c, gp) {
+  _pressMayJoin(c, gp, held = null) {
     if (!this._hostPrompt) return true;
     const i = c ? c.confirmButton : 0;
     if (i == null) return false;
+    if (held && held[i]) return true;
     const b = gp && gp.buttons ? gp.buttons[i] : null;
     return !!(b && b.pressed);
   }
@@ -3043,7 +3046,12 @@ export class ControllerManager {
     // A press nothing mirrors yet: hold its bind for the hardware's report.
     // A pad never seen before stays unlisted while it waits (a twin must not
     // flash up as a controller); a pad already listed keeps its unit and row.
-    if (onset && !owner) { info.holdUntil = now + this.opts.twinBindHoldMs; info.bindPress = true; }
+    if (onset && !owner) {
+      info.holdUntil = now + this.opts.twinBindHoldMs; info.bindPress = true;
+      // The buttons of that press (lab #196: during a host prompt only confirm joins, and a quick
+      // tap may be let go before the hold ends).
+      info.bindPressed = gp.buttons ? Array.from(gp.buttons, (b) => !!(b && b.pressed)) : [];
+    }
     const holding = info.holdUntil > now;
     if (holding && (info.role === 'new' || info.role === 'pending')) { this._setRole(gp, info, 'pending', null); return; }
     const u = (info.role === 'standalone' && info.unit && info.unit._unavailableBecause !== 'disconnected') ? info.unit : this._standalone(gp, info, now);
@@ -3326,7 +3334,7 @@ export class ControllerManager {
       const heldPress = !!(info && info.bindPress && now - info.onsetAt < this.opts.twinBindHoldMs + 500);
       if (!gamepadHasButtonPress(gp) && !heldPress) continue;
       // Owner (lab #196): while a host prompt shows, only the confirm button joins.
-      if (!this._pressMayJoin((info && info.unit) || this.controllerForGamepad(gp.index), gp)) continue;
+      if (!this._pressMayJoin((info && info.unit) || this.controllerForGamepad(gp.index), gp, heldPress ? info.bindPressed : null)) continue;
       const unboundSlot = this._freeSlotForPress();
       if (!unboundSlot) break;
       // The press would make a player: every team full → it stays Available.
