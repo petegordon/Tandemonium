@@ -136,6 +136,11 @@
   #player-badge[hidden] { display: none; }
   #motion-note { color: var(--uf-color-warn, #ffd23f); font-size: 13px; padding: 0 14px 6px; }
   #motion-note:empty { display: none; }
+  /* Lab #196 · the game's host prompt is up: this phone can take the lead. */
+  #host-offer { display: none; position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 6;
+    min-width: 220px; padding: 14px 26px; font-size: 20px; font-weight: 800; letter-spacing: 1px; border-radius: 14px;
+    border: 2px solid var(--uf-color-accent, #44ff66); background: var(--uf-color-surface, #1a1a2e); color: var(--uf-color-fg, #fff); }
+  #host-offer.on { display: block; }
 
   /* Portrait: ask to turn sideways (D3: hold it like handlebars) */
   #rotate { display: none; position: fixed; inset: 0; z-index: 5; background: var(--uf-color-bg, #0b0d12);
@@ -202,6 +207,9 @@
       <div class="pedal" id="pedal-r"><img src="img/pedal_right.webp" alt="" draggable="false">RIGHT</div>
     </div>
   </section>
+
+  <!-- Lab #196 · shown while the game's host prompt is up (any screen) -->
+  <button id="host-offer" type="button">&#11088; BECOME HOST</button>
 
   <div id="rotate">
     <div class="phone">&#128241;</div>

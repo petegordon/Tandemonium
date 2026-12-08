@@ -7,8 +7,19 @@
 //   menus    only the host's pad drives the lobby's menus; P2's does once it is the host
 //   prompt   the host's DualSense disconnects: no prompt at 9 s, the prompt at 10 s;
 //            it comes back: the prompt is gone
-//   take     disconnects again: Player 2's press makes it the host, and it moves into P1
-//   done     DONE ends the prompt; a press after that takes nothing
+//   take     disconnects again: Player 2's pedal (RT) and bumper (RB) take nothing (owner:
+//            only the confirm button does); its A makes it the host, and it moves into P1
+//   done     B on a pad closes the "unavailable" prompt like DONE (DONE has the focus); a
+//            press after that takes nothing
+//   left     the host leaves: the "left" prompt has no DONE (Escape doesn't close it);
+//            Player 2's pedal takes nothing; its A takes the host and Player 1
+//   race     a Versus race: the host's pad disconnects; a rider's pedal does not take the
+//            host (P1 is not stranded); a spare pad's A moves into P1 and rides on
+//   steam    a Steam Controller switched off in the lobby with Player 2 here: the
+//            "unavailable" prompt at 10 s, never "left" (lab #196 review)
+//   coop     a co-op ride: the card sits under the disconnect pause, both read (TV, phone)
+//   solo     owner: no other controller → no prompt at 11 s; a second pad connects → the
+//            prompt; its press takes the host and Player 1
 //   versus   a Versus team switch keeps the host
 //   shots    the prompt at TV (1920x1080) and phone (844x390) sizes
 //
@@ -16,6 +27,7 @@
 // HOST INSTEAD is unchanged).
 import { startHarness, sleep, clickId } from './lib/smoke-harness.mjs';
 import { installFakeGamepads, fakePads } from './lib/fake-gamepads.mjs';
+import { installFakeWebHid, fakeHid, hidDevice, FACE_A } from './lib/fake-webhid.mjs';
 
 const h = await startHarness({ port: 8953, outDir: 'tandemonium-host' });
 const { check } = h;
@@ -48,6 +60,9 @@ const state = (page) => page.evaluate(() => {
     labPrompt: m.hostPrompt ? m.hostPrompt.reason : null,
     panel: !!panel && panel.classList.contains('open'),
     text: panel ? panel.querySelector('#hpp-status').textContent : '',
+    title: panel ? panel.querySelector('#hpp-title').textContent : '',
+    doneShown: !!panel && !panel.querySelector('#hpp-row').hidden,
+    doneFocused: !!document.activeElement && document.activeElement.id === 'btn-hpp-done',
     held: !!window._game._hostPrompt,
   };
 });
@@ -101,7 +116,8 @@ console.log('prompt + take + done');
   check(s.hostPlace === 'P1' && s.p1 && !s.p1.available && !s.labPrompt && !s.panel, 'prompt: the host\'s DualSense disconnected 9 s ago: no prompt yet, P1 kept', s);
   await sleep(1600);
   s = await state(page);
-  check(s.labPrompt === 'unavailable' && s.panel && /Connect it again, or press a button on a controller to play as Player 1/.test(s.text), 'prompt: at 10 s the host prompt shows (any controller, not only a phone)', s);
+  check(s.labPrompt === 'unavailable' && s.panel && /Player 1’s controller disconnected\. Connect it again, or press A on another controller to play as Player 1\./.test(s.text), 'prompt: at 10 s the host prompt shows (any controller, not only a phone), naming A', s);
+  check(s.doneShown && s.doneFocused, 'prompt: DONE shows and has the focus (a pad can close it)', s);
   await h.shot(page, 'host-prompt-tv');
   await pads.replug(0);
   await sleep(800);
@@ -113,6 +129,12 @@ console.log('prompt + take + done');
   await sleep(10600);
   s = await state(page);
   check(s.labPrompt === 'unavailable' && s.panel, 'take: lost again: the prompt again', s);
+  for (const b of ['RT', 'RB', 'X', 'DOWN']) {
+    await pads.tap(i, b, 200);
+    await sleep(300);
+  }
+  s = await state(page);
+  check(s.labPrompt === 'unavailable' && s.panel && s.p1 && s.p1.index === null && s.p2 && s.p2.index === i, 'take: Player 2\'s pedal (RT), bumper (RB), X and d-pad take nothing (only the confirm button does)', s);
   await pads.hold(i, 'A', true);
   await sleep(500);
   s = await state(page);
@@ -129,14 +151,168 @@ console.log('prompt + take + done');
   await sleep(10600);
   s = await state(page);
   check(s.labPrompt === 'unavailable' && s.panel, 'done: the host disconnects: the prompt', s);
-  await page.evaluate(() => document.getElementById('btn-hpp-done').click());
+  await pads.tap(j, 'B', 200);
   await sleep(400);
   s = await state(page);
-  check(!s.labPrompt && !s.panel && !s.held, 'done: DONE ends it', s);
+  check(!s.labPrompt && !s.panel && !s.held, 'done: B on a pad closes it like DONE', s);
   await pads.tap(j, 'A');
   await sleep(600);
   s = await state(page);
   check(s.p1 && s.p1.index === null && !s.p1.available && s.hostPlace === 'P1' && !s.panel, 'done: a press after DONE takes nothing: P1 stays kept for its pad and the host (the press joins as the next player, as any press does)', s);
+  await page.close();
+}
+
+// ── solo (owner, lab #196): no other controller → no prompt; a second pad connects → the prompt; its press takes P1 ──
+console.log('solo');
+{
+  const { page, pads } = await open(['dualsense']);
+  await clickId(page, 'btn-solo');
+  await sleep(600);
+  await clickId(page, 'btn-start-ride');
+  await page.waitForFunction(() => window._game.state === 'playing', { timeout: 120000 });
+  await sleep(800);
+  await pads.unplug(0);
+  await sleep(11000);
+  let s = await state(page);
+  const pause = await page.evaluate(() => document.getElementById('disconnect-overlay').style.display !== 'none');
+  check(!s.labPrompt && !s.panel && pause && s.hostPlace === 'P1', 'solo: the host’s DualSense gone 11 s with no other controller: no prompt (the disconnect pause alone)', { ...s, pause });
+  const j = await pads.plug('xbox');
+  await sleep(600);
+  s = await state(page);
+  check(s.labPrompt === 'unavailable' && s.panel, 'solo: a second pad connects: the prompt appears', s);
+  await pads.tap(j, 'A', 200);
+  await sleep(700);
+  s = await state(page);
+  check(s.hostPlace === 'P1' && s.p1 && s.p1.index === j && s.p1.available && !s.p2 && !s.panel, 'solo: its press takes the host and Player 1', s);
+  await page.close();
+}
+
+// ── left (owner, lab #196): no DONE; only the confirm button (or a joiner) ends it ──
+console.log('left');
+{
+  const { page, pads, i } = await twoPads({ width: 1920, height: 1080 });
+  await pads.plug('ds4');   // a free DualShock 4 is here too: the words name A and ✕
+  await sleep(500);
+  // The host leaves: its DualSense goes, and its kept slot is let go (no return).
+  await pads.unplug(0);
+  await sleep(300);
+  await page.evaluate(() => { const m = window.__controllerManager; m.unbindPlayerControllerSlot(m.playerControllerSlots.find((x) => x.id === 'P1'), { reason: 'game', cooldown: false }); });
+  await sleep(600);
+  let s = await state(page);
+  check(s.labPrompt === 'left' && s.panel && !s.doneShown && /PLAYER 1 LEFT/.test(s.title) && /Player 1 left\. Press A or ✕ on a controller to play as Player 1\./.test(s.text), 'left: the host leaves: the "left" prompt, with no DONE', s);
+  await page.keyboard.press('Escape');
+  await pads.tap(i, 'RT', 200);
+  await sleep(500);
+  s = await state(page);
+  check(s.labPrompt === 'left' && s.panel && s.p2 && s.p2.index === i, 'left: Escape and Player 2’s pedal leave it up (a free pad’s press would join, and a player joining ends it: owner)', s);
+  await pads.tap(i, 'A', 200);
+  await sleep(900);
+  s = await state(page);
+  check(s.hostPlace === 'P1' && s.p1 && s.p1.index === i && !s.p2 && !s.panel && !s.labPrompt, 'left: A takes the host and Player 1', s);
+  await page.close();
+}
+
+// ── race (lab #196 review): a Versus rider's pedal doesn't strand P1; a spare pad's A rescues it ──
+console.log('race');
+{
+  const { page, pads } = await open([], { width: 1600, height: 900 });
+  await clickId(page, 'btn-together');
+  await sleep(800);
+  await clickId(page, 'btn-versus');
+  await page.waitForFunction(() => window._game.lobby._currentStep === window._game.lobby.versusStep, { timeout: 20000 });
+  await sleep(600);
+  const join = async (model) => { const n = await pads.plug(model); await sleep(500); await pads.tap(n, 'A', 200); await sleep(500); return n; };
+  const a = await join('xbox');
+  const b = await join('dualsense');
+  await clickId(page, 'btn-versus-continue');
+  await sleep(800);
+  await clickId(page, 'btn-start-ride');
+  await page.waitForFunction(() => window._game.state === 'playing' && window._game.mode === 'versus', { timeout: 180000 });
+  await sleep(1500);
+  await pads.unplug(a);
+  await sleep(10600);
+  let s = await state(page);
+  check(s.labPrompt === 'unavailable' && s.panel && /press ✕ on a spare controller to play as Player 1, or on a rider’s controller to lead the game/.test(s.text), 'race: the host\'s pad gone 10 s: the prompt says what a spare pad and a rider do', s);
+  await pads.hold(b, 'RT', true);
+  await sleep(1200);
+  await pads.hold(b, 'RT', false);
+  s = await state(page);
+  check(s.labPrompt === 'unavailable' && s.hostPlace === 'P1' && s.p1 && !s.p1.available && s.p2 && s.p2.index === b, 'race: the rider pedals: nothing changes (P1 kept, the rider stays in P2)', s);
+  const c = await pads.plug('ds4');
+  await sleep(600);
+  await pads.tap(c, 'A', 200);
+  await sleep(1200);
+  s = await state(page);
+  const race = await page.evaluate(() => ({ state: window._game.state, rigs: window._game.versusRigs ? window._game.versusRigs.length : 0 }));
+  check(s.hostPlace === 'P1' && s.p1 && s.p1.index === c && s.p1.available && s.p2 && s.p2.index === b && !s.panel && race.state === 'playing' && race.rigs === 2, 'race: a spare pad\'s A moves into P1 and rides on (the rider keeps P2)', { ...s, ...race });
+  await page.close();
+}
+
+// ── steam (lab #196 review): a Steam Controller switched off in the lobby with Player 2 here ──
+console.log('steam');
+{
+  const page = await h.gamePage({ storage: STORAGE, before: async (p) => { await installFakeWebHid(p, [hidDevice.steamPuck('body-1'), hidDevice.puckIdleSibling('puck-idle')]); await installFakeGamepads(p); } });
+  const pads = fakePads(page);
+  const hid = fakeHid(page);
+  const p1Hid = () => page.evaluate(() => { const s = window.__controllerManager.playerControllerSlots.find((x) => x.id === 'P1'); return s && s.hidDevice ? s.hidDevice.__fakeKey : null; });
+  await page.waitForFunction(() => window.__controllerManager.hidEntriesWithoutPlayerControllerSlot().some((e) => e.hidActiveSince > 0) || window.__controllerManager.playerControllerSlots.some((x) => x.hidDevice), { timeout: 45000 }).catch(() => {});
+  for (let t = 0; t < 40 && (await p1Hid()) !== 'body-1'; t++) { await hid.hold('body-1', FACE_A.steam, true); await sleep(300); }
+  await hid.hold('body-1', FACE_A.steam, false);
+  await sleep(500);
+  await toHostStep(page);
+  await sleep(500);
+  const x = await pads.plug('xbox');
+  await sleep(600);
+  await pads.tap(x, 'A', 200);
+  await sleep(900);
+  let s = await state(page);
+  check((await p1Hid()) === 'body-1' && s.p2 && s.p2.index === x && s.hostPlace === 'P1', 'steam: (setup) the Steam Controller is Player 1 and the host; an Xbox pad is Player 2', s);
+  await hid.silence('body-1', true);
+  await sleep(6500);
+  s = await state(page);
+  check(s.labPrompt !== 'left' && s.hostPlace === 'P1' && s.p1 && !s.p1.available, 'steam: switched off 6.5 s: no "PLAYER 1 LEFT" (its slot is kept, Unavailable)', s);
+  // Unavailable once it has been quiet 4 s ('stopped-reporting'); the prompt 10 s after that.
+  await sleep(4000);
+  s = await state(page);
+  check(!s.labPrompt, 'steam: no prompt before 10 s Unavailable', s);
+  await sleep(4500);
+  s = await state(page);
+  check(s.labPrompt === 'unavailable' && s.panel && /CONTROLLER DISCONNECTED/.test(s.title), 'steam: the "unavailable" prompt 10 s after it became Unavailable', s);
+  await hid.silence('body-1', false);
+  await sleep(1500);
+  s = await state(page);
+  check(!s.labPrompt && !s.panel && s.hostPlace === 'P1', 'steam: switched back on: the prompt goes, nothing changed', s);
+  await page.close();
+}
+
+// ── coop (lab #196 review): a co-op ride: the card sits under the disconnect pause, both read ──
+for (const vp of [{ width: 1920, height: 1080, name: 'tv' }, { width: 844, height: 390, name: 'phone' }]) {
+  console.log('coop ride ' + vp.name);
+  const { page, pads } = await open(['dualsense'], { width: vp.width, height: vp.height });
+  await toHostStep(page);
+  await sleep(500);
+  const i = await pads.plug('xbox');
+  await sleep(600);
+  await pads.tap(i, 'A');
+  await sleep(900);
+  await clickId(page, 'btn-host-local-next');
+  await sleep(900);
+  await clickId(page, 'btn-start-ride');
+  const riding = await page.waitForFunction(() => window._game.state === 'playing' && window._game.mode === 'local', { timeout: 180000 }).then(() => true).catch(() => false);
+  await sleep(1200);
+  await pads.unplug(0);
+  await sleep(10800);
+  const lay = await page.evaluate(() => {
+    const card = document.querySelector('#host-prompt-panel .hpp-card').getBoundingClientRect();
+    const ov = document.getElementById('disconnect-overlay');
+    const texts = ov ? Array.from(ov.querySelectorAll('*')).filter((e) => e.children.length === 0 && e.textContent.trim() && e.getBoundingClientRect().height > 0).map((e) => e.getBoundingClientRect()) : [];
+    const overlap = texts.some((r) => r.bottom > card.top && r.top < card.bottom && r.right > card.left && r.left < card.right);
+    return { open: document.getElementById('host-prompt-panel').classList.contains('open'), low: document.getElementById('host-prompt-panel').classList.contains('low'), pause: !!ov && ov.style.display !== 'none',
+      fits: card.top >= 0 && card.bottom <= innerHeight, overlap, texts: texts.length };
+  });
+  check(riding && lay.open && lay.low && lay.pause && lay.fits && !lay.overlap, `coop ${vp.name}: mid-ride the card sits under the disconnect pause; both read (${vp.width}x${vp.height})`, lay);
+  if (vp.name === 'tv') await h.shot(page, 'host-prompt-coop-ride');
+  else await h.shot(page, 'host-prompt-coop-ride-phone');
   await page.close();
 }
 

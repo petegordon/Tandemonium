@@ -35,6 +35,8 @@ const CSS = `
 #phone-pad-panel .ppp-status { font-size: 15px; min-height: 2.6em; color: var(--uf-color-fg-muted, #8a93a6); }
 #phone-pad-panel .ppp-status.ok { color: var(--uf-color-accent, #44ff66); }
 #phone-pad-panel .ppp-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+/* Lab #196 · the "left" prompt has no DONE: it stays until someone takes the host. */
+#phone-pad-panel.prompt-left #btn-ppp-done { display: none; }
 #btn-mode-phone.phone-on { color: var(--uf-color-accent, #44ff66); }
 #phone-pad-note { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 9001;
   max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 10px; font-size: 15px;
@@ -71,7 +73,9 @@ export const PHONE_ONE_PROMPT_TEXT = 'Player 1’s phone disconnected. Connect y
  * @param {import('../input-manager.js').InputManager} input
  * @param {{onDrop?: () => void, onReturn?: () => void, onPause?: () => void, onTakeover?: () => void,
  *   onStatus?: (s: string) => void, openInstead?: () => boolean, onDismiss?: () => void,
- *   promptAfterDisconnect?: () => boolean}} [hooks]
+ *   promptAfterDisconnect?: () => boolean,
+ *   promptWords?: (reason: 'unavailable'|'left') => ({ title: string, status: string }|null)}} [hooks]
+ *   promptWords: lab #196 · the prompt's words for its case (game.js: hostPromptText).
  *   onDismiss: lab #196 · the player closed the panel (DONE, Escape, B / Start, a click outside)
  *   while the phone was away or the prompt showed, or the game closed it during the prompt:
  *   the game dismisses the lab's host prompt (no press takes Player 1 after that).
@@ -125,10 +129,22 @@ export function installPhonePadUI(input, hooks = {}) {
   // #909 · the phone-or-controller prompt. Lab #196: it is the lab's host prompt; the game
   // shows and ends it (showHostPrompt / endHostPrompt) when the lab says.
   let prompt = false;
+  /** Lab #196 · the prompt's case: 'left' has no DONE (only someone taking the host ends it). */
+  let promptReason = /** @type {'unavailable'|'left'} */ ('unavailable');
+  let promptText = PHONE_ONE_PROMPT_TEXT;
+  /** @param {'unavailable'|'left'} reason */
+  const sayPrompt = (reason) => {
+    promptReason = reason;
+    const w = hooks.promptWords ? hooks.promptWords(reason) : null;
+    promptText = (w && w.status) || PHONE_ONE_PROMPT_TEXT;
+    titleEl.textContent = (w && w.title) || '📱 PHONE DISCONNECTED';
+    statusEl.textContent = promptText;
+    panel.classList.toggle('prompt-left', reason === 'left');
+  };
   const endPrompt = () => {
     if (!prompt) return;
     prompt = false;
-    panel.classList.remove('prompt');
+    panel.classList.remove('prompt', 'prompt-left');
     // #909 review · ended without the phone back (DONE): the panel says what is true again, the
     // plain drop message (a press no longer takes Player 1). After Disconnect, the plain panel.
     if (dropped) {
@@ -140,13 +156,13 @@ export function installPhonePadUI(input, hooks = {}) {
     }
   };
   /** @param {boolean} [now]  right after Disconnect (no phone away, no timer) (#909) */
-  const showPrompt = (now = false) => {
-    if ((!dropped && !now) || prompt) return;
+  const showPrompt = (now = false, reason = /** @type {'unavailable'|'left'} */ ('unavailable')) => {
+    if (prompt) { sayPrompt(reason); return; }   // the case changed (or the words did)
+    if (!dropped && !now) return;
     prompt = true;
     panel.classList.add('prompt');
-    if (!dropped) titleEl.textContent = '📱 PHONE DISCONNECTED';
     open();
-    statusEl.textContent = PHONE_ONE_PROMPT_TEXT;
+    sayPrompt(reason);
   };
   const host = new PhonePadHost({
     input,
@@ -218,7 +234,7 @@ export function installPhonePadUI(input, hooks = {}) {
     const link = await host.open();
     if (!link) return;   // stopped while opening
     drawLink(link);
-    if (prompt) statusEl.textContent = PHONE_ONE_PROMPT_TEXT;
+    if (prompt) statusEl.textContent = promptText;
     else if (!dropped) statusEl.textContent = STATUS_TEXT[host.status] || '';
     watchPadClose();
   };
@@ -233,6 +249,7 @@ export function installPhonePadUI(input, hooks = {}) {
   // cancels the prompt still to come: in the first 10 s after the drop the timer is cleared,
   // so no prompt pops up later (nor over the pause menu). P1 stays kept for the phone.
   const dismiss = () => {
+    if (prompt && promptReason === 'left') return;   // lab #196 · no DONE on "left"
     const wasPrompt = prompt;
     close();
     if (!wasPrompt && dropped) hooks.onDismiss?.();   // in the first 10 s: the lab's prompt to come is cancelled
@@ -250,7 +267,7 @@ export function installPhonePadUI(input, hooks = {}) {
       const gp = input.gamepadConnected ? input.getGamepadState() : null;
       const bIdx = /** @type {any} */ (input)._gpSwapAB ? 0 : 1;
       const down = !!gp && !!(gp.buttons[bIdx]?.pressed || gp.buttons[9]?.pressed);
-      if (down && !held && !prompt) dismiss();   // #909 · the prompt: a press is Player 1's controller, not a close
+      if (down && !held) dismiss();   // lab #196 · B / Start close it, the "unavailable" prompt too (never "left")
       held = down;
     }, 50);
   };
@@ -272,23 +289,25 @@ export function installPhonePadUI(input, hooks = {}) {
     // phone was Player 1): the same prompt, with a fresh code for a phone, and that controller's
     // press moves it up to Player 1.
     if (hooks.promptAfterDisconnect && hooks.promptAfterDisconnect()) {
-      titleEl.textContent = '📱 PHONE DISCONNECTED';
-      showPrompt(true);
+      showPrompt(true, 'left');
       return;
     }
     close();
   });
   panel.addEventListener('click', (e) => { if (e.target === panel) dismiss(); });
   window.addEventListener('keydown', (e) => {
-    // #909 · a keyboard key does not dismiss the phone-or-controller prompt (DONE still does).
-    if (e.key === 'Escape' && panel.classList.contains('open') && !prompt) dismiss();
+    // Lab #196 · Escape closes it like DONE, the "unavailable" prompt too; "left" has no DONE.
+    if (e.key === 'Escape' && panel.classList.contains('open')) dismiss();
   });
 
   /** @type {any} */ (window).__phonePad = host;   // smoke-test hook
   /** #908 · close the panel (the game shows the join QR in its place). */
   /** @type {any} */ (host).closePanel = close;
   /** Lab #196 · the lab's host prompt shows for Player 1's phone: the panel says so (with the phone's QR). */
-  /** @type {any} */ (host).showHostPrompt = () => showPrompt(true);
+  /** @type {any} */ (host).showHostPrompt = (/** @type {'unavailable'|'left'} */ reason = 'unavailable') => showPrompt(true, reason);
+  /** Lab #196 · DONE, as a pad's back / Start does it (game.js). */
+  /** @type {any} */ (host).dismissPanel = dismiss;
+  Object.defineProperty(host, 'promptReason', { get: () => (prompt ? promptReason : null) });
   /** Lab #196 · the lab's host prompt ended (the phone back, a press took the role, DONE). */
   /** @type {any} */ (host).endHostPrompt = endPrompt;
   /** #909 · the phone-or-controller prompt is up (smoke-test hook too). */

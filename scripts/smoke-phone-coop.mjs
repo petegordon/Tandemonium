@@ -137,10 +137,14 @@ try {
   await game.waitForFunction(() => document.getElementById('phone-pad-panel').classList.contains('open'), { timeout: 15000 }).catch(() => {});
   await clickId(game, 'btn-ppp-stop');
   await game.waitForFunction(() => window.__phonePad.status !== 'connected', { timeout: 30000 }).catch(() => {});
-  const g = await game.evaluate(() => ({ status: window.__phonePad.status, prompt: !!window.__phonePad.promptShown, phoneMenu: !!window._game.input._phoneMenu, phoneTilt: !!window._game.input._phoneTilt, phones: window.__controllerManager.phoneControllers().length, text: document.getElementById('ppp-status').textContent }));
+  const g = await game.evaluate(() => ({ status: window.__phonePad.status, prompt: !!window.__phonePad.promptShown, phoneMenu: !!window._game.input._phoneMenu, phoneTilt: !!window._game.input._phoneTilt, phones: window.__controllerManager.phoneControllers().length, text: document.getElementById('ppp-status').textContent, title: document.getElementById('ppp-title').textContent, done: getComputedStyle(document.getElementById('btn-ppp-done')).display !== 'none' }));
   check(g.status !== 'connected' && !g.phoneMenu && !g.phoneTilt && g.phones === 0, 'PR-06: "Disconnect": the game stops reading the phone and its phone controller goes', g);
   // #909 review: a pad waits in P2 (it pressed while the phone was Player 1), so the prompt shows now.
-  check(g.prompt && /press a button on a controller to play as Player 1/.test(g.text), 'MC-15c: right after Disconnect, with a pad waiting in P2, the prompt shows (a fresh code for a phone)', g);
+  // Lab #196: the host left (the "left" prompt): it has no DONE, only someone taking the host ends it.
+  check(g.prompt && /Player 1 left. Press (A|✕) on a controller to play as Player 1/.test(g.text) && /PLAYER 1 LEFT/.test(g.title) && !g.done, 'MC-15c: right after Disconnect, with a pad waiting in P2, the "left" prompt shows (no DONE; a fresh code for a phone)', g);
+  await game.keyboard.press('Escape');
+  await sleep(300);
+  check(await game.evaluate(() => !!window.__phonePad.promptShown && window.__controllerManager.hostPrompt?.reason === 'left'), 'MC-15c: Escape does not close the "left" prompt (lab #196)');
   check(JSON.stringify(await places()) === JSON.stringify(['P2:gamepad']), 'PR-06: place P1 is free again', await places());
   // The phone page hears that the game left.
   await phone1.waitForFunction(() => !window.__pad.hostHere, { timeout: 10000 }).catch(() => {});
@@ -218,6 +222,8 @@ try {
     await pg.waitForFunction(() => !document.getElementById('phone-pad-panel').classList.contains('open'), { timeout: 10000 }).catch(() => {});
     let pad = null;
     if (p2Pad) { pad = await wakePad(pg, 'xbox'); await sleep(1000); }
+    // Lab #196 (owner): the prompt needs a controller that could take the host: a spare pad, idle.
+    else { await pg.evaluate(() => window.__fakePads.plug('ds4')); await sleep(600); }
     return { pg, pp, ph, pad };
   };
   const placesOf = (pg) => pg.evaluate(() => window.__controllerManager.playerControllerSlots.map((x) => x.id + ':' + (x.controller ? x.controller.kind : '?')).sort());
@@ -237,7 +243,7 @@ try {
     await pg.waitForFunction(() => !!window.__phonePad.promptShown, { timeout: Math.max(500, 11000 - (Date.now() - t0)) }).catch(() => {});
     const up = await pg.evaluate(() => ({ prompt: !!window.__phonePad.promptShown, status: document.getElementById('ppp-status').textContent, qr: !!document.querySelector('#ppp-qr svg') || !!document.getElementById('ppp-link').textContent, at: 0 }));
     up.at = Date.now() - t0;
-    check(up.prompt && /press a button on a controller to play as Player 1/.test(up.status) && up.qr, `MC-15c ${tag}: the prompt by 11 s, with the phone's QR`, up);
+    check(up.prompt && /press (A|✕) on another controller to play as Player 1/.test(up.status) && up.qr, `MC-15c ${tag}: the prompt by 11 s, with the phone's QR`, up);
     return st;
   };
   /**
@@ -284,10 +290,11 @@ try {
     const t0 = await dropPhone(pg, ph);
     await promptTiming(pg, t0, 'lobby');
     await h.shot(pg, 'mc15c-prompt-tv-1920x1080');
-    // A keyboard key does not dismiss it.
+    // Lab #196 (owner): Escape (and a pad's B / Start) close the "unavailable" prompt like DONE.
     await pg.keyboard.press('Escape');
     await sleep(300);
-    check(await promptUp(pg), 'MC-15c lobby: a keyboard key (Escape) does not dismiss the prompt');
+    const esc = await pg.evaluate(() => ({ prompt: !!window.__phonePad.promptShown, lab: window.__controllerManager.hostPrompt }));
+    check(!esc.prompt && !esc.lab, 'MC-15c lobby: Escape closes the "unavailable" prompt like DONE (lab #196)', esc);
     await ph.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await pg.waitForFunction(() => window.__phonePad.status === 'connected', { timeout: 15000 }).catch(() => {});
     await pg.waitForFunction(() => !document.getElementById('phone-pad-panel').classList.contains('open'), { timeout: 5000 }).catch(() => {});
@@ -357,7 +364,7 @@ try {
     await clickId(pg, 'btn-mode-phone');
     await sleep(600);
     const re = await pg.evaluate(() => ({ panel: document.getElementById('phone-pad-panel').classList.contains('open'), status: document.getElementById('ppp-status').textContent, title: document.getElementById('ppp-title').textContent }));
-    check(re.panel && !/press a button/i.test(re.status) && /scan the code/.test(re.status), 'MC-15c DONE: reopened, the panel shows the plain drop message (no "press a button")', re);
+    check(re.panel && !/press A on/i.test(re.status) && /scan the code/.test(re.status), 'MC-15c DONE: reopened, the panel shows the plain drop message (no "press A")', re);
     await clickId(pg, 'btn-ppp-done');
     await sleep(300);
     await wakePad(pg, 'dualsense');
@@ -493,6 +500,46 @@ try {
     check(st.paused && st.panel && /DISCONNECTED/.test(st.title), `MC-15c ${tag}: the first 10 s are as before (paused, the phone's QR)`, st);
     const r = p2Pad ? await pressTakesP1(pg, pp, p2, tag) : (await wakePad(pg, 'dualsense'), await tookP1(pg, tag + ' (one waking press)'));
     check(r.state === 'playing' || r.state === 'countdown', `MC-15c ${tag}: still in the ride (the pause menu waits for the player)`, r.state);
+    await pg.close();
+  }
+
+  // ── Lab #196 (owner): a phone controller's "Become host" ──
+  // Player 1's phone drops; a second phone (joined, in no place) shows Become host while the
+  // prompt is up; its tap makes it the host and moves it into Player 1, where it pedals.
+  console.log('MC-15d phone Become host');
+  {
+    const { pg, ph } = await pairedGame({ viewport: { width: 1920, height: 1080 } });
+    await pg.evaluate(() => window._game.phonePool.open({ next: true }));
+    const jl = await pg.waitForFunction(() => window.__phonePool.pool.joinLink() || null, { timeout: 60000 }).then((x) => x.jsonValue()).catch(() => null);
+    const phone2 = await openPhone(jl);
+    await pg.waitForFunction(() => !!window.__phonePool.pool.entries.get(2)?.present, { timeout: 60000 }).catch(() => {});
+    await pg.evaluate(() => window.__phonePool.close?.());
+    await clickId(pg, 'btn-ppool-done').catch(() => {});
+    const offerShown = () => phone2.evaluate(() => document.getElementById('host-offer').classList.contains('on'));
+    check(!(await offerShown()), 'MC-15d: no Become host while Player 1’s phone is here');
+    const t0 = await dropPhone(pg, ph);
+    await pg.waitForFunction(() => !!window.__phonePad.promptShown, { timeout: Math.max(500, 12000 - (Date.now() - t0)) }).catch(() => {});
+    await phone2.waitForFunction(() => document.getElementById('host-offer').classList.contains('on'), { timeout: 5000 }).catch(() => {});
+    const words = await pg.evaluate(() => document.getElementById('ppp-status').textContent);
+    check(await offerShown() && /tap Become host on a phone controller/.test(words), 'MC-15d: the prompt is up: the second phone shows Become host, and the prompt says so', { words });
+    await h.shot(phone2, 'host-phone-become-host').catch(() => {});
+    await phone2.click('#host-offer');
+    await pg.waitForFunction(() => { const m = window.__controllerManager; const s = m.playerControllerSlots.find((x) => x.id === 'P1'); return !!(s && s.controller && s.controller.kind === 'phone' && s.controller !== null && window.__phonePad.status === 'idle'); }, { timeout: 8000 }).catch(() => {});
+    await sleep(600);
+    const r = await pg.evaluate(() => {
+      const m = window.__controllerManager; const e = window.__phonePool.pool.entries.get(2);
+      const s = m.playerControllerSlots.find((x) => x.id === 'P1');
+      return { p1IsPhone2: !!(s && e && s.controller === e.controller), hostP1: !!(m.host && s && m.host === s.player), prompt: !!window.__phonePad.promptShown, lab: m.hostPrompt, phone1: window.__phonePad.status };
+    });
+    check(r.p1IsPhone2 && r.hostP1 && !r.prompt && !r.lab && r.phone1 === 'idle', 'MC-15d: Become host: the second phone is the host and Player 1 (Player 1’s old phone let go)', r);
+    check(!(await offerShown()), 'MC-15d: the button goes once it is taken');
+    // (whilePhoneHolds reads the first page; this is the paired page's Player 1)
+    await phone2.mouse.move(150, 250); await phone2.mouse.down();
+    let pedals = false;
+    for (const t1 = Date.now(); Date.now() - t1 < 4000 && !pedals;) { pedals = await pg.evaluate(() => window._game.input.isPressed('ArrowLeft')); if (!pedals) await sleep(150); }
+    await phone2.mouse.up();
+    check(pedals === true, 'MC-15d: the second phone pedals Player 1 now', pedals);
+    await phone2.close();
     await pg.close();
   }
 } catch (e) {

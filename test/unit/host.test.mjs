@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { ControllerManager, HOST_PROMPT_AFTER_UNAVAILABLE_MS } from '../../shared/manager.js';
 import { slotIn, bindControllerIn, bindGamepadIn, moveControllerToPlace, slotControllerAvailable } from '../../js/controller-places.js';
 import { hostMenuInput, hostInPlace, hostSlot } from '../../js/host-input.js';
-import { hostPromptText } from '../../js/host-prompt-ui.js';
+import { hostPromptText, confirmLabelFor } from '../../js/host-prompt-ui.js';
 import { PHONE_ONE_PROMPT_MS } from '../../js/phone-controller/phone-pad-ui.js';
 
 if (typeof globalThis.sessionStorage === 'undefined') {
@@ -114,11 +114,86 @@ test('hostMenuInput: Player 1\'s input while the host is in P1 (or none); the ho
   assert.equal(bare.getGamepadState(), null);
 });
 
-test('the host prompt words: connect, a controller; never remote, plug in, hook up or pair', () => {
-  const a = hostPromptText('unavailable', 'Player 1');
-  const b = hostPromptText('left', 'Player 1');
-  assert.match(a.status, /Connect it again, or press a button on a controller to play as Player 1/);
-  assert.match(b.status, /Player 1 left\. Press a button on a controller to play as Player 1/);
-  const all = [a.title, a.status, b.title, b.status].join(' ').toLowerCase();
+test('the host prompt words per case: connect, the confirm glyph; never remote, plug in, hook up or pair', () => {
+  const a = hostPromptText({ reason: 'unavailable', who: 'Player 1', confirm: 'A' });
+  const b = hostPromptText({ reason: 'left', who: 'Player 1', confirm: '✕', phones: true });
+  const c = hostPromptText({ reason: 'unavailable', who: 'Player 3', target: null, confirm: 'A or ✕' });
+  const d = hostPromptText({ reason: 'unavailable', who: 'Player 1', device: 'phone', versusRace: true });
+  assert.match(a.status, /Player 1’s controller disconnected. Connect it again, or press A on another controller to play as Player 1./);
+  assert.match(b.status, /Player 1 left. Press ✕ on a controller to play as Player 1, or tap Become host on a phone controller./);
+  assert.match(c.status, /Player 3’s controller disconnected. Connect it again, or press A or ✕ on another controller to lead the game./, 'Player 1 is someone else’s: no "play as Player 1"');
+  assert.match(d.status, /press A on a spare controller to play as Player 1, or on a rider’s controller to lead the game/);
+  assert.match(b.title, /PLAYER 1 LEFT/);
+  const all = [a, b, c, d].map((x) => x.title + ' ' + x.status).join(' ').toLowerCase();
   for (const w of ['remote', 'plug in', 'hook up', 'pair']) assert.ok(!all.includes(w), w);
+});
+
+test('confirmLabelFor: ✕ for PlayStation, A for the rest, both when both are here', () => {
+  assert.equal(confirmLabelFor([]), 'A');
+  assert.equal(confirmLabelFor(['xbox', 'steam']), 'A');
+  assert.equal(confirmLabelFor(['playstation']), '✕');
+  assert.equal(confirmLabelFor(['playstation', 'xbox', 'playstation']), '✕ or A');
+});
+
+test('owner: only the confirm button takes the host (a pedal or bumper on P2 does not; A does)', () => {
+  const mgr = game();
+  const pads = [pad(0), pad(1)];
+  bindGamepadIn(mgr, 'P1', pads[0], pads);
+  frame(mgr, pads);
+  frame(mgr, [pads[0], pad(1, { press: true })]);
+  frame(mgr, [null, pad(1)]);
+  frame(mgr, [null, pad(1)], 10100);
+  assert.equal(mgr.hostPrompt && mgr.hostPrompt.reason, 'unavailable');
+  const host = mgr.host;
+  for (const i of [7, 6, 4, 5, 1, 2, 3, 12, 9]) {
+    const q = pad(1); q.buttons[i] = button(true);
+    frame(mgr, [null, q]);
+    frame(mgr, [null, pad(1)]);
+    assert.equal(mgr.host, host, `button ${i} does not take it`);
+  }
+  assert.ok(mgr.hostPrompt, 'the prompt stays');
+  frame(mgr, [null, pad(1, { press: true })]);
+  assert.equal(mgr.host, slotIn(mgr, 'P2').player, 'A takes it');
+});
+
+test('owner: the "left" prompt has no DONE; a phone controller counts as a taker and takes it with Become host', () => {
+  const mgr = game();
+  const pads = [pad(0)];
+  const phone1 = mgr.addPhoneController({ name: 'Phone 1' });
+  bindControllerIn(mgr, 'P1', phone1, { how: 'qr' });
+  bindGamepadIn(mgr, 'P2', pads[0], pads);
+  frame(mgr, pads);
+  const free = mgr.addPhoneController({ name: 'Phone 2' });
+  mgr.unbindPlayerControllerSlot(slotIn(mgr, 'P1'), { reason: 'game', cooldown: false });
+  mgr.removePhoneController(phone1);
+  frame(mgr, pads);
+  assert.equal(mgr.hostPrompt && mgr.hostPrompt.reason, 'left');
+  assert.equal(mgr.dismissHostPrompt(), false, 'no DONE on "left"');
+  assert.ok(mgr.hostPrompt);
+  assert.ok(mgr.hostTakerConnected(), 'the free phone counts');
+  const p = mgr.takeHostWithController(free);
+  assert.ok(p && mgr.host === p, 'Become host: the phone’s new player is the host');
+  assert.equal(mgr.hostPrompt, null);
+});
+
+test('showHostPrompt: a game that undid a take shows the prompt again at once', () => {
+  const mgr = game();
+  const pads = [pad(0)];
+  bindGamepadIn(mgr, 'P1', pads[0], pads);
+  frame(mgr, pads);
+  assert.equal(typeof mgr.showHostPrompt, 'function');
+  assert.equal(mgr.showHostPrompt('unavailable'), true, 'a game may show it again at once');
+  assert.equal(mgr.showHostPrompt('unavailable'), false, 'not twice');
+});
+
+test('owner: solo, no other controller: no prompt past 10 s; a second pad connects: the prompt', () => {
+  const mgr = game();
+  const pads = [pad(0)];
+  bindGamepadIn(mgr, 'P1', pads[0], pads);
+  frame(mgr, pads);
+  frame(mgr, [null]);
+  frame(mgr, [null], 11000);
+  assert.equal(mgr.hostPrompt, null, 'no other controller: no prompt');
+  frame(mgr, [null, pad(1)]);
+  assert.equal(mgr.hostPrompt && mgr.hostPrompt.reason, 'unavailable', 'a second pad: the prompt');
 });

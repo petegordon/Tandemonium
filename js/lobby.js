@@ -601,7 +601,7 @@ export class Lobby {
     let attempts = 0;
     const pollForPad = () => {
       // #908 · a phone controller's slot takes place P1 too, here or kept while it is away.
-      if (slotIn(this.controllerManager, 'P1')) return;
+      if (slotIn(this.controllerManager, 'P1') || this.controllerManager.hostPrompt) return;   // lab #196: explicit during the prompt
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
       const claimed = bindFirstAvailableGamepadIn(this.controllerManager, 'P1', pads);
       if (claimed) return;
@@ -5480,10 +5480,11 @@ export class Lobby {
       (this._currentStep === this.hostStep || this._currentStep === this.levelStep));
   }
 
-  /** Any button or stick on Player 1's pad moved this frame (F: this player is active). */
+  /** Any button or stick on the host's pad moved this frame (F: this player is active; lab #196: the host's). */
   _padActive() {
     try {
-      const gp = this.input && this.input.gamepadConnected && this.input.getGamepadState();
+      const mi = this.menuInput || this.input;
+      const gp = mi && mi.gamepadConnected && mi.getGamepadState();
       if (!gp) return false;
       return gp.buttons.some((b) => b && b.pressed) || gp.axes.some((v) => Math.abs(v) > 0.5);
     } catch (e) { return false; }
@@ -6741,7 +6742,8 @@ export class Lobby {
     // auto-claims on user input), and pressing A on what the UI labels
     // "P2" would end up claiming P1 instead. See #204 repro.
     // #908 · never while a phone controller holds place P1 (bindIn refuses a taken place too).
-    if (this.input && this.input.gamepadIndex === null && !this.input.phoneSlot && this.controllerManager) {
+    // Lab #196 · never while the host prompt is up: taking Player 1 then is explicit (A / ✕).
+    if (this.input && this.input.gamepadIndex === null && !this.input.phoneSlot && this.controllerManager && !this.controllerManager.hostPrompt) {
       bindFirstAvailableGamepadIn(this.controllerManager, 'P1', gamepads);
     }
 
@@ -7364,7 +7366,7 @@ export class Lobby {
     // auto-claim (pads plugged in pre-launch never fire gamepadconnected;
     // same rationale as _detectLocalP2State's forced claim).
     // #908 · never while a phone controller holds place P1 (bindIn refuses a taken place too).
-    if (this.input && this.input.gamepadIndex === null && !this.input.phoneSlot && this.controllerManager) {
+    if (this.input && this.input.gamepadIndex === null && !this.input.phoneSlot && this.controllerManager && !this.controllerManager.hostPrompt) {   // lab #196
       const pads = (navigator.getGamepads ? navigator.getGamepads() : []) || [];
       bindFirstAvailableGamepadIn(this.controllerManager, 'P1', pads);
     }

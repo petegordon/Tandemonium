@@ -89,6 +89,9 @@ export function resetPhoneSynthetic(gp) {
  * @property {(label: string) => void} setLabel
  * @property {string|null} link
  * @property {string} status
+ * @property {any} [input]  the InputManager its phone drives (lab #196: routeTo moves it)
+ * @property {(on: boolean) => void} [setHostOffer]  lab #196 · Become host on the phone
+ * @property {(() => void)|null} [onBecomeHost]
  */
 
 export class PhoneEntry {
@@ -147,6 +150,7 @@ export class PhoneEntry {
 
   /** #848 · no phone here any more: put this phone controller back on the shared QR. */
   reoffer() {
+    this._unroute();
     this._dropController();
     this.everJoined = false;
     this.present = false;
@@ -216,6 +220,29 @@ export class PhoneEntry {
     return this.input;
   }
 
+  /**
+   * Lab #196 · this phone tapped Become host and moved into a place whose InputManager is the
+   * game's own (Player 1's): its tilt, pedals and menu pad drive that input from now on, until
+   * the seat gives it back (release), it is reoffered or let go.
+   * @param {any} input  the place's InputManager @param {string} [label]
+   */
+  routeTo(input, label) {
+    if (!input || this.host.input === input) return;
+    this._unroute();
+    this.host.input = input;
+    this.attached = true;
+    if (label) this.host.setLabel(label);
+  }
+
+  /** Lab #196 · back to its own InputManager. */
+  _unroute() {
+    const was = this.host.input;
+    if (was && was !== this.input) {
+      try { was.detachPhone?.(); } catch { /* gone */ }
+      this.host.input = this.input;
+    }
+  }
+
   /** #908 · the place its phone controller is bound in, or null. */
   get placeId() {
     const s = this.manager && this.controller ? this.manager.playerControllerSlotOf(this.controller) : null;
@@ -224,6 +251,7 @@ export class PhoneEntry {
 
   /** The seat gave the phone back: it's a free controller again. */
   release() {
+    this._unroute();
     this.attached = false;
     this.host.setLabel(this.identity.name);
     const mgr = this.manager;
@@ -239,6 +267,7 @@ export class PhoneEntry {
 
   /** Let the phone go for good (its phone controller in the pad room closes). */
   destroy() {
+    this._unroute();
     this._dropController();
     this.attached = false;
     this.present = false;
