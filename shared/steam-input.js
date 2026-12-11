@@ -192,8 +192,8 @@ export function steamInputCheck({ steamMap = null, controllers = [], pads = [], 
     summary = `Steam Input is holding ${what}. It plays as a plain gamepad: no tilt steering.`;
     steps = [
       `In Steam, open ${appName}'s controller settings.`,
-      'Set the Steam Input override to "Disable Steam Input".',
-      `Close ${appName} and start it again.`,
+      'Turn off "Use Steam Input Translation" at the top.',
+      `If tilt steering does not come on, close ${appName} and start it again.`,
     ];
   }
 

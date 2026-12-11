@@ -100,7 +100,7 @@ console.log('IN-22 DualSense held by Steam Input');
   const shown = await page.waitForFunction(() => document.getElementById('steam-input-sheet')?.hasAttribute('open'), { timeout: 12000, polling: 100 }).then(() => true).catch(() => false);
   const body = await page.evaluate(() => document.getElementById('steam-input-body')?.textContent || '');
   await page.screenshot({ path: `${h.outDir || '/tmp/tandemonium-steam-input'}/in-22-sheet.png` }).catch(() => {});
-  check(shown && /holding a PlayStation 5 controller/.test(body) && /Disable Steam Input/.test(body), 'IN-22 the Steam Input sheet shows at the menu, with the steps', { shown, body });
+  check(shown && /holding a PlayStation 5 controller/.test(body) && /Use Steam Input Translation/.test(body), 'IN-22 the Steam Input sheet shows at the menu, with the steps', { shown, body });
   const rep = await page.evaluate(() => window.__steamInputCheck());
   check(rep && rep.verdict === 'steam-holds-gyro' && rep.launch && rep.launch.steamInputFor.playstation === true, 'IN-22 the check says Steam holds it', rep && { verdict: rep.verdict, held: rep.held });
   await page.evaluate(() => document.getElementById('steam-input-open').click());

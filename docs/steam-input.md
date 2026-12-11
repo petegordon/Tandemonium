@@ -102,7 +102,8 @@ What the game does instead (controller-core 0.17, `shared/steam-input.js`,
 - **It says so, once per launch,** on the main menu: the "Steam Input has your
   controller" sheet, with the three steps and OPEN STEAM SETTINGS
   (`steam://controllerconfig/<appid>`, opened by `electron/main.js`). The
-  player sets the override to "Disable Steam Input" and restarts the game.
+  player turns off "Use Steam Input Translation" there; the controller comes
+  back as a Sony DualSense with gyro on.
   "Don't show this again" is for a player who wants Steam's remapping.
 - **The controller has its real name:** `DualSense (Steam Input)` with
   PlayStation prompts. Its Players row says "Steam Input has this controller:
@@ -119,9 +120,19 @@ the controller lab's **Steam Input check** window (tray menu, or
 `overlay/steam-input.html?show=held` on the lab site) replays every case.
 `smoke:steam-input` IN-22 covers it.
 
+Confirmed on the Steam playtest build, 2026-12-11: with "Use Steam Input
+Translation" on, a DualSense is "Xbox Wireless (BT)" with no gyro (WebHID does
+not see it at all, so there is no reading it behind Steam's back); with it off,
+"Sony DualSense" with gyro. Steam's own page gives the reason it was on: "This
+game has built in controller support for some controllers, but not yours. So
+we're using Steam Input to translate button presses for you." Steam turns
+translation on by default for any controller type the app does not declare
+support for, so the lasting fix is to declare PlayStation (and Switch) controller
+support for the app in Steamworks. Steam's default layout for it is "Gamepad with
+Mouse and Gyro": while held, tilting the pad moves the mouse pointer.
+
 Not yet checked on hardware: that `steam://controllerconfig/<appid>` lands on
-the right page in the current Steam client, and what `EnableConfiguratorSupport`
-reads on a real launch.
+that page, and what `EnableConfiguratorSupport` reads on a real launch.
 
 ## Known gap
 
