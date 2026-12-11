@@ -6175,11 +6175,24 @@ ON</button>
     <uf-setting id="tourist-note-never" label="Don't show this again"></uf-setting>
     <div slot="actions"><uf-button id="tourist-note-return">RETURN</uf-button><uf-button variant="accent" id="tourist-note-fun">HAVE FUN!</uf-button></div>
   </uf-sheet>
+  <style>
+    .si-body { color: var(--uf-color-fg-muted); }
+    .si-body .si-summary { margin: 0 0 .6em; color: var(--uf-color-fg); font-weight: 700; }
+    .si-body .si-steps { margin: 0 0 .6em; padding-left: 1.4em; line-height: 1.5; }
+    .si-body .si-foot { margin: 0; font-size: var(--uf-size-sm); }
+    .pl-steam-held { margin: 0; display: flex; align-items: center; gap: var(--uf-space-3); flex-wrap: wrap; color: #ffd27f; font-size: var(--uf-size-sm); }
+  </style>
   <!-- #820 · Steam build, no gyro controller or phone seen (js/gyro-tip.js). GOT IT takes the first focus. -->
   <uf-sheet id="gyro-tip-sheet" heading="Best with motion control" size="sm">
     <p style="margin:0;color:var(--uf-color-fg-muted);">No gyro controller found. Tandemonium is best played with a gyro controller, or your phone with gyro motion control.</p>
     <uf-setting id="gyro-tip-never" label="Don't show this again"></uf-setting>
     <div slot="actions"><uf-button variant="accent" id="gyro-tip-ok">GOT IT</uf-button></div>
+  </uf-sheet>
+  <!-- Steam Input holds a motion controller (js/steam-input-notice.js, docs/steam-input.md). -->
+  <uf-sheet id="steam-input-sheet" heading="Steam Input has your controller" size="sm">
+    <div id="steam-input-body" class="si-body"></div>
+    <uf-setting id="steam-input-never" label="Don't show this again"></uf-setting>
+    <div slot="actions"><uf-button id="steam-input-later">NOT NOW</uf-button><uf-button variant="accent" id="steam-input-open">OPEN STEAM SETTINGS</uf-button></div>
   </uf-sheet>
   <uf-sheet id="quit-sheet" heading="Quit Tandemonium?" size="sm" tone="danger">
     <p style="margin:0;color:var(--uf-color-fg-muted);">Close the game and go back to the desktop.</p>

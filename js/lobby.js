@@ -102,6 +102,7 @@ import * as analytics from './analytics.js';
 import { SteamJoin } from './steam-join.js';
 import { ControllerRegistry } from '../shared/drivers/controller-registry.js';
 import { GyroTip, gyroOptionAvailable } from './gyro-tip.js';
+import { SteamInputNotice, replayedSteamInputCheck } from './steam-input-notice.js';
 import { isHidEntryAvailable } from '../shared/manager.js';
 import { identityOf, identifyGamepadId, identifyHidDevice, KEYBOARD_IDENTITY } from '../shared/device-identity.js';
 import { slotIn, slotHasController, slotIsPhone, placeNumber, backToOneTeam, bindGamepadIn, bindHidDeviceIn, bindFirstAvailableGamepadIn, leavePlace } from './controller-places.js';
@@ -771,6 +772,7 @@ export class Lobby {
     if (step === this.hostStep || step === this.modeStep) this._hostBotRide = false;   // a bot ride starts from the room's CHOOSE LEVEL
     if (step === this.modeStep) this._scheduleMenuBikeCheck();   // #736 · back on the main menu: any new bike
     if (step === this.modeStep) this._gyroTip?.arm();   // #820
+    if (step === this.modeStep) this._steamInputNotice?.arm();
     if (this._inSeatRoom() && !this._bikeRideable(this._presetKeys[this._presetIndex])) {   // no locked bike in a room
       const i = this._presetKeys.indexOf(this.selectedPresetKey || 'default');
       this._presetIndex = i >= 0 ? i : 0;
@@ -3658,7 +3660,46 @@ export class Lobby {
       });
     }
     this._initGyroTip();
+    this._initSteamInputNotice();
     this._syncSystemBar();
+  }
+
+  /** Steam Input holds a motion controller: say so once, and open Steam's settings (js/steam-input-notice.js). */
+  _initSteamInputNotice() {
+    const $ = (id) => /** @type {any} */ (document.getElementById(id));
+    const sheet = $('steam-input-sheet');
+    if (!sheet) return;
+    const steamInput = window.steam && window.steam.input;
+    sheet.attachFocus(this._stepFocus);
+    const notice = new SteamInputNotice({
+      sheet, body: $('steam-input-body'), toggle: $('steam-input-never'), open: $('steam-input-open'), later: $('steam-input-later'),
+      focus: this._stepFocus, steamInput,
+      manager: () => this.controllerManager,
+      log: (msg) => { try { window.electronApp?.diag?.(msg); } catch (e) {} },
+      canShow: () => !this._tapOverlay && !this._activeModal
+        && document.visibilityState === 'visible'
+        && this.lobbyEl?.style.display !== 'none' && this._flow.current === this.modeStep.id
+        && ![...document.querySelectorAll('uf-sheet[open], #options-overlay.visible, .phone-qr-panel.open')].some((el) => el.getClientRects().length),
+    });
+    // DevTools: __steamInputNotice() shows it for what is here; __steamInputNotice('held') replays the playtest case.
+    /** @type {any} */ (window).__steamInputNotice = (replay) => notice.show(replay ? replayedSteamInputCheck(replay) : notice.check());
+    /** @type {any} */ (window).__steamInputCheck = () => notice.check();
+    if (!steamInput) return;   // off Steam nothing holds a controller: the hook above is all there is
+    this._steamInputNotice = notice;
+    notice.arm();
+  }
+
+  /** Is seat n's controller one Steam Input holds (no gyro; core 0.17 `controller.heldBySteam`)? */
+  seatHeldBySteam(n) {
+    const input = n === 1 ? this.input : (this._seatPlayer(n) || {}).input;
+    const c = input && input._slot && input._slot.controller;
+    return !!(c && c.heldBySteam);
+  }
+
+  /** Open the Steam Input sheet from the Players sheet's button. */
+  showSteamInputHelp() {
+    const show = /** @type {any} */ (window).__steamInputNotice;
+    return typeof show === 'function' ? show() : false;
   }
 
   /** #820 · the Steam build's "best with motion control" popup. */
@@ -3919,7 +3960,7 @@ export class Lobby {
         // Gyro defaults on whenever the controller's motion sensors are bound
         // (the desktop app grants every controller, so that's automatic there).
         // A browser that hasn't granted this controller yet needs one click.
-        gyroHint: !capable ? 'Not available on this controller'
+        gyroHint: !capable ? (this.seatHeldBySteam(1) ? 'Steam Input has this controller, so it cannot tilt-steer here' : 'Not available on this controller')
           : (gyro || this._motionPermitted) ? 'Tilt the controller to lean'
           : 'Turn on to connect the gyro (your browser asks once)' };
     }
@@ -3927,7 +3968,7 @@ export class Lobby {
     const input = p && p.input;
     const capable = this._inputHasGyro(input);
     return { stick: !!(input && !input.suppressGamepadLean), gyro: !!(input && input.motionEnabled && capable), gyroCapable: capable,
-      gyroHint: capable ? 'Tilt the controller to lean' : 'Not available on this controller' };
+      gyroHint: capable ? 'Tilt the controller to lean' : (this.seatHeldBySteam(n) ? 'Steam Input has this controller, so it cannot tilt-steer here' : 'Not available on this controller') };
   }
 
   /**

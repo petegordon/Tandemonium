@@ -160,6 +160,7 @@ if (steam) {
     if (!inputOk) throw new Error('Steam Input init returned false');
     steamInputReady = true;
     _diagLog('Steam Input initialized (emulation mode: no action manifest)');
+    _diagLog(`[SteamInput] launch: EnableConfiguratorSupport=${process.env.EnableConfiguratorSupport ?? 'unset'} (1 PlayStation, 2 Xbox, 4 generic, 8 Switch)`);
   } catch (err) {
     _diagLog('Steam Input init failed: ' + err.message);
   }
@@ -234,6 +235,30 @@ ipcMain.handle('app:display', (e) => {
 ipcMain.handle('steam:isAvailable', () => !!steam);
 ipcMain.handle('steam:input:isAvailable', () => steamInputReady);
 ipcMain.handle('steam:input:xinputMap', () => steamXInputMap);
+// What Steam put in our environment at launch: the app id, and the mask of controller types
+// Steam Input is on for (core's parseSteamLaunch reads it). Evidence for the Steam Input
+// check (js/steam-input-notice.js); the slot map above decides.
+function steamLaunchEnv() {
+  const e = process.env;
+  return {
+    SteamAppId: e.SteamAppId || (steam ? String(appId) : undefined), SteamGameId: e.SteamGameId,
+    SteamClientLaunch: e.SteamClientLaunch, EnableConfiguratorSupport: e.EnableConfiguratorSupport,
+  };
+}
+ipcMain.handle('steam:input:launch', () => steamLaunchEnv());
+// Steam has no call that switches Steam Input off for a running game. This opens Steam's
+// controller settings for this app, where the player turns it off. Our own app id only.
+ipcMain.handle('steam:input:openSettings', async () => {
+  if (!steam) return false;
+  try {
+    await require('electron').shell.openExternal(`steam://controllerconfig/${Number(appId)}`);
+    _diagLog(`[SteamInput] opened steam://controllerconfig/${Number(appId)}`);
+    return true;
+  } catch (err) {
+    _diagLog('[SteamInput] could not open Steam\'s controller settings: ' + err.message);
+    return false;
+  }
+});
 // #617 · Steam Controller haptics. A Steam Controller read over WebHID has no rumble
 // command of the game's own, so the renderer also asks Steam: TriggerVibration on a handle
 // from the XInput-slot map (Steam renders it as the controller's haptics), stopped after

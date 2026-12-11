@@ -79,6 +79,50 @@ candidates and handle pinning in the lobby) was deleted in #581.
    turned on is captured, loses our gyro, and plays as a virtual pad with
    whatever gyro the layout gives it.
 
+## When Steam holds a DualSense anyway (the Steam Input check)
+
+Seen in the December 2026 playtest: a DualSense showed up as "Xbox Wireless (BT)"
+with Gyro steering "not available on this controller". Steam Input was holding
+it, so the game only ever saw Steam's virtual pad, and the pad's id
+(`Xbox 360 Controller (XInput STANDARD GAMEPAD)`, no vid:pid) fell through to
+the first Xbox entry in the device list.
+
+**The game cannot switch Steam Input off.** Steam has no call for it. What
+decides capture is, in order: the player's per-game override, the player's
+global setting for that controller type, and the game's Steamworks defaults
+(above). Those defaults are **per app id**: the playtest (4510250) and the main
+game (4482940) are set separately, so check both.
+
+What the game does instead (controller-core 0.17, `shared/steam-input.js`,
+`js/steam-input-notice.js`):
+
+- **It knows at launch.** Steam's slot map lists a PS4 / PS5 / Switch Pro type
+  that WebHID does not read: that controller is held (`mgr.steamInputCheck()`,
+  verdict `steam-holds-gyro`). No press is needed.
+- **It says so, once per launch,** on the main menu: the "Steam Input has your
+  controller" sheet, with the three steps and OPEN STEAM SETTINGS
+  (`steam://controllerconfig/<appid>`, opened by `electron/main.js`). The
+  player sets the override to "Disable Steam Input" and restarts the game.
+  "Don't show this again" is for a player who wants Steam's remapping.
+- **The controller has its real name:** `DualSense (Steam Input)` with
+  PlayStation prompts. Its Players row says "Steam Input has this controller:
+  no tilt steering" with a How to fix button that opens the same sheet.
+- **The log has the evidence.** `tandemonium-diag.log` gets
+  `[SteamInput check] …` (verdict, Steam's slots, each controller and its
+  sources) and `[SteamInput] launch: EnableConfiguratorSupport=…`, the mask of
+  controller types Steam Input is on for in this launch (1 PlayStation, 2 Xbox,
+  4 generic, 8 Switch; undocumented by Valve, so evidence only).
+
+To look at it without Steam: `__steamInputNotice('held')` in DevTools shows the
+sheet for the playtest case, `__steamInputCheck()` returns the live report, and
+the controller lab's **Steam Input check** window (tray menu, or
+`overlay/steam-input.html?show=held` on the lab site) replays every case.
+`smoke:steam-input` IN-22 covers it.
+
+Not yet checked on hardware: that `steam://controllerconfig/<appid>` lands on
+the right page in the current Steam client, and what `EnableConfiguratorSupport`
+reads on a real launch.
+
 ## Known gap
 
 On the virtual-pad fallback the game cannot tell a gyro-driven left stick from
@@ -92,7 +136,7 @@ that case should count as gyro, not stick (#499).
 |---|---|
 | A pad is missing from the lobby | `__whyNotHid()` in DevTools: which WebHID Steam Controllers are live, so whether the twin filter fired |
 | Gyro dead on a Steam Controller | the heartbeat (0 expected); then the active layout's Gyro Behavior; then whether Stick steering is Off |
-| Gyro dead on a DualSense | Steam's PlayStation support for this game (it should be off); the Controls dialog shows the pad's source |
+| Gyro dead on a DualSense, or it is named "DualSense (Steam Input)" | Steam Input holds it: the `[SteamInput check]` line in the log, then Steam's PlayStation support for this game and this app id (it should be off) |
 | `[SteamInput diag] XInput slots:` | which virtual pad is which physical controller |
 
 ## References

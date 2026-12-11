@@ -97,3 +97,14 @@ export {
   formatSerial,
   isMacSerial,
 } from './controller-inventory.js';
+
+export {
+  STEAM_INPUT_TYPE_NAMES,
+  steamInputTypeName,
+  steamTypeLosesGyroWhenHeld,
+  steamHeldIdentity,
+  parseSteamLaunch,
+  steamControllerSettingsUrl,
+  steamInputCheck,
+  steamInputCheckText,
+} from './steam-input.js';

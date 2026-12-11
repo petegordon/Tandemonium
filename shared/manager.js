@@ -25,6 +25,7 @@
 
 import { ControllerRegistry } from './drivers/controller-registry.js';
 import { identityOf, identifyGamepadId, identifyHidDevice, connectionOf, KEYBOARD_IDENTITY } from './device-identity.js';
+import { steamInputCheck } from './steam-input.js';
 import {
   Controller, DEFAULT_CONTROLLER_UNAVAILABLE_AFTER_MS, hidUnavailableBecause, lastReportOf,
   isSteamControllerEntry, isXInputPadId, steamSlotForPadIndex, steamTypeFamily, isUnknownSteamType,
@@ -2689,6 +2690,17 @@ export class ControllerManager {
   setSteamInputMap(map) { this._steamMap = Array.isArray(map) ? map : null; }
 
   /**
+   * 0.17 · The Steam Input check: is Steam holding a motion controller that
+   * WebHID would read (so it has lost its gyro)? A plain report an app shows or
+   * logs; see steam-input.js. Uses the slot map last given to setSteamInputMap.
+   * @param {{ pads?: any[], launch?: any, appName?: string }} [o]
+   * @returns {import('./steam-input.js').SteamInputCheck}
+   */
+  steamInputCheck({ pads = [], launch = null, appName } = {}) {
+    return steamInputCheck({ steamMap: this._steamMap, controllers: this.allControllers(), pads, launch, appName });
+  }
+
+  /**
    * The Available controllers a player could use right now, oldest first: one
    * per controller whatever it arrives through (WebHID, a live or frozen
    * Gamepad pad, Steam's XInput twin). Receiver interfaces that never
@@ -3623,6 +3635,9 @@ export class ControllerManager {
     if (!s) return identityOf(null);
     if (s._phone) return s._phone.identity;
     if (s.driver && s.driver.entry) return identityOf(s.driver.entry);
+    // 0.17 · Steam Input holds it: named from Steam's slot type, not the XInput pad's id.
+    const held = this._controllerOfPlace(s);
+    if (held && held.heldBySteam) return held.identity;
     if (s.controllerLabel) {
       const byLabel = identifyGamepadId(s.controllerLabel);
       if (byLabel.entry) return byLabel;
@@ -3749,7 +3764,7 @@ export class ControllerManager {
       if (Math.max(0, ...axes.slice(0, 4).map((a) => Math.abs(a || 0))) > 0.5) continue;   // stuck-stick BT ghost
       const vp = ControllerRegistry.parseGamepadVendorProduct(gp.id);
       if (vp && pooledVp.has(vp.vendorId + ':' + vp.productId)) continue;   // already a pooled row
-      const id = identifyGamepadId(gp.id);
+      const id = pinfo && pinfo.unit && pinfo.unit.heldBySteam ? pinfo.unit.identity : identifyGamepadId(gp.id);
       rows.push({
         key: 'g:' + gp.index, kind: 'pad', slotId: null, gamepadIndex: gp.index,
         available: true, slotted: false, player: null, position: null, ready: false,

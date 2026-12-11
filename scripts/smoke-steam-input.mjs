@@ -10,11 +10,13 @@
 //   IN-19  two Steam Controllers under Steam (two virtual XInput pads, gyro on
 //          the left stick): tilting the controller on the desk doesn't take
 //          Player 1; the one you press on is P1 and its D-pad moves the menu focus
+//   IN-22  a DualSense Steam Input holds: the Steam Input sheet at the menu, its real
+//          name, and a Gyro steering row that says why it is off
 //   IN-21  #499: Stick steering Off doesn't zero a Steam-only Steam
 //          Controller's lean (its gyro arrives on the stick); it still zeroes
 //          a real Xbox pad's stick
 import { startHarness, sleep, waitState } from './lib/smoke-harness.mjs';
-import { installFakeSteam, ELECTRON_UA } from './lib/fake-steam.mjs';
+import { installFakeSteam, fakeSteam, ELECTRON_UA } from './lib/fake-steam.mjs';
 import { installFakeGamepads, fakePads } from './lib/fake-gamepads.mjs';
 
 const h = await startHarness({ port: 8966, outDir: 'tandemonium-steam-input' });
@@ -78,6 +80,40 @@ for (const [type, label, wantLean] of [['14', 'Steam Controller (Steam only)', t
   await pads.stick(0, 'LX', 0);
   if (wantLean) check(!!r && r.steamGyro && Math.abs(r.lean) > 0.1, `IN-21 ${label}: Stick steering Off keeps its gyro lean`, r);
   else check(!!r && !r.steamGyro && r.lean === 0, `IN-21 ${label}: Stick steering Off zeroes its stick`, r);
+  await page.close();
+}
+
+// ── IN-22: a DualSense Steam Input holds — named for what it is, and the game says so ──
+console.log('IN-22 DualSense held by Steam Input');
+{
+  const page = await h.gamePage({
+    userAgent: ELECTRON_UA, storage: { tandemonium_tutorial_done: 'smoke' },
+    before: async (p) => {
+      await installFakeSteam(p, { xinput: [{ index: 0, handle: '100', type: '13' }], steamInputNotice: true, launch: { SteamAppId: '4510250', EnableConfiguratorSupport: '1' } });
+      await installFakeGamepads(p, { atBoot: ['xbox'] });
+    },
+  });
+  const pads = fakePads(page);
+  const steam = fakeSteam(page);
+  await page.waitForFunction(() => !!document.getElementById('btn-solo'), { timeout: 15000 });
+  // Known from Steam's slot map alone: the sheet comes up before any press.
+  const shown = await page.waitForFunction(() => document.getElementById('steam-input-sheet')?.hasAttribute('open'), { timeout: 12000, polling: 100 }).then(() => true).catch(() => false);
+  const body = await page.evaluate(() => document.getElementById('steam-input-body')?.textContent || '');
+  await page.screenshot({ path: `${h.outDir || '/tmp/tandemonium-steam-input'}/in-22-sheet.png` }).catch(() => {});
+  check(shown && /holding a PlayStation 5 controller/.test(body) && /Disable Steam Input/.test(body), 'IN-22 the Steam Input sheet shows at the menu, with the steps', { shown, body });
+  const rep = await page.evaluate(() => window.__steamInputCheck());
+  check(rep && rep.verdict === 'steam-holds-gyro' && rep.launch && rep.launch.steamInputFor.playstation === true, 'IN-22 the check says Steam holds it', rep && { verdict: rep.verdict, held: rep.held });
+  await page.evaluate(() => document.getElementById('steam-input-open').click());
+  await sleep(300);
+  const after = await page.evaluate(() => document.getElementById('steam-input-sheet')?.hasAttribute('open'));
+  check((await steam.openedSettings()) === 1 && !after, 'IN-22 OPEN STEAM SETTINGS opens Steam\'s controller settings and closes the sheet', { opened: await steam.openedSettings(), after });
+  await pads.tap(0, 'A'); await sleep(700);
+  const seat = await page.evaluate(() => {
+    const lobby = window._game.lobby;
+    return { name: lobby._p1Identity()?.name, family: lobby._p1Identity()?.glyphFamily, held: lobby.seatHeldBySteam(1), steering: lobby.seatSteering(1) };
+  });
+  check(seat.name === 'DualSense (Steam Input)' && seat.family === 'playstation', 'IN-22 Player 1\'s controller is a DualSense, not "Xbox Wireless (BT)"', seat);
+  check(seat.held && seat.steering.gyroCapable === false && /Steam Input has this controller/.test(seat.steering.gyroHint), 'IN-22 its Gyro steering row says why it is off', seat);
   await page.close();
 }
 

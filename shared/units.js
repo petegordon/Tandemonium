@@ -118,6 +118,40 @@ export function isUnknownSteamType(type) {
 }
 
 /**
+ * Does this Steam type belong to a controller we read over WebHID with its
+ * motion sensors (so Steam holding it costs the player gyro steering)?
+ * A Steam Controller is not one: Steam always holds it, and its gyro arrives
+ * through the Steam layout.
+ */
+export function steamTypeLosesGyroWhenHeld(type) {
+  const fam = steamTypeFamily(type);
+  return fam === 'dualsense' || fam === 'switch-pro';
+}
+
+// What a player calls a controller Steam holds, and which button prompts it
+// wears. Steam's virtual pad is Xbox-ordered, so a Switch Pro keeps Xbox prompts.
+const STEAM_HELD_IDENTITY = {
+  5: { name: 'DualShock 4', glyphFamily: 'playstation' },
+  13: { name: 'DualSense', glyphFamily: 'playstation' },
+  10: { name: 'Switch Pro', glyphFamily: 'xbox' },
+};
+
+/**
+ * The identity of a controller that only reaches the page through Steam's
+ * virtual pad, from Steam's type; null when Steam's type says nothing better
+ * than the pad's own id (Xbox, generic, unknown, a Steam Controller).
+ * `viaSteamInput` marks it; `entry` is null, so it has no capabilities of ours.
+ * @param {string|number|null|undefined} type
+ * @returns {(import('./device-identity.js').DeviceIdentity & { viaSteamInput: true })|null}
+ */
+export function steamHeldIdentity(type) {
+  const t = String(type ?? '').trim().replace(/^k_ESteamInputType_/i, '');
+  const hit = /^\d+$/.test(t) ? STEAM_HELD_IDENTITY[Number(t)] : null;
+  if (!hit) return null;
+  return { name: `${hit.name} (Steam Input)`, shortName: hit.name, glyphFamily: hit.glyphFamily, swapAB: false, entry: null, viaSteamInput: true };
+}
+
+/**
  * Steam's XInput slot behind the XInput pad at `index`, by rank: Chromium hands
  * XInput pads ascending Gamepad indices in enumeration order, so the k-th XInput
  * pad is the k-th occupied XInput slot. Only sound when every XInput pad
@@ -257,11 +291,24 @@ export class Controller {
     return out;
   }
 
+  /**
+   * 0.17 · Steam Input holds this controller: it reaches the page only as Steam's
+   * virtual XInput pad, though it is a motion controller we would read over WebHID
+   * (a DualSense, DualShock 4 or Switch Pro). It has no gyro here. Known only once
+   * Steam's slot map names its pad (`steamSlot`). See steam-input.js.
+   * @returns {boolean}
+   */
+  get heldBySteam() {
+    return !this._phone && !this.entry && !!this.steamSlot && steamTypeLosesGyroWhenHeld(this.steamSlot.type);
+  }
+
   /** What to call it (driver entry first: a GameSir that presents itself as a Sony pad is named by its HID driver). */
   get identity() {
     if (this._phone) return identityOf(null, this._phone.name);
     const e = this.entry;
     if (e && e.driver && e.driver.entry) return identityOf(e.driver.entry);
+    // Steam holds it (docs/controller-units.md F3): the pad's own id only says "Xbox 360".
+    if (this.heldBySteam) { const held = steamHeldIdentity(this.steamSlot.type); if (held) return held; }
     if (this.padId) {
       const byId = identifyGamepadId(this.padId);
       if (byId.entry || !e) return byId;

@@ -24,6 +24,11 @@
 // '1' Steam Controller, '14' Steam Deck / 2026 Steam Controller, '3' Xbox One.
 
 function browserFake(init) {
+  // The Steam Input sheet would sit over other Steam smokes with a PlayStation pad; smoke:steam-input asks for it.
+  try {
+    if (init.steamInputNotice) localStorage.removeItem('tandemonium_steam_input_notice_off');   // an earlier page of the run may have set it
+    else localStorage.setItem('tandemonium_steam_input_notice_off', '1');
+  } catch (e) {}
   // #820 · the no-gyro popup would sit over every other Steam smoke; smoke:gyro-tip asks for it.
   if (!init.gyroTip) { try { localStorage.setItem('tandemonium_gyro_tip_off', '1'); } catch (e) {} }
   const state = {
@@ -74,6 +79,9 @@ function browserFake(init) {
     input: {
       isAvailable: () => ok(state.available),
       getXInputMap: () => state.xinput,
+      // The Steam Input check: what Steam said at launch, and every time the game opened Steam's settings.
+      getLaunch: () => ok(init.launch || { SteamAppId: '4510250' }),
+      openSettings: () => { state.openedSettings = (state.openedSettings || 0) + 1; return ok(true); },
       getFullDiag: () => ok({ ready: state.available, controllers: [], xinput: state.xinput }),
     },
   };
@@ -109,6 +117,8 @@ export function fakeSteam(page) {
   const call = (fn, ...args) => page.evaluate((f, a) => window.__fakeSteam[f](...a), fn, args);
   return {
     setXInput: (map) => call('setXInput', map),
+    /** How many times the game opened Steam's controller settings. */
+    openedSettings: () => page.evaluate(() => window.__fakeSteam.state.openedSettings || 0),
     achievements: () => page.evaluate(() => window.__fakeSteam.state.achievements.slice()),
     /** #657 · every saveScreenshot call: { pngBytes, isPng, pngWidth, pngHeight, rgbBytes, width, height, caption }. */
     screenshots: () => page.evaluate(() => window.__fakeSteam.state.screenshots.slice()),
