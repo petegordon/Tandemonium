@@ -1572,7 +1572,14 @@ export class Lobby {
    * barrier before the countdown (game._startCoopTourist).
    */
   _touristAvailable() {
-    return this.roomRules().tourist && !!getMapsApiKey();   // M1: room needs a partner that can ride it
+    // M1: room needs a partner that can ride it. #913: with no Maps key (staging, a PR preview, a
+    // build without one) Map Tourist still opens with the rides that ask Google for nothing.
+    return this.roomRules().tourist && (this._touristPhotoOk() || SCENIC_PLACES.some((p) => p.style === 'illustrated'));
+  }
+
+  /** #913 · can this build ride Google's photo tiles and look addresses up (is there a Maps key)? */
+  _touristPhotoOk() {
+    return !!getMapsApiKey();
   }
 
   /** #400: "Tourist" alone, "Tourists" when two ride it. */
@@ -1774,8 +1781,15 @@ export class Lobby {
   /** The scenic rides, the player's places, and where they stand against the week's new places. */
   _renderTouristPlaces() {
     const grid = document.getElementById('tourist-scenic');
+    // #913 · no Maps key: only the Illustrated rides, and nothing to type or keep (no lookups)
+    const photo = this._touristPhotoOk();
+    for (const id of ['tourist-yours-head', 'tourist-yours', 'btn-tourist-new', 'tourist-quota']) {
+      const el = document.getElementById(id);
+      if (el) el.style.display = photo ? '' : 'none';
+    }
     if (grid && !grid.childElementCount) {
       for (const p of SCENIC_PLACES) {
+        if (!photo && p.style !== 'illustrated') continue;
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'tourist-place';

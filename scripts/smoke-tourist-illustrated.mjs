@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // smoke-tourist-illustrated.mjs — #913 · the Illustrated Map Tourist style (Columbus)
 //
-//   TI-01  the Illustrated Scioto Mile is on the places screen, and rides
+//   TI-01  with no Maps key (staging, PR previews) Map Tourist still opens, with only the Illustrated
+//          rides and nothing to look up; the Illustrated Scioto Mile rides
 //   TI-02  the city is built from the baked map file; nothing is asked of Google
 //   TI-03  the bike lands on the generated ground at once (no tile wait), and the credit is OpenStreetMap
 //   TI-04  the bike rides along the trail and stays on the ground
@@ -20,8 +21,8 @@ const page = await h.gamePage({
   before: async (p) => {
     p.on('console', (m) => { const t = m.text(); if (/Tourist|illustrat|Error|error/.test(t)) console.log('  [page]', t.slice(0, 300)); });
     p.on('request', (req) => { if (/google|gstatic/.test(req.url())) google.push(req.url()); });
-    // a dummy key opens the Map Tourist card; the illustrated ride itself must never use it
-    await p.evaluateOnNewDocument(() => { window.__TOURIST_MAPS_KEY__ = 'test-key-not-real'; });
+    // no Maps key, as on staging and PR previews: Map Tourist still opens, with the Illustrated rides only
+    await p.evaluateOnNewDocument(() => { window.__TOURIST_MAPS_KEY__ = ''; });
   },
 });
 await page.waitForFunction(() => window._game.lobby._presetKeys && window._game.lobby._presetKeys.length > 1, { timeout: 90000 });
@@ -34,6 +35,13 @@ await page.evaluate(() => document.querySelector('#level-cards .level-card[data-
 await page.waitForFunction(() => !!document.getElementById('tourist-place-columbus-illustrated'), { timeout: 15000 }).catch(() => {});
 const card = await page.evaluate(() => { const b = document.getElementById('tourist-place-columbus-illustrated'); return b ? b.textContent : null; });
 check(card && /Illustrated/.test(card), 'TI-01: the Illustrated Scioto Mile is on the places screen', card);
+const keyless = await page.evaluate(() => {
+  const vis = (el) => !!el && el.getBoundingClientRect().width > 0;
+  return { scenic: [...document.querySelectorAll('#tourist-scenic .tourist-place')].filter(vis).map((b) => b.dataset.place),
+    yours: vis(document.getElementById('tourist-yours-head')), fresh: vis(document.getElementById('btn-tourist-new')) };
+});
+check(keyless.scenic.length >= 1 && keyless.scenic.every((id) => /illustrated/.test(id)) && !keyless.yours && !keyless.fresh,
+  'TI-01: no Maps key: only the Illustrated rides, no address to type', keyless);
 const t0 = Date.now();
 await page.evaluate(() => document.getElementById('tourist-place-columbus-illustrated').click());
 const started = await page.waitForFunction(() => { const g = window._game; return g.world && g.world.illustrated && !g._touristPending && g.state === 'instructions'; }, { timeout: 120000 }).then(() => true, () => false);
