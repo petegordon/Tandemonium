@@ -2138,8 +2138,9 @@ export class Lobby {
   async _startTouristRide(plan) {
     const forMode = this._touristFor || 'solo';
     // #824 · checked before a ride would open a new paid session; a live session always rides
+    // (#913: an Illustrated ride asks Google for nothing, so it is never stopped by the limit)
     const sessions = this.touristSessionGate();
-    if (!sessions.allowed) {
+    if (!sessions.allowed && plan.style !== 'illustrated') {
       analytics.trackEvent('tourist_limit_hit', { kind: 'sessions' });
       const err = document.getElementById('tourist-error');
       if (err) err.textContent = sessionText(sessions) + ' Grandma’s, the Daily Ride and Slingshot are still open.';
@@ -2157,7 +2158,7 @@ export class Lobby {
       }
       // PR #397 m16: the captain finds the anchor's ground height ONCE, here,
       // outside the shared ready deadline, and sends it with the plan.
-      if (!plan.anchor) {
+      if (!plan.anchor && plan.style !== 'illustrated') {
         const go = document.getElementById('btn-tourist-ride');
         if (go) go.disabled = true;
         try {
@@ -2172,7 +2173,7 @@ export class Lobby {
       }
       this._roomTouristPlan = plan;
       this._placementSalt = makePlacementSalt();
-      this.net.sendProfile(RoomProtocol.touristPlan(plan.from, plan.explore ? null : plan.to, plan.anchor, { toAnchor: plan.toAnchor, kind: plan.kind, title: plan.title }));
+      this.net.sendProfile(RoomProtocol.touristPlan(plan.from, plan.explore ? null : plan.to, plan.anchor, { toAnchor: plan.toAnchor, kind: plan.kind, title: plan.title, style: plan.style, city: plan.city }));
       this.net.sendProfile(RoomProtocol.startRide(this._placementSalt, null, true, this.selectedDifficulty));
       analytics.trackEvent('tourist_ride_start', { km: Math.round(plan.realM / 1000), mode: 'online' });
       this._transitionToGame();
@@ -6200,6 +6201,10 @@ export class Lobby {
         this._stokerTouristPlan.anchor = { height: profile.anchor.height, anchored: !!profile.anchor.anchored };
       }
       // a long ride's far end (after its skip), and the kind of ride (a scenic one words its finish differently)
+      if (this._stokerTouristPlan && profile.style === 'illustrated' && typeof profile.city === 'string' && /^[a-z0-9-]{1,32}$/.test(profile.city)) {
+        this._stokerTouristPlan.style = 'illustrated';   // #913: the same illustrated city as the captain
+        this._stokerTouristPlan.city = profile.city;
+      }
       if (this._stokerTouristPlan && profile.toAnchor && Number.isFinite(profile.toAnchor.height)) {
         this._stokerTouristPlan.toAnchor = { height: profile.toAnchor.height, anchored: !!profile.toAnchor.anchored };
       }

@@ -4453,7 +4453,7 @@ class Game {
     // our ready) until the ride starts or the pair leaves (the id moves on).
     if (this.state === 'playing' || this.state === 'countdown') return;
     if (this.mode === 'captain' && p.plan && p.plan.from) {
-      this.net.sendProfile(RoomProtocol.touristPlan(p.plan.from, p.plan.explore ? null : p.plan.to, p.plan.anchor));
+      this.net.sendProfile(RoomProtocol.touristPlan(p.plan.from, p.plan.explore ? null : p.plan.to, p.plan.anchor, { kind: p.plan.kind, title: p.plan.title, style: p.plan.style, city: p.plan.city }));
       this.net.sendProfile(RoomProtocol.startRide(this.lobby._placementSalt || 0, null, true));
     }
     if (p.readySent) this.net.sendProfile(RoomProtocol.touristReady(true));
@@ -4477,7 +4477,7 @@ class Game {
     // #824 · each device pays its own session: a rider who is out of them says so before the ride starts
     const limited = !this.lobby.touristSessionGate().allowed;
     if (limited) { try { analytics.trackEvent('tourist_limit_hit', { kind: 'sessions' }); } catch {} }
-    const canLoad = !limited && !!plan.route && this.lobby.roomRules().tourist && !!getMapsApiKey();   // #666: the host's edition
+    const canLoad = !limited && !!plan.route && this.lobby.roomRules().tourist && (!!getMapsApiKey() || plan.style === 'illustrated');   // #666: the host's edition (#913: an illustrated ride needs no key)
     // PR #397 m15: a partner that fails while this side is still loading ends
     // the wait at once, rather than after this side's own load settles.
     const partnerFailed = partner.then(v => (v === true ? new Promise(() => {}) : 'partner'));
@@ -4589,6 +4589,7 @@ class Game {
     this.lobby.selectedDifficulty = 'chill';   // arriving is the point, not the challenge
 
     const apiKey = getMapsApiKey();
+    const illustrated = plan.style === 'illustrated';   // #913: built from map data, no Google requests
     this._touristPending = true;
     this._showTouristGoal();
     // #400: anchor the world at the first address (it used to always be the
@@ -4597,10 +4598,12 @@ class Game {
     let origin = null;
     // PR #397 m16: co-op — the captain looked the anchor up once and sent it.
     // (a scenic ride's height was measured on its own street, so the ground is known to the metre)
-    if (plan.anchor) origin = originFromAnchor(plan.from, plan.kind === 'scenic' ? { ...plan.anchor, measured: true } : plan.anchor);
+    // (an illustrated ride needs no ground height: its ground is the city's own)
+    if (illustrated) origin = { lat: plan.from.lat, lon: plan.from.lon, height: 0, anchored: true, measured: true, name: plan.title || plan.from.label || 'Illustrated' };
+    if (!origin && plan.anchor) origin = originFromAnchor(plan.from, plan.kind === 'scenic' ? { ...plan.anchor, measured: true } : plan.anchor);
     if (!origin) { try { origin = await resolveOriginAt(plan.from); } catch { origin = null; } }
     if (!isCurrent()) return false;
-    const ready = await this._loadTouristWorld(apiKey, isCurrent, origin);
+    const ready = await this._loadTouristWorld(apiKey, isCurrent, origin, illustrated ? { style: 'illustrated', city: plan.city || 'columbus' } : null);
     if (!ready) return false;
     this._touristOrigin = origin;     // where the ride starts (a restart after the skip comes back here)
     this._touristWaitS = 0;
@@ -4617,7 +4620,7 @@ class Game {
       // player's own end of the line, which is the half that means something.
       this.world.setOrigin(plan.from);
     }
-    return !!apiKey;
+    return illustrated || !!apiKey;
   }
 
   /**
@@ -4957,19 +4960,35 @@ class Game {
    * billing — the player keeps the procedural world and is told why, rather
    * than staring at a blank screen.
    */
-  async _loadTouristWorld(apiKey, isCurrent = () => true, origin = null) {
+  async _loadTouristWorld(apiKey, isCurrent = () => true, origin = null, look = null) {
     // #400: never two tiles worlds at once — a second route rides from the
     // procedural world, not on top of the last route's tiles.
     this._restoreProceduralWorld(true);
+    // #913 · the Illustrated style: a city built from map data. ?mode=tourist&tstyle=illustrated boots
+    // straight into it (with ?tcity=columbus), for testing.
+    if (!look) {
+      const q = new URLSearchParams(window.location.search);
+      if (q.get('tstyle') === 'illustrated') look = { style: 'illustrated', city: q.get('tcity') || 'columbus' };
+    }
     try {
-      const { TouristWorld } = await import('./tourist-world.js');
+      const { TouristWorld, loadTilesLibrary } = await import('./tourist-world.js');
+      let city = null;
+      if (look && look.style === 'illustrated') {
+        const { loadIllustratedCity } = await import('./tourist-illustrated.js');
+        city = await loadIllustratedCity(look.city);
+        if (!origin) origin = { lat: city.origin.lat, lon: city.origin.lon, height: 0, anchored: true, measured: true, name: city.name };
+      } else {
+        await loadTilesLibrary();
+      }
       // A co-op load that was abandoned while the module was fetching (the
       // ready barrier timed out, the pair went back to the room) must not
       // swap the world afterwards.
       if (!isCurrent()) return false;
       // TouristWorld retunes the fog and the far plane; keep them to restore.
       this._preTouristView = { fog: this.scene.fog, far: this.camera.far };
-      const tourist = new TouristWorld(this.scene, this.camera, this.renderer, { apiKey, origin });
+      const tourist = new TouristWorld(this.scene, this.camera, this.renderer, city
+        ? { origin, style: 'illustrated', city, quality: this._quality }
+        : { apiKey, origin });
       // Park (do not dispose) the procedural world before the tiles take over
       // vertical placement, or two grounds fight over the bike. It comes back
       // intact in _restoreProceduralWorld when the tourist ride is over.
