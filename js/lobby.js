@@ -1572,7 +1572,14 @@ export class Lobby {
    * barrier before the countdown (game._startCoopTourist).
    */
   _touristAvailable() {
-    return this.roomRules().tourist && !!getMapsApiKey();   // M1: room needs a partner that can ride it
+    // M1: room needs a partner that can ride it. #913: with no Maps key (staging, a PR preview, a
+    // build without one) Map Tourist still opens with the rides that ask Google for nothing.
+    return this.roomRules().tourist && (this._touristPhotoOk() || SCENIC_PLACES.some((p) => p.style === 'illustrated'));
+  }
+
+  /** #913 · can this build ride Google's photo tiles and look addresses up (is there a Maps key)? */
+  _touristPhotoOk() {
+    return !!getMapsApiKey();
   }
 
   /** #400: "Tourist" alone, "Tourists" when two ride it. */
@@ -1774,8 +1781,15 @@ export class Lobby {
   /** The scenic rides, the player's places, and where they stand against the week's new places. */
   _renderTouristPlaces() {
     const grid = document.getElementById('tourist-scenic');
+    // #913 · no Maps key: only the Illustrated rides, and nothing to type or keep (no lookups)
+    const photo = this._touristPhotoOk();
+    for (const id of ['tourist-yours-head', 'tourist-yours', 'btn-tourist-new', 'tourist-quota']) {
+      const el = document.getElementById(id);
+      if (el) el.style.display = photo ? '' : 'none';
+    }
     if (grid && !grid.childElementCount) {
       for (const p of SCENIC_PLACES) {
+        if (!photo && p.style !== 'illustrated') continue;
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'tourist-place';
@@ -2138,8 +2152,9 @@ export class Lobby {
   async _startTouristRide(plan) {
     const forMode = this._touristFor || 'solo';
     // #824 · checked before a ride would open a new paid session; a live session always rides
+    // (#913: an Illustrated ride asks Google for nothing, so it is never stopped by the limit)
     const sessions = this.touristSessionGate();
-    if (!sessions.allowed) {
+    if (!sessions.allowed && plan.style !== 'illustrated') {
       analytics.trackEvent('tourist_limit_hit', { kind: 'sessions' });
       const err = document.getElementById('tourist-error');
       if (err) err.textContent = sessionText(sessions) + ' Grandma’s, the Daily Ride and Slingshot are still open.';
@@ -2157,7 +2172,7 @@ export class Lobby {
       }
       // PR #397 m16: the captain finds the anchor's ground height ONCE, here,
       // outside the shared ready deadline, and sends it with the plan.
-      if (!plan.anchor) {
+      if (!plan.anchor && plan.style !== 'illustrated') {
         const go = document.getElementById('btn-tourist-ride');
         if (go) go.disabled = true;
         try {
@@ -2172,7 +2187,7 @@ export class Lobby {
       }
       this._roomTouristPlan = plan;
       this._placementSalt = makePlacementSalt();
-      this.net.sendProfile(RoomProtocol.touristPlan(plan.from, plan.explore ? null : plan.to, plan.anchor, { toAnchor: plan.toAnchor, kind: plan.kind, title: plan.title }));
+      this.net.sendProfile(RoomProtocol.touristPlan(plan.from, plan.explore ? null : plan.to, plan.anchor, { toAnchor: plan.toAnchor, kind: plan.kind, title: plan.title, style: plan.style, city: plan.city }));
       this.net.sendProfile(RoomProtocol.startRide(this._placementSalt, null, true, this.selectedDifficulty));
       analytics.trackEvent('tourist_ride_start', { km: Math.round(plan.realM / 1000), mode: 'online' });
       this._transitionToGame();
@@ -6200,6 +6215,10 @@ export class Lobby {
         this._stokerTouristPlan.anchor = { height: profile.anchor.height, anchored: !!profile.anchor.anchored };
       }
       // a long ride's far end (after its skip), and the kind of ride (a scenic one words its finish differently)
+      if (this._stokerTouristPlan && profile.style === 'illustrated' && typeof profile.city === 'string' && /^[a-z0-9-]{1,32}$/.test(profile.city)) {
+        this._stokerTouristPlan.style = 'illustrated';   // #913: the same illustrated city as the captain
+        this._stokerTouristPlan.city = profile.city;
+      }
       if (this._stokerTouristPlan && profile.toAnchor && Number.isFinite(profile.toAnchor.height)) {
         this._stokerTouristPlan.toAnchor = { height: profile.toAnchor.height, anchored: !!profile.toAnchor.anchored };
       }
