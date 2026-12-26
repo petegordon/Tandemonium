@@ -52,14 +52,17 @@ test('pad codes and secrets have the right shape', () => {
   assert.equal(isValidPadCode('abc'), false);
 });
 
-test('roles: host and phone-controller-1..phone-controller-4 only', () => {
+test('roles: host and phone-controller-1..phone-controller-16 only', () => {
   assert.equal(parsePadRole('host'), 'host');
   assert.equal(parsePadRole('phone-controller-4'), 'phone-controller-4');
-  assert.equal(parsePadRole('phone-controller-5'), null);
+  assert.equal(parsePadRole('phone-controller-16'), 'phone-controller-16');
+  assert.equal(parsePadRole('phone-controller-17'), null);
+  assert.equal(parsePadRole('phone-controller-05'), null);
   assert.equal(parsePadRole('phone-controller-0'), null);
   assert.equal(parsePadRole('captain'), null);
   assert.equal(phoneControllerOfRole('phone-controller-3'), 3);
-  assert.equal(phoneControllerOfRole('phone-controller-5'), 0);
+  assert.equal(phoneControllerOfRole('phone-controller-12'), 12);
+  assert.equal(phoneControllerOfRole('phone-controller-17'), 0);
   assert.equal(phoneControllerOfRole('host'), 0);
   assert.equal(phoneControllerRole(2), 'phone-controller-2');
 });
@@ -87,7 +90,8 @@ test('the phone link keeps the secret in the #fragment and parses back', () => {
   assert.equal(link, 'https://tandemonium.housetandem.com/pr-preview/pr-422/phone/?code=ABCDEF&phoneController=1#k=' + 'a'.repeat(32));
   assert.deepEqual(parsePadLink(link), { code: 'ABCDEF', phoneController: 1, secret: 'a'.repeat(32), relay: null, phoneControllers: [1], play: false });
   assert.equal(parsePadLink('https://x/phone/?code=AB&phoneController=1'), null);
-  assert.equal(parsePadLink('https://x/phone/?code=ABCDEF&phoneController=9#k=' + 'a'.repeat(32)), null);
+  assert.equal(parsePadLink('https://x/phone/?code=ABCDEF&phoneController=17#k=' + 'a'.repeat(32)), null);
+  assert.equal(parsePadLink('https://x/phone/?code=ABCDEF&phoneController=16#k=' + 'a'.repeat(32)).phoneController, 16, 'up to 16 phones');
   assert.equal(parsePadLink('https://x/phone/?code=ABCDEF&phoneController=2').secret, null);
 });
 
@@ -112,8 +116,8 @@ test('relay: host messages go to one phone controller or all', () => {
   const one = routeMessage('host', JSON.stringify({ type: 'to-phone-controller', phoneController: 3, msg: { type: 'phone-controller-label' } }));
   assert.deepEqual(one.to, ['phone-controller-3']);
   assert.deepEqual(JSON.parse(one.data), { type: 'phone-controller-label' });
-  assert.deepEqual(routeMessage('host', JSON.stringify({ type: 'to-phone-controller', msg: {} })).to, ['phone-controller-1', 'phone-controller-2', 'phone-controller-3', 'phone-controller-4']);
-  assert.deepEqual(routeMessage('host', JSON.stringify({ type: 'to-phone-controller', phoneController: 9, msg: {} })).to, [], 'a number the room does not have reaches nobody');
+  assert.deepEqual(routeMessage('host', JSON.stringify({ type: 'to-phone-controller', msg: {} })).to, Array.from({ length: 16 }, (_, i) => 'phone-controller-' + (i + 1)), 'every place the room can hold');
+  assert.deepEqual(routeMessage('host', JSON.stringify({ type: 'to-phone-controller', phoneController: 17, msg: {} })).to, [], 'a number the room does not have reaches nobody');
   assert.equal(routeMessage('host', new Uint8Array(8)), null, 'host never sends binary');
 });
 
@@ -598,7 +602,8 @@ test('relay: phone-controller-key sets the QR key and the phone\'s own key; malf
   assert.deepEqual(key({ phoneController: 2, qrKeyHash }), { keys: { phoneController: 2, qrKeyHash, phoneControllerKeyHash: null } }, 'no own key: none');
   assert.equal(key({ phoneController: 1, qrKeyHash: 'x', phoneControllerKeyHash }), null);
   assert.equal(key({ phoneController: 1, qrKeyHash, phoneControllerKeyHash: 'x' }), null);
-  assert.equal(key({ phoneController: 5, qrKeyHash }), null);
+  assert.deepEqual(key({ phoneController: 16, qrKeyHash }), { keys: { phoneController: 16, qrKeyHash, phoneControllerKeyHash: null } }, 'up to 16 phones in a room');
+  assert.equal(key({ phoneController: 17, qrKeyHash }), null);
   assert.equal(key({ qrKeyHash }), null, 'it must name a phone controller');
   assert.deepEqual(routeMessage('phone-controller-1', JSON.stringify({ type: 'phone-controller-key', phoneController: 1, qrKeyHash })).to, ['host'], 'a phone cannot set keys: it is only relayed as from-phone-controller');
 });
@@ -799,7 +804,7 @@ test('links: a shared join link lists its phone controllers and parses back with
   assert.equal(link, 'https://x/phone/?code=ABCDEF&phoneController=2&phoneControllers=2%2C3%2C4&play=1#k=' + 'b'.repeat(32));
   const p = parsePadLink(link);
   assert.deepEqual([p.phoneController, p.phoneControllers, p.play, p.secret], [2, [2, 3, 4], true, 'b'.repeat(32)]);
-  assert.deepEqual(parsePadLink('https://x/phone/?code=ABCDEF&phoneController=3&phoneControllers=2,3,4,9#k=' + 'b'.repeat(32)).phoneControllers, [3, 4, 2], 'starts at its own, wraps, drops junk');
+  assert.deepEqual(parsePadLink('https://x/phone/?code=ABCDEF&phoneController=3&phoneControllers=2,3,4,17#k=' + 'b'.repeat(32)).phoneControllers, [3, 4, 2], 'starts at its own, wraps, drops junk');
   assert.deepEqual(parsePadLink('https://x/phone/?code=ABCDEF&phoneController=1#k=' + 'b'.repeat(32)).phoneControllers, [1]);
 });
 
