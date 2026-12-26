@@ -2,10 +2,10 @@
 //
 // A phone controller steers and pedals for a player in a game on another
 // screen. One PadRoom per pad code. Roles: `host` (the game) and
-// `phone-controller-1`..`phone-controller-4`. A role this version doesn't know
+// `phone-controller-1`..`phone-controller-16`. A role this version doesn't know
 // is refused (a page left open from before a deploy).
 //
-// Every message names a phone controller by its number, 1..4, in
+// Every message names a phone controller by its number, 1..16, in
 // `phoneController` (js/phone-controller/pad-protocol.js; lab #188).
 //
 //   phone -> host  : binary input frames, forwarded with one byte in front,

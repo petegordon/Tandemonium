@@ -98,7 +98,7 @@ test('a bad code is refused before the limiters count it', async () => {
 test('a role this version does not know is refused before the limiters and the room', async () => {
   let counted = 0;
   const counter = { limit: async () => { counted++; return { success: true }; } };
-  for (const role of ['pad-1', 'pad-4', 'remote', 'phone-controller-0', 'phone-controller-5', 'phone-controller', 'player', '']) {
+  for (const role of ['pad-1', 'pad-4', 'remote', 'phone-controller-0', 'phone-controller-17', 'phone-controller-05', 'phone-controller', 'player', '']) {
     const env = { PAD_IP_LIMITER: counter, PAD_PLAYER_LIMITER: counter, PAD_ROOM: roomNamespace() };
     const res = await relay.fetch(padReq('203.0.113.7', freshCode(), role), env);
     assert.equal(res.status, 400, JSON.stringify(role));
