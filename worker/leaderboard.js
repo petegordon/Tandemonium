@@ -30,7 +30,7 @@ import {
   handleEraseStart, handleEraseSignIn, handleEraseAttach, handleEraseStatus, handleEraseConfirm, handleEraseCancel,
   signInsToConfirm,
 } from './accounts/data-delete.js';
-import { registerAccountTables } from './accounts/combine.js';
+import { loginsOf, registerAccountTables } from './accounts/combine.js';
 import { publicPlayerIds, ensurePublicId, userIdForPublicId, isPublicPlayerId } from './accounts/public-id.js';
 import { pruneAnalytics } from './retention.js';
 import { isAchievementId } from './achievement-ids.js';
@@ -65,6 +65,28 @@ export const houseTandemGames = {
     const ids = await listIdentities(env, user.id);
     const avatar = (ids.discord && ids.discord.avatar) || user.avatar_url;
     return { userId: user.id, loginId: payload.lid, name: user.display_name, avatar };
+  },
+  /**
+   * The account a sign-in is on now, for House Tandem Workshop: it keeps what a player made by sign-in, so
+   * that follows a combine or a separate, and its AI-app tokens stand for a sign-in too. `version` goes up
+   * when the account signs out everywhere. → { userId, name, logins: [ids], version } | null (deleted)
+   */
+  async accountOfLogin(env, loginId) {
+    if (!Number.isInteger(loginId)) return null;
+    // (SELECT *: token_version arrives with migration 0022.)
+    const login = await env.DB.prepare('SELECT * FROM user_logins WHERE login_id = ?').bind(loginId).first();
+    const user = login && await env.DB.prepare('SELECT id, display_name FROM users WHERE id = ?').bind(login.user_id).first();
+    if (!user) return null;
+    return { userId: user.id, name: user.display_name, logins: await loginsOf(env, user.id), version: Number(login.token_version) || 0 };
+  },
+  /** Which of these sign-ins are gone (their account was deleted), so what was kept for them can go too. At most 90. */
+  async goneLogins(env, loginIds) {
+    const ids = [...new Set(Array.isArray(loginIds) ? loginIds : [])];
+    if (!ids.length) return [];
+    if (ids.length > 90 || !ids.every(Number.isInteger)) throw new Error('bad login ids');
+    const rows = await env.DB.prepare(`SELECT login_id FROM user_logins WHERE login_id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all();
+    const here = new Set((rows.results || []).map((r) => r.login_id));
+    return ids.filter((id) => !here.has(id));
   },
   gameProfile: (env, userId, game) => gameProfile(env, userId, game),
   // #783 · loginId (from resolveDiscord / verifySession) says which login recorded it. A game
