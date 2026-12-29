@@ -1093,6 +1093,34 @@ test('a dice player from Discord gets an account; achievements and stats land on
   } finally { restore(); }
 });
 
+test('the Workshop: whose a sign-in is now, through a link, a sign-out everywhere and a delete', async () => {
+  const db = freshDb();
+  const env = envFor(db);
+  const restore = mockFetch(DISCORD_PETE);
+  try {
+    const steam = await steamTicket(env);
+    const { loginId } = await houseTandemGames.verifySession(env, steam.token);
+    const alone = await houseTandemGames.accountOfLogin(env, loginId);
+    assert.deepEqual([alone.logins, alone.version], [[loginId], 0]);
+    assert.equal((await linkDiscord(env, steam.token)).status, 'linked');
+    const both = await houseTandemGames.accountOfLogin(env, loginId);
+    assert.equal(both.userId, alone.userId);
+    assert.equal(both.logins.length, 2);
+    for (const l of both.logins) assert.equal((await houseTandemGames.accountOfLogin(env, l)).userId, alone.userId);
+    assert.deepEqual(await houseTandemGames.goneLogins(env, [...both.logins, 99999]), [99999]);
+
+    assert.equal((await call(env, '/me/signout-all', { method: 'POST', token: steam.token, body: {} })).status, 200);
+    assert.ok((await houseTandemGames.accountOfLogin(env, loginId)).version > 0);
+
+    db.exec('DELETE FROM user_logins; DELETE FROM users;');
+    assert.equal(await houseTandemGames.accountOfLogin(env, loginId), null);
+    assert.deepEqual(await houseTandemGames.goneLogins(env, both.logins), both.logins);
+    for (const bad of [null, '1', 1.5]) assert.equal(await houseTandemGames.accountOfLogin(env, bad), null);
+    assert.deepEqual(await houseTandemGames.goneLogins(env, []), []);
+    await assert.rejects(houseTandemGames.goneLogins(env, ['1; DROP']));
+  } finally { restore(); }
+});
+
 test('handoff: a signed-in link opens another site signed in, once, within a minute', async () => {
   const db = freshDb();
   const env = envFor(db);
