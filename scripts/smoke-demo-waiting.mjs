@@ -51,9 +51,11 @@ for (const [name, size] of [['desktop', [1280, 800]], ['tv', [960, 540]], ['phon
   await wait(1500);
   const a = await state(page); await wait(500); const b = await state(page);
   const cut = new Set([...a.cut, ...b.cut]);
-  for (let k = 0; k < 11; k++) { await wait(500); for (const c of (await state(page)).cut) cut.add(c); }   // (over half a turn)
+  for (let k = 0; k < 22; k++) { await wait(500); for (const c of (await state(page)).cut) cut.add(c); }   // (over a whole turn)
   check(a.open && a.bikes.length === 6 && a.drawn === 6, `${name}: comes up after a ride with six bikes`, { welcome: a.welcome, bikes: a.bikes, geese: a.geese });
   check(a.turns.every((t, i) => t !== b.turns[i]), `${name}: every bike turns`);
+  const apart = Math.min(...a.turns.flatMap((t, i) => a.turns.slice(i + 1).map((u) => { const d = Math.abs(t - u) % (Math.PI * 2); return Math.min(d, Math.PI * 2 - d); })));
+  check(apart > 0.5, `${name}: no two bikes point the same way`, { closestDegrees: Math.round(apart * 180 / Math.PI) });
   check(a.inside && a.centred && a.hidden <= 2, `${name}: all of it fits, in the middle`, { hidden: a.hidden, centred: a.centred });
   check(!cut.size, `${name}: no goose or bike is cut off`, { cut: [...cut] });
   if (OUT) await page.screenshot({ path: `${OUT}/${name}.png` });

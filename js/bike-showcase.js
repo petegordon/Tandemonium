@@ -290,10 +290,12 @@ export class BikeShowcase {
     if (!looks) { try { looks = getSeatLooks('solo'); } catch (e) { looks = null; } }
     const random = opts.random || Math.random;
     this.mode = mode;
-    this._entries = items.map(({ key, canvas, outfit, hero, wide }) => {
+    this._entries = items.map(({ key, canvas, outfit, hero, wide }, i) => {
       const e = { key, canvas, ctx: canvas.getContext('2d'), scene: this._scene(), camera: new THREE.PerspectiveCamera(30, 1.5, 0.05, 80),
         turntable: new THREE.Group(), bike: null, riders: null, actors: [], fit: null, crank: 0, dist: 0, drawn: false };
       e.scene.add(e.turntable);
+      // Pete, 2026-12-30: turning bikes start apart, a third of a turn along a row and a sixth between rows
+      e.turntable.rotation.y = (i % 3) * (Math.PI * 2 / 3) + Math.floor(i / 3) * (Math.PI / 3);
       // a holiday bike's card: the geese wear the outfit it just brought (its own colours)
       // Pete, 2026-11-09: geese only when the bike brings an outfit (they wear it); otherwise just the bike
       const own = outfit && looks ? { Captain: { ...looks.Captain, outfit, colourway: 'default' }, Stoker: { ...looks.Stoker, outfit, colourway: 'default' } } : null;
@@ -323,7 +325,7 @@ export class BikeShowcase {
     model.position.x -= c.x; model.position.z -= c.z; model.position.y -= box.min.y;
     const size = box.getSize(new THREE.Vector3());
     const len = Math.max(size.x, size.z), height = size.y;
-    if (!looks && mode === 'riding') { e.fit = { w: len, h: height + (e.wide ? 0.2 : 0.3), cx: 0 }; return; }
+    if (!looks && mode === 'riding') { e.fit = { w: len * (e.wide ? 1.2 : 1), h: height + (e.wide ? 0.4 : 0.3), cx: 0 }; return; }
     if (mode === 'riding') {
       e.riders = new GooseRiders(model, animations);
       e.riders.measureWheel();
