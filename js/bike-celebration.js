@@ -27,6 +27,10 @@ export function giftOutfit(key) {
 }
 
 export const STATE_KEY = 'tandemonium_bike_ladder';
+/** The demo's "what's waiting" screen was shown (Pete, 2026-12-30: it comes up once by itself). */
+export const WAITING_KEY = 'tandemonium_demo_waiting_seen';
+/** The reward bikes that screen shows: the three that bring an outfit for a holiday, then the three big ones. */
+export const WAITING_BIKES = Object.freeze(['bike_christmas', 'bike_newyears', 'bike_birthday', 'solo_flight', 'time_warp', 'gold_standard']);
 
 /** The look of each bike's card: a colour and an icon. */
 const BIKE_LOOK = {
@@ -79,6 +83,19 @@ const STYLE = `
   #new-bike-sheet .nb-name { font: 800 var(--uf-size-lg)/1.15 var(--uf-font-ui); color: var(--nb-colour); text-align: center; }
   #new-bike-sheet .nb-how { font-size: var(--uf-size-sm); color: var(--uf-color-fg-muted); text-align: center; }
   #new-bike-sheet .nb-next { margin: 0; text-align: center; font-size: var(--uf-size-sm); color: var(--uf-color-fg-muted); }
+  /* the demo's "what's waiting" screen: six bikes, three across; the picture fills the card, its name on one line over the foot of it */
+  #new-bike-sheet[data-waiting] { inset: 0 !important; }
+  #new-bike-sheet[data-waiting] > .uf-sheet__card { width: min(98vw, 90em); max-height: 98dvh; }
+  #new-bike-sheet .nb-cards.waiting { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--uf-space-2); }
+  #new-bike-sheet .nb-cards.waiting .nb-card { position: relative; width: auto; padding: 0; gap: 0; border-width: 1px; box-shadow: none; overflow: hidden; }
+  #new-bike-sheet .nb-cards.waiting .nb-bike { aspect-ratio: auto; height: 32dvh; }
+  #new-bike-sheet .nb-cards.waiting .nb-name { position: absolute; inset: auto 0 0 0; padding: 0.25em 0.3em; font-size: var(--uf-size-lg); white-space: nowrap;
+    background: linear-gradient(transparent, rgba(10, 10, 20, 0.75) 45%); }
+  @media (max-height: 600px) { #new-bike-sheet .nb-cards.waiting .nb-bike { height: 27dvh; } #new-bike-sheet .nb-cards.waiting .nb-name { font-size: var(--uf-size-md); }
+    #new-bike-sheet[data-waiting] .uf-sheet__title { font-size: var(--uf-size-xl); } #new-bike-sheet[data-waiting] .nb-welcome { font-size: var(--uf-size-sm); } }
+  @media (max-width: 640px) { #new-bike-sheet .nb-cards.waiting { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #new-bike-sheet .nb-cards.waiting .nb-bike { height: 17dvh; } #new-bike-sheet .nb-cards.waiting .nb-name { font-size: var(--uf-size-sm); }
+    #new-bike-sheet[data-waiting] .uf-sheet__title { font-size: var(--uf-size-xl); } #new-bike-sheet[data-waiting] .nb-welcome { font-size: var(--uf-size-sm); } }
   /* #863 · on a phone the heading wraps and ran under "Close": give Close its own row */
   @media (max-width: 640px) { #new-bike-sheet[headline]:not([data-hero]) .uf-sheet__head { padding-top: 2.4em; } }
   @keyframes nb-roll-in { from { transform: translateX(-120vw) rotate(-8deg); opacity: 0; } 70% { transform: translateX(4%) rotate(2deg); opacity: 1; } to { transform: none; } }
@@ -159,6 +176,7 @@ export class BikeCelebration {
     const sheet = this._ensureSheet();
     const n = r.bikes.length;
     sheet.toggleAttribute('data-hero', !!r.hero);   // a full-screen reward (the last three bikes)
+    sheet.removeAttribute('data-waiting');
     // #863 · with no new bike the heading is the welcome: "the full game" only for the demo → full game jump
     const welcomeHeading = r.welcome && r.welcome.kind === 'demo' ? 'Welcome to the full game!' : 'Welcome back!';
     sheet.heading = n === 0 ? welcomeHeading : n === 1 ? 'New bike!' : `${n} new bikes!`;
@@ -253,6 +271,71 @@ export class BikeCelebration {
     sheet.addEventListener('uf-sheet:close', closed);
     if (focus) sheet.attachFocus(focus);
     sheet.show();
+  }
+
+  /**
+   * The demo · what is waiting in the full game (Pete, 2026-12-30): the six reward bikes turning, their
+   * geese riding them in the outfit each brings. By itself it comes up once (`once`); a button opens it again.
+   * @param {object} args
+   * @param {string[]} args.earnedIds  everything the full game will count: earned and saved
+   * @param {number} args.saved        how many of those are saved for the full game
+   * @param {boolean} [args.once]      only if it has never been shown here
+   * @param {object} [args.focus]
+   * @param {(() => void) | null} [args.onWishlist]
+   * @returns {boolean} shown
+   */
+  showWaiting({ earnedIds, saved, once = false, focus = null, onWishlist = null }) {
+    if (this.isOpen) return false;
+    try { if (once && this._storage && this._storage.getItem(WAITING_KEY)) return false; } catch (e) { /* storage off */ }
+    try { if (this._storage) this._storage.setItem(WAITING_KEY, '1'); } catch (e) { /* storage off */ }
+    const sheet = this._ensureSheet();
+    sheet.removeAttribute('data-hero');
+    sheet.setAttribute('data-waiting', '');
+    sheet.heading = "You're flying!";
+    const body = sheet.body;
+    body.replaceChildren();
+    sheet.querySelectorAll('.nb-actions').forEach((el) => el.remove());
+    const el = (tag, cls, text) => { const d = document.createElement(tag); d.className = cls; if (text) d.textContent = text; return d; };
+    body.appendChild(el('p', 'nb-welcome', `${earnedIds.length} of all 100 achievements`
+      + (saved ? `, ${saved} of them waiting for you in the full game. So are these:` : '. Waiting for you in the full game:')));
+    const cards = el('div', 'nb-cards waiting');
+    WAITING_BIKES.forEach((key, i) => {
+      const [colour] = lookFor(key);
+      const card = el('div', 'nb-card');
+      card.dataset.bike = key;
+      card.style.setProperty('--nb-colour', colour);
+      card.style.setProperty('--nb-i', String(i));
+      const pic = /** @type {HTMLCanvasElement} */ (el('canvas', 'nb-bike'));
+      pic.dataset.bike = key;
+      const gift = giftOutfit(key);
+      if (gift) pic.dataset.outfit = gift;
+      card.append(pic, el('div', 'nb-name', '🔒 ' + (BIKE_NAMES[key] || key)));   // (Pete: only the lock and the name, the picture big)
+      cards.appendChild(card);
+    });
+    body.appendChild(cards);
+    const actions = el('div', 'nb-actions');
+    actions.setAttribute('slot', 'actions');
+    const button = (id, text, variant, fn) => {
+      const b = document.createElement('uf-button');
+      b.id = id; b.textContent = text;
+      if (variant) b.setAttribute('variant', variant);
+      b.addEventListener('click', fn);
+      actions.appendChild(b);
+    };
+    if (onWishlist) button('waiting-wishlist', '♥ WISHLIST ON STEAM', 'accent', onWishlist);
+    button('waiting-close', 'KEEP RIDING', onWishlist ? '' : 'accent', () => sheet.close());
+    sheet.appendChild(actions);
+    if (this._makeShowcase) {
+      try {
+        this._showcase = this._showcase || this._makeShowcase();
+        this._showcase.show([...body.querySelectorAll('canvas.nb-bike')].map((c) => ({ key: c.dataset.bike, canvas: c, outfit: c.dataset.outfit || null, wide: true })));
+      } catch (e) { console.warn('Bike pictures unavailable:', e); }
+    }
+    const closed = () => { sheet.removeEventListener('uf-sheet:close', closed); if (this._showcase) this._showcase.stop(); };
+    sheet.addEventListener('uf-sheet:close', closed);
+    if (focus) sheet.attachFocus(focus);
+    sheet.show();
+    return true;
   }
 
   /** Close it (a ride is starting some other way). */

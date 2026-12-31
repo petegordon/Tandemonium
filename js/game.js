@@ -1292,6 +1292,7 @@ class Game {
   _updateCtaButtons(which) {
     this._updateHeldNote(which);   // #666
     const wishlist = document.getElementById('btn-wishlist-' + which);
+    const waiting = document.getElementById('btn-waiting-' + which);
     const invite = document.getElementById('btn-invite-' + which);
     const shown = [];
 
@@ -1303,6 +1304,11 @@ class Game {
       if (has) shown.push(share);
     }
 
+    if (waiting) {
+      const show = !!this._demoNudge();
+      waiting.style.display = show ? '' : 'none';
+      if (show) shown.push(waiting);
+    }
     if (wishlist) {
       const show = this._canWishlist || this._heldNoteShown;
       wishlist.style.display = show ? '' : 'none';
@@ -1348,6 +1354,17 @@ class Game {
       + ' Get the full game to go for the rest.';
   }
 
+  /** The demo's "what's waiting in the full game" screen (js/bike-celebration.js · showWaiting). */
+  _showWaiting({ once = false } = {}) {
+    if (!this._demoNudge() || !this.lobby || !this.lobby.bikeCelebration) return;
+    const saved = this.achievements.savedIds();
+    const shown = this.lobby.bikeCelebration.showWaiting({
+      earnedIds: [...this.achievements.getEarnedIds(), ...saved], saved: saved.length, once,
+      focus: this._overlayFocus, onWishlist: () => this._openStorePage('demo_waiting'),
+    });
+    if (shown) try { analytics.trackEvent('demo_waiting_shown', { once }); } catch (e) {}
+  }
+
   /** B-5 · the wishlist CTA: the store page, counted. Also the Slingshot demo's end (#400). */
   _openStorePage(which) {
     try { analytics.trackWishlistClick(which); } catch {}
@@ -1358,6 +1375,7 @@ class Game {
   _wireCtaButtons() {
     for (const which of ['victory', 'gameover']) {
       this._onTap('btn-wishlist-' + which, () => this._openStorePage(which));
+      this._onTap('btn-waiting-' + which, () => this._showWaiting());
       this._onTap('btn-invite-' + which, () => {
         try { analytics.trackInviteClick(which); } catch {}
         // Use the lobby's own room flow — creating a room anywhere else would
@@ -4093,10 +4111,11 @@ class Game {
       if (this.state !== screen || !this.lobby || !this.lobby.checkNewBikes) return;
       this._showBikeGoal(screen);
       const canRide = (this.mode === 'solo' || this.mode === 'local') && !this.net && !this.isTourist && !this.isSlingshot;
-      this.lobby.checkNewBikes({
+      const shown = this.lobby.checkNewBikes({
         focus: this._overlayFocus,
         onRide: canRide ? (key) => this._rideNewBike(key, screen) : null,
       });
+      if (!shown) this._showWaiting({ once: true });   // the demo, from DEMO_NUDGE_AT: once by itself
     }, 1400);
   }
 
