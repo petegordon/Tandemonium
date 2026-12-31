@@ -21,7 +21,7 @@
 // Lifer became 100 rides and A Hundred Together became 5K Together (same ids).
 // Five calendar achievements are left, and the longest wait is 7 days.
 //
-// #641 · the demo awards 20 of these (js/edition.js · DEMO_ACHIEVEMENTS, Pete
+// #641 · the demo awards 25 of these (js/edition.js · DEMO_ACHIEVEMENTS, Pete
 // 2026-11-07); `demo` on each row says whether it is one of them. The demo
 // never awards the other 80, but their stats keep counting, so they unlock on
 // the full game's first check.

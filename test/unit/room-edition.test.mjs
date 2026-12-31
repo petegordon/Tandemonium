@@ -74,12 +74,12 @@ test('#666 host demo + guest full: a demo room (demo levels, co-op, Daily 3/day)
   }
 });
 
-test('#666 host demo + guest demo: demo; only the 20 demo achievements', () => {
+test('#666 host demo + guest demo: demo; only the 25 demo achievements', () => {
   const host = mergeRoomRules(DEMO_RULES, DEMO_NEW, 'captain');
   const guest = mergeRoomRules(DEMO_RULES, DEMO_NEW, 'stoker');
   for (const r of [host, guest]) {
     assert.ok(isDemoRoom(r)); assert.equal(r.guestPass, false);
-    assert.equal(r.achievements.length, 20); assert.equal(roomBadge(r), 'Demo room');
+    assert.equal(r.achievements.length, 25); assert.equal(roomBadge(r), 'Demo room');
   }
 });
 

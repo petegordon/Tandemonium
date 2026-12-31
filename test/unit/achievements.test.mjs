@@ -9,7 +9,7 @@ import {
   STATS_VERSION, stageForDistance, RENAMED_IDS, migrateEarned, getDefinition,
   COLOUR_BIKES, FULL_HOUSE_MODES, finishModes, seedStats,
 } from '../../js/achievement-defs.js';
-import { DEMO_RULES, FULL_RULES } from '../../js/edition.js';
+import { DEMO_RULES, FULL_RULES, DEMO_NUDGE_AT } from '../../js/edition.js';
 import { completedTrails, isStraightShot, COINS_PER_TRAIL, planCourse } from '../../js/slingshot.js';
 
 // The 23 achievements on main before #401 — their ids (Steam API names) must not change
@@ -27,12 +27,13 @@ const EXISTING = [
 // so the edition rules win. (double_down left this list with #546: the pot of
 // gold no longer ends the run, so a demo stage 2-3 run can pair it with a best.)
 // daily_streak_3/7 (m5): the demo rides the weekly road, which feeds no day streak.
-// #641 · the 20 the demo awards (Pete, 2026-11-07).
-const DEMO_20 = [
+// The 25 the demo awards: #641's 20 (Pete, 2026-11-07) and five co-op ones (Pete, 2026-12-30).
+const DEMO_25 = [
   'first_pedal', 'tutorial_done', 'first_crash', 'first_remount', 'first_boost',
   'home_sweet', 'grandma_bronze', 'grandma_silver', 'grandma_gold', 'first_km',
   'new_best', 'daily_first', 'daily_gold', 'sling_first', 'sling_stage3',
   'jackpot', 'first_upgrade', 'coop_first', 'grandma_orange', 'days_3',
+  'perfect_sync', 'team_player', 'pair_10_rides', 'pair_100km', 'social_goose',
 ];
 
 // Rows per section, in the spec's order.
@@ -125,11 +126,11 @@ test('nothing is earned from a fresh start', () => {
 
 // ── the demo ─────────────────────────────────────────────────────
 
-test('#641: the demo awards exactly the agreed 20, and the full game all 100', () => {
+test('#641: the demo awards exactly the agreed 25, and the full game all 100', () => {
   const demo = ACHIEVEMENTS.filter(a => a.demo).map(a => a.id);
-  assert.deepEqual([...demo].sort(), [...DEMO_20].sort());
-  assert.deepEqual([...DEMO_RULES.achievements].sort(), [...DEMO_20].sort());
-  assert.equal(DEMO_UNEARNABLE.length, 80);
+  assert.deepEqual([...demo].sort(), [...DEMO_25].sort());
+  assert.deepEqual([...DEMO_RULES.achievements].sort(), [...DEMO_25].sort());
+  assert.equal(DEMO_UNEARNABLE.length, 75);
   assert.equal(FULL_RULES.achievements, null);
 });
 
@@ -658,8 +659,57 @@ test('manager: the demo never awards a full-game-only achievement', async () => 
   assert.ok(!got.includes('coins_10000'));
   assert.ok(m.getAllDefinitions().find(d => d.id === 'coins_10000').demoLocked);
   m.demo = false;
-  const caught = m.record('share').map(a => a.id);
-  assert.ok(caught.includes('coins_10000') && caught.includes('coin_first'), 'the full game catches up');
+  assert.ok(m.getEarnedIds().includes('coins_10000') && m.getEarnedIds().includes('coin_first'), 'the full game catches up');
+});
+
+test('the demo saves the full-game achievements it earns, quietly, and the full game takes them over', async () => {
+  globalThis.localStorage = fakeStorage();
+  const steam = [], sent = [], toasts = [];
+  globalThis.window = { steam: { activateAchievement: (id) => { steam.push(id); return Promise.resolve(true); }, storeStats: () => Promise.resolve(true) } };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, o) => { sent.push(JSON.parse(o.body)); return { ok: true, json: async () => ({}) }; };
+  try {
+    const { AchievementManager } = await import('../../js/achievements.js');
+    const m = new AchievementManager();
+    m.demo = true;
+    m.onEarned = (a) => toasts.push(a.id);
+    // Speed Demon is earned in one moment of one ride: no counter would bring it back later.
+    const got = m.check({ speed: 41 / 3.6 }).map(a => a.id);
+    assert.ok(!got.includes('speed_demon') && !toasts.includes('speed_demon') && !steam.includes('SPEED_DEMON'), 'nothing shows in the demo');
+    assert.ok(!m.getEarnedIds().includes('speed_demon'), 'it does not count toward the bikes');
+    assert.ok(m.getAllDefinitions().find(d => d.id === 'speed_demon').demoLocked);
+    assert.equal(m.savedCount(), 1);
+    m.check({ speed: 41 / 3.6 });
+    assert.equal(m.savedCount(), 1, 'saved once');
+    // The account keeps it, for a full game on another computer.
+    m.setIdentity({ getToken: () => 't' });
+    await m.syncToServer();
+    assert.ok(sent[0].achievements.includes('speed_demon'));
+    // A second demo that pulls the account's list keeps it quiet too.
+    m.mergeFromServer([{ id: 'hoarder', earnedAt: 1 }, { id: 'first_km', earnedAt: 1 }]);
+    assert.ok(m.getEarnedIds().includes('first_km') && !m.getEarnedIds().includes('hoarder'));
+    assert.equal(m.savedCount(), 2);
+    m.reload();
+    assert.equal(m.savedCount(), 2, 'survives a restart');
+    // The full game on the same computer.
+    const f = new AchievementManager();
+    assert.equal(f.demo, false);
+    assert.ok(f.getEarnedIds().includes('speed_demon') && f.getEarnedIds().includes('hoarder'));
+    assert.equal(f.savedCount(), 0);
+    assert.equal(localStorage.getItem('tandemonium_achievements_saved'), null);
+    steam.length = 0;
+    await f.syncToSteam();
+    assert.ok(steam.includes('SPEED_DEMON') && steam.includes('HOARDER'), 'and it goes on Steam');
+  } finally { delete globalThis.window; globalThis.fetch = realFetch; }
+});
+
+test("the demo's nudge can be reached: more than 35 achievements are earnable in the demo", () => {
+  const no = (a) => a.section === 'versus' || a.section === 'explore' || ['sling_1000', 'daily_launch', 'launch_week', 'rebuilt', 'ship_of_theseus', 'rainbow_gold'].includes(a.id)
+    || (/^grandma_(magenta|red|blue|green|yellow)$/.test(a.id));
+  const reachable = ACHIEVEMENTS.filter(a => !no(a));
+  assert.equal(reachable.length, 79);
+  assert.ok(DEMO_25.every(id => reachable.some(a => a.id === id)));
+  assert.ok(DEMO_NUDGE_AT > DEMO_25.length && DEMO_NUDGE_AT < reachable.length);
 });
 
 test('the Steam sync script describes every achievement', () => {
