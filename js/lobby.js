@@ -1255,10 +1255,12 @@ export class Lobby {
       // #517: the Slingshot card was picked — START RIDE opens its garage.
       if (this._slingshotPicked && this._currentStep === this.levelStep) {
         this._slingshotPicked = false;
+        const local = this._pendingMode === 'local' && this._localP2InputManager
+          ? { inputP2: this._localP2InputManager, sourceType: this._localP2Type } : null;   // #931
         this._pendingMode = 'slingshot';
         this._hideLobby();
-        this.onSlingshotReady();
-        analytics.trackEvent('slingshot_open');
+        this.onSlingshotReady({ local });
+        analytics.trackEvent('slingshot_open', { coop: !!local });
         return;
       }
       // #641: the Daily Ride's gate (the demo opens it after the Tutorial and
@@ -2494,10 +2496,11 @@ export class Lobby {
     // selects it like a level (it has no difficulty, so that row greys out)
     // and START RIDE opens its garage. #400: the edition decides (the demo
     // keeps it, with a stage cap).
-    // PR #397 m10: not for couch co-op, which shares this list — the Slingshot
-    // is one rider, and leaving through it silently dropped P2.
+    // #931: couch co-op has it too (two players, one slingshot), but not in the
+    // demo until Pete has signed the design off.
+    const slingCoop = this._pendingMode === 'local';
     this._soloListFor = mode !== 'solo' ? null : this._pendingMode === 'local' ? 'local' : 'solo';
-    if (mode === 'solo' && isClickable && rules.slingshot.enabled && this._pendingMode !== 'local' && !vsBots) {
+    if (mode === 'solo' && isClickable && rules.slingshot.enabled && !(slingCoop && rules.isDemo) && !vsBots) {
       const card = document.createElement('button');
       card.className = 'level-card level-card-slingshot';
       card.dataset.levelId = 'slingshot';
@@ -2506,7 +2509,8 @@ export class Lobby {
           '<span class="level-card-icon">&#127919;</span>' +
           '<span class="level-card-name">Slingshot</span>' +
         '</div>' +
-        '<div class="level-card-desc">Pull back, aim, let go. Earn Tandem Tokens and upgrade.</div>';
+        '<div class="level-card-desc">' + (slingCoop ? 'One band each. Pull back, let go together, lean to steer.'
+          : 'Pull back, aim, let go. Earn Tandem Tokens and upgrade.') + '</div>';
       card.addEventListener('click', () => {
         container.querySelectorAll('.level-card').forEach(c => c.classList.remove('selected'));
         card.classList.add('selected');

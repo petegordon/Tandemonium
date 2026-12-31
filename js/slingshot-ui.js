@@ -198,7 +198,7 @@ const CAUSE = {
  * the NEXT stage's lock (js/slingshot.js · stageLock), shown instead of
  * LAUNCH AGAIN; its kind 'demo' is the demo's end, with the WISHLIST button.
  */
-export function renderResults({ cause, score, run, save, wallet, stageCleared, daily = false, lock = null, canWishlist = false },
+export function renderResults({ cause, score, run, save, wallet, stageCleared, daily = false, lock = null, canWishlist = false, duo = null },
                               { onAgain, onGarage, onLobby, onWishlist, onGoRide }) {
   const shell = $('sling-results');
   const root = $('sling-results-body') || shell;
@@ -208,10 +208,15 @@ export function renderResults({ cause, score, run, save, wallet, stageCleared, d
   if (rSheet) rSheet.heading = title; else root.appendChild(el('h2', null, title));
   root.appendChild(el('div', 'sling-big', `${fmt(score.distance)} m`));
   const badges = el('div');
-  if (score.isRecord) badges.appendChild(el('span', 'sling-badge', daily ? "TODAY'S BEST" : 'NEW RECORD'));
+  if (score.isRecord) badges.appendChild(el('span', 'sling-badge', daily ? "TODAY'S BEST" : duo ? 'NEW PAIR BEST' : 'NEW RECORD'));
   if (stageCleared) badges.appendChild(el('span', 'sling-badge', `STAGE ${save.stage - 1} CLEARED`));
   root.appendChild(badges);
   root.appendChild(el('div', 'sling-sub', (daily ? '📅 Daily Launch · ' : '') + `Top speed ${Math.round(run.topSpeed * 3.6)} km/h`));
+
+  if (duo) {   // #931: the reason, and what there is to beat
+    const near = !score.isRecord && duo.before ? `Pair best ${fmt(duo.before)} m · ${fmt(duo.before - score.distance)} m short` : '';
+    root.appendChild(el('div', 'sling-sub sling-duo-line', [duo.text, near].filter(Boolean).join(' · ')));
+  }
 
   const rows = el('div', 'sling-rows');
   const row = (label, v, cls = 'row') => rows.appendChild(el('div', cls, `<span>${label}</span><span>${v}</span>`));
@@ -322,6 +327,22 @@ export function showPull(pull, { predicted = 0, best = 0 } = {}) {
     if (el) el.textContent = text;
     _predictText = text;
   }
+}
+
+/**
+ * #931 · co-op: each player's own pull, side by side. null hides it.
+ * @param {number[]|null} pulls  @param {boolean[]} [released]
+ */
+export function showDuo(pulls, released = [false, false]) {
+  const box = $('sling-duo');
+  if (!box) return;
+  $('sling-pull').classList.toggle('duo', !!pulls);
+  box.hidden = !pulls;
+  if (!pulls) return;
+  box.querySelectorAll('.sling-duo-side').forEach((s, i) => {
+    s.querySelector('i').style.width = `${Math.round(pulls[i] * 100)}%`;
+    s.classList.toggle('released', !!released[i]);
+  });
 }
 
 export function hidePull() { $('sling-pull').classList.remove('visible'); }
