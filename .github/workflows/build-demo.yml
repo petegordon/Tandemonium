@@ -19,6 +19,13 @@ on:
         required: true
         default: false
         type: boolean
+      set_live:
+        # Steamworks only lets you add a branch once the app has a build, so the first upload can't
+        # go to dev-private yet: untick this once, then add the branch in Steamworks.
+        description: 'Put it on dev-private (untick for the very first upload only)'
+        required: true
+        default: true
+        type: boolean
 
 # This workflow only reads the repository.
 permissions:
@@ -103,7 +110,8 @@ jobs:
           STEAM_CONFIG_VDF: ${{ secrets.STEAM_CONFIG_VDF }}
           # Always dev-private. `default` is what players get: it is set by hand in Steamworks,
           # from a build already tried on dev-private. This workflow has no way to set it.
-          STEAM_BRANCH: dev-private
+          # Empty (the first upload): the build is stored and is on no branch.
+          STEAM_BRANCH: ${{ inputs.set_live && 'dev-private' || '' }}
           BUILD_DESC: 'Demo ${{ github.sha }} from ${{ github.ref_name }}'
         run: |
           set -o pipefail
