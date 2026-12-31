@@ -1,6 +1,7 @@
 // Small API and lobby fixes: the cached leaderboard and CORS, HTML escaping, the day key
 // on a score post, the Steam name on a ticket sign-in, the ticket's identity, and what a
 // rate-limit metric records.
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -185,9 +186,17 @@ test('when Steam does not answer, the name the game sent is used: one line, at m
 
 test('the ticket is checked for the identity the desktop game asks Steam for it with', async () => {
   const main = fs.readFileSync(path.join(ROOT, 'electron/main.js'), 'utf8');
-  const asked = main.match(/getAuthTicketForWebApi\(\{\s*identity:\s*'([^']+)'\s*\}\)/);
+  const asked = main.match(/getAuthTicketForWebApi\((\{[^}]*\})\)/);
   assert.ok(asked, 'the game asks for its ticket with an identity');
-  assert.equal(asked[1], STEAM_TICKET_IDENTITY);
+  // What the real binding hands to Steam for those options (it ignores a key it doesn't know).
+  const { SteamUserManager } = createRequire(import.meta.url)('steamworks-ffi-node/dist/internal/SteamUserManager.js');
+  let sent;
+  const user = new SteamUserManager(
+    { SteamAPI_ISteamUser_GetAuthTicketForWebApi: (_iface, identity) => { sent = identity; return 0; } },
+    { getUserInterface: () => ({}) });
+  user.registerWebApiTicketCallback = () => {};
+  await user.getAuthTicketForWebApi(new Function(`return ${asked[1]}`)());
+  assert.equal(sent, STEAM_TICKET_IDENTITY);
   const db = freshDb();
   const steam = fakeSteam({ response: { players: [] } });
   try {

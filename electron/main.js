@@ -320,7 +320,9 @@ ipcMain.handle('steam:getAuthTicket', async (event) => {
   if (!steam || !fromGame(event)) return null;
   try {
     // The ffi-node binding returns ticketHex already (no Buffer→hex needed).
-    const ticket = await steam.user.getAuthTicketForWebApi({ identity: 'tandemonium' });
+    // The binding's name for a plain-text identity is genericString; any other key is dropped
+    // silently, and the API then refuses the ticket ("Identity parameter did not match").
+    const ticket = await steam.user.getAuthTicketForWebApi({ genericString: 'tandemonium' });
     return ticket && ticket.success ? ticket.ticketHex : null;
   } catch (e) {
     console.error('Steam auth ticket error:', e.message);
