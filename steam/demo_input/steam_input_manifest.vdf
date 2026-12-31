@@ -1,0 +1,26 @@
+"Action Manifest"
+{
+	"configurations"
+	{
+		"controller_triton"
+		{
+			"0"
+			{
+				"path"		"steam_controller.vdf"
+			}
+		}
+		"controller_neptune"
+		{
+			"0"
+			{
+				"path"		"steam_controller.vdf"
+			}
+		}
+	}
+	"actions"
+	{
+	}
+	"localization"
+	{
+	}
+}

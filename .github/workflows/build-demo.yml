@@ -160,6 +160,8 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' && inputs.upload
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
       - name: Download Windows build artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -177,6 +179,17 @@ jobs:
           mkdir -p builds/macos
           tar -C builds/macos -xzf macos-artifact/tandemonium-macos.tgz
           test -d builds/macos/Tandemonium.app
+
+      # The official Steam Controller layout (gyro on the left stick), at the same path in both
+      # depots: Steamworks > Steam Input names steam_input/steam_input_manifest.vdf. It lists a
+      # layout and no actions, so Steam should keep giving the game an ordinary gamepad
+      # (docs/steam-input.md).
+      - name: Add the Steam Input layout
+        run: |
+          for d in builds/windows builds/macos; do
+            mkdir -p "$d/steam_input"
+            cp steam/demo_input/*.vdf "$d/steam_input/"
+          done
 
       # The same steamcmd steps as build-windows.yml, which has the notes on them and on
       # refreshing the saved login.
