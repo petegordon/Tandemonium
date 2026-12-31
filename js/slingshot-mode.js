@@ -18,7 +18,7 @@ import * as walletLib from './wallet.js';
 import * as records from './records.js';
 import { gateProgress } from './economy.js';
 import { getEditionRules } from './edition.js';
-import { playDayKey, warpDays, warpForward, leaveWarp, canWarpForward, MAX_WARP_DAYS } from './time-warp.js';   // #611 · the Daily Launch follows a time warp (Launch Week)
+import { playDayKey } from './time-warp.js';   // #611 · the Daily Launch follows a time warp (Launch Week)
 import { STORAGE_KEY as DAILY_STORAGE_KEY } from './daily-ride.js';
 import { RaceManager } from './race-manager.js';
 import { SlingshotRig } from './slingshot-rig.js';
@@ -150,9 +150,6 @@ class SlingshotMode {
       const buttons = slingUI.renderGarage(this._slingSave, this._wallet, {
         standalone,
         lock,
-        todays: this._dailyLaunchOn() ? { ...sling.dailyLaunchStatus(this._slingSave, playDayKey()), warp: warpDays(),
-          warpOffered: !!(this.lobby && this.lobby._timeWarpUnlocked && this.lobby._timeWarpUnlocked()),   // #840
-          warpMore: canWarpForward(), warpMax: MAX_WARP_DAYS } : null,
         // m9: at the demo's end, LAUNCH replays its last stage; no Rebuild in the demo.
         replay: lock && lock.kind === 'demo' && !this._slingLock(this._slingPlayStage()) ? this._slingPlayStage() : null,
         rebuildOffered: !getEditionRules().isDemo,
@@ -179,18 +176,11 @@ class SlingshotMode {
           render(0);
         },
         onLaunch: () => this._startSlingRun(),
-        onToday: () => this._startSlingRun({ daily: true }),
-        onWarp: (forward) => {   // #840 · the same warp as the Daily Ride card
-          if (forward) { if (!canWarpForward()) return; warpForward(); } else leaveWarp();
-          analytics.trackEvent('time_warp', { days: warpDays(), key: playDayKey(), from: 'daily_launch' });
-          render({ warp: 'forward' });
-        },
         onGoRide: (levelId) => this._goRideLevel(levelId),
         onWishlist: () => this._openStorePage('slingshot'),
         onLobby: () => { this._clearOverlayButtons(); this._returnToLobby(); },
       });
-      const idx = want && want.up ? buttons.findIndex(b => b.dataset && b.dataset.up === want.up)
-        : want && want.warp ? buttons.findIndex(b => b.dataset && b.dataset.warp === want.warp) : want;
+      const idx = want && want.up ? buttons.findIndex(b => b.dataset && b.dataset.up === want.up) : want;
       this._setOverlayButtons(buttons, Math.max(0, idx || 0));
       // #459 item 11: the Garage is on the modal shell — the pad's B closes the
       // sheet, and any close the player makes (B, Esc, the scrim, the header's
@@ -214,13 +204,25 @@ class SlingshotMode {
     this._overlayCooldownUntil = performance.now() + 400;
   }
 
+  /** The Daily Launch card's START RIDE: straight to the slingshot, no garage. */
+  _openDailyLaunch() {
+    this._loadGarage();
+    this._startSlingRun({ daily: true });
+  }
+
+  /** The next Daily Launch medal past `distance`, e.g. "🥈 650 m"; '' past gold. */
+  _nextLaunchMedal(distance) {
+    const next = records.nextMedal(sling.launchMedal(distance));
+    return next ? `${records.MEDAL_ICON[next]} ${sling.DAILY_LAUNCH_MEDALS[next]} m` : '';
+  }
+
   /** A stage launch, or `daily`: the Daily Launch, the day's seeded course with no goal. */
   _startSlingRun({ daily = false } = {}) {
     if (!this._wallet || !this._slingSave) this._loadGarage();
     const save = this._slingSave;
     // A stage that needs a medal (or is past the demo) goes back to the garage, which says why.
     if (!daily && this._slingLock(this._slingPlayStage())) { this._openSlingGarage(); return; }
-    if (daily && !this._dailyLaunchOn()) { this._openSlingGarage(); return; }
+    if (daily && !this._dailyLaunchOn()) return;   // (its card isn't offered then)
     this._clearOverlayButtons();
     slingUI.hideGarage();
     slingUI.hideResults();
@@ -248,7 +250,7 @@ class SlingshotMode {
     const finishD = (daily ? sling.DAILY_LAUNCH_LENGTH : sling.stageGoal(stage)) + sling.SLING_REST_D;
     this.lobby.selectedLevel = {
       id: 'slingshot',
-      name: daily ? 'Daily Launch' : `Slingshot · Stage ${stage}`,
+      name: daily ? 'Daily Launch' : `Grandma's Launch · Stage ${stage}`,
       distance: finishD,
       checkpointInterval: finishD,   // the only "checkpoint" is the finish: no gates
       collectibles: 'coins',
@@ -293,7 +295,7 @@ class SlingshotMode {
 
   /** Called from _startCountdown once the race machinery for the level exists. */
   _setupSlingRun(level) {
-    const stats = sling.slingStats(this._wallet.lv);
+    const stats = sling.slingStats(this._slingDaily ? sling.DAILY_LAUNCH_LV : this._wallet.lv);
     this._slingStats = stats;
     this._slingArmedFor = level.distance;   // this ride is built for this goal
     this._slingRun = {
@@ -695,6 +697,7 @@ class SlingshotMode {
       stage: daily ? null : this._slingPlayStage(),   // Pete 2026-11-07: "how do I tell what stage I'm in?"
       stages: sling.STAGE_GOALS.length,
       best: daily ? sling.dailyLaunchStatus(this._slingSave, daily.key).best : 0,
+      next: daily ? this._nextLaunchMedal(sling.runDistance(this.bike.distanceTraveled)) : '',
     });
   }
 
@@ -737,7 +740,7 @@ class SlingshotMode {
     const stage = this._slingPlayStage();
     const replay = !daily && stage !== this._slingSave.stage;
     const runData = { distance, coins: run.coins, stageCleared: !daily && !replay && cause === 'goal', pot: !!run.pot, bigAirs: run.bigAirs };
-    const mult = walletLib.coinMultiplier(this._loadWallet());
+    const mult = daily ? 1 : walletLib.coinMultiplier(this._loadWallet());   // no garage in the Daily Launch, its Token multiplier included
     let score;
     if (daily) {
       score = sling.scoreRun(runData, this._slingScoreSave(), mult);
@@ -808,10 +811,16 @@ class SlingshotMode {
     // Cleared a stage: does the next one need something first — or is it the demo's end?
     const lock = runData.stageCleared ? this._slingLock(this._slingSave.stage) : null;
     if (lock && lock.kind === 'demo') analytics.trackEvent('slingshot_demo_end', { from: 'results' });
+    const medal = daily ? sling.launchMedal(score.distance) : null;
+    const nextM = daily ? records.nextMedal(medal) : null;
     const buttons = slingUI.renderResults(
       { cause, score, run: { ...runData, topSpeed: run.topSpeed }, save: this._slingSave, wallet: this._wallet,
         stageCleared: runData.stageCleared, daily, lock, canWishlist: this._canWishlist,
-        duo: run.pair ? { text: duo.duoReleaseText(run.duo), best: run.pair.best, before: run.pairBefore } : null },
+        duo: run.pair ? { text: duo.duoReleaseText(run.duo), best: run.pair.best, before: run.pairBefore } : null,
+        medal: daily ? {
+          earned: medal ? `${records.MEDAL_ICON[medal]} ${medal.toUpperCase()}` : '',
+          next: nextM ? `${records.MEDAL_ICON[nextM]} at ${sling.DAILY_LAUNCH_MEDALS[nextM]} m · ${sling.DAILY_LAUNCH_MEDALS[nextM] - score.distance} m to go` : '',
+        } : null },
       {
         onAgain: () => this._startSlingRun({ daily }),
         onGarage: () => this._openSlingGarage(),

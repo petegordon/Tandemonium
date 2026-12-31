@@ -133,7 +133,27 @@ uf-system-bar#lobby-bar { display: none; }
   #lobby .level-card-desc { font-size: var(--uf-size-md) !important; line-height: 1.35 !important; margin-top: var(--uf-space-2) !important; display: block !important; }
   #lobby .level-card-daily-rule { font-size: var(--uf-size-xs) !important; display: block; margin-top: 6px; }
   #lobby .level-card-record { font-size: var(--uf-size-md) !important; margin-top: var(--uf-space-3) !important; }
+  /* Pete, 2026-12-31 · the pairs: Grandma's Ride | Daily Ride over Grandma's Launch | Daily Launch,
+     with the Tutorial a thin line above them and Map Tourist a thin line below. */
+  #lobby #level-cards.level-cards-pairs { display: grid; gap: var(--uf-space-3) var(--uf-space-4) !important; }
+  #lobby .level-cards-pairs .level-card { padding: var(--uf-space-4) var(--uf-space-5) !important; }
+  #lobby .level-cards-pairs .level-card-top { flex-direction: row !important; align-items: center !important; }
+  #lobby .level-cards-pairs .level-card-icon { font-size: var(--uf-size-2xl) !important; }
+  #lobby .level-cards-pairs > .level-card-tutorial, #lobby .level-cards-pairs > .level-card-tourist { padding: var(--uf-space-2) var(--uf-space-5) !important; }
+  #lobby .level-cards-pairs > .level-card-tutorial :is(.level-card-icon, .level-card-name), #lobby .level-cards-pairs > .level-card-tourist :is(.level-card-icon, .level-card-name) { font-size: var(--uf-size-lg) !important; }
+  #lobby .level-cards-pairs > .level-card-tutorial .level-card-desc, #lobby .level-cards-pairs > .level-card-tourist .level-card-desc { margin-top: 0 !important; }
+  #lobby .level-cards-pairs .daily-warp-row { flex-direction: row; }
+  #lobby .level-cards-pairs .daily-warp-btn { flex: 1 1 0; padding: var(--uf-space-2) var(--uf-space-3); font-size: var(--uf-size-sm); }
   #lobby .difficulty-selector { margin-top: var(--uf-space-5) !important; font-size: var(--uf-size-md) !important; }
+  #lobby .level-cards-pairs ~ .difficulty-selector { margin-top: var(--uf-space-3) !important; }
+  /* a laptop with everything on (Map Tourist and the warp row): keep START RIDE above the bar */
+  @media (max-height: 900px) {
+    #lobby .level-cards-pairs { gap: var(--uf-space-2) var(--uf-space-4) !important; }
+    #lobby .level-cards-pairs .level-card { padding-top: var(--uf-space-2) !important; padding-bottom: var(--uf-space-2) !important; }
+    #lobby .level-cards-pairs > .level-card-tutorial, #lobby .level-cards-pairs > .level-card-tourist { padding-top: var(--uf-space-1) !important; padding-bottom: var(--uf-space-1) !important; }
+    #lobby .level-cards-pairs .level-card-record, #lobby .level-cards-pairs .level-card-desc { margin-top: var(--uf-space-1) !important; }
+    #lobby .level-cards-pairs .level-card-stack { gap: var(--uf-space-2); }
+  }
   /* Three equal difficulty buttons, each wide enough for its one-line description
      (the phone rule caps the row at 160 × --ls, which wrapped them at 1080p). */
   #lobby .difficulty-selector { width: auto !important; max-width: 100%; }
