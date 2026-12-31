@@ -432,6 +432,17 @@
     font-weight: 800; font-size: 13px; z-index: 10000; cursor: pointer;
   }
   #sling-pull .bar { height: 14px; margin-top: 6px; border-radius: 7px; background: rgba(0,0,0,0.5); overflow: hidden; border: 2px solid rgba(255,255,255,0.7); }
+  /* #931 · co-op: one meter each, Player 1's band on the left */
+  #sling-pull.duo > .bar, #sling-pull.duo > .sling-hint { display: none; }
+  @media not all and (orientation: landscape) and (max-height: 500px) {
+    #sling-pull.duo { top: 162px; width: min(440px, 86vw); font-size: 15px; }   /* clear of the stage strip */
+  }
+  .sling-duo-line { font-size: 16px; font-weight: 700; color: var(--uf-color-accent-2); }
+  #sling-duo[hidden] { display: none; }
+  #sling-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+  #sling-duo .sling-duo-hint { grid-column: 1 / -1; }
+  #sling-duo .sling-duo-side.released .bar { border-color: var(--uf-color-accent-2); opacity: 0.55; }
+  body.sling-mode #partner-pedal-up, body.sling-mode #partner-pedal-down, body.sling-mode #contribution-bar { display: none !important; }
   #sling-pull .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--uf-color-accent-2), #ff5a3c); }
   #sling-garage, #sling-results {
     position: fixed; inset: 0; background: rgba(0,0,0,0.85); display: none;
@@ -5228,7 +5239,7 @@ ON</button>
 <!-- Slingshot mode · coins this run and distance to the stage goal. -->
 <div id="sling-hud"></div>
 <!-- Slingshot mode · the pull meter while the riders wind the bands. -->
-<div id="sling-pull"><div class="sling-hint">Pull back &middot; aim &middot; let go</div><div class="bar"><i></i></div><div class="sling-predict"></div></div>
+<div id="sling-pull"><div class="sling-hint">Pull back &middot; aim &middot; let go</div><div id="sling-duo" hidden><div class="sling-duo-hint">Both pull back &middot; let go together</div><div class="sling-duo-side"><span>Player 1</span><div class="bar"><i></i></div></div><div class="sling-duo-side"><span>Player 2</span><div class="bar"><i></i></div></div></div><div class="bar"><i></i></div><div class="sling-predict"></div></div>
 <div id="sling-toast"></div>
 <div id="sling-finger"></div>
 
