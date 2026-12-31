@@ -158,26 +158,12 @@ export function prune(all, todayKey) {
   return out;
 }
 
-/**
- * The line under the card's name. Says what the player has done today, and —
- * because a daily road is worthless if you don't know it is daily — when the
- * next one arrives.
- */
-export function dailyDescription(status, key) {
-  const label = formatDayLabel(key);
-  const bits = [label];
-  if (status && status.finished) {
-    bits.push(status.finished === 1 ? 'finished once' : `finished ×${status.finished}`);
-    if (status.best) bits.push(`best ${formatClock(status.best)}`);
-  } else if (status && status.started) {
-    bits.push(status.started === 1 ? 'ridden once' : `ridden ×${status.started}`);
-  }
-  if (bits.length === 1) return `${label} · not ridden yet`;
-  return bits.join(' · ');
+/** When the next road arrives (09:00 UTC), on the player's own clock: "4:00 AM". */
+export function nextRoadTime(now = new Date(), locale = undefined, timeZone = undefined) {
+  const t = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 9));
+  if (t <= now) t.setUTCDate(t.getUTCDate() + 1);
+  return t.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', timeZone });
 }
-
-/** Fixed subtitle explaining the rules, shown under the description. */
-export const DAILY_RULES_LINE = 'Same road for everyone today · your best time counts · new road at 09:00 UTC (05:00 ET)';
 
 // ── storage helpers ───────────────────────────────────────────────────────
 

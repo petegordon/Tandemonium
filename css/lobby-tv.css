@@ -126,12 +126,15 @@ uf-system-bar#lobby-bar { display: none; }
   #lobby .level-card-stack > .level-card { flex: 1 1 auto !important; width: 100% !important; }
   #lobby .daily-warp-row { flex-direction: column; gap: var(--uf-space-3); }
   #lobby .daily-warp-btn { font-size: var(--uf-size-md); padding: var(--uf-space-3) var(--uf-space-4); border-width: 2px; flex: 0 0 auto; }
-  #lobby .level-card-warp-day { font-size: var(--uf-size-lg) !important; margin-bottom: var(--uf-space-1); }
+  #lobby .level-card-day { font-size: var(--uf-size-md); }
+  #lobby .level-cards-pairs > .daily-date-bar { grid-column: 2; }
+  #lobby .daily-date-today, #lobby .daily-date-back { padding: 0 var(--uf-space-5); gap: var(--uf-space-3); font-size: var(--uf-size-lg); border-radius: var(--uf-radius-lg); }
+  #lobby .daily-date-today span { font-size: var(--uf-size-md); }
+  #lobby .level-cards-pairs:has(> .daily-date-bar) > .level-card-tutorial { grid-column: 1; }
   #lobby .level-card-top { flex-direction: column !important; align-items: flex-start !important; gap: var(--uf-space-3) !important; }
   #lobby .level-card-icon { font-size: calc(var(--uf-size-2xl) * 1.25) !important; }
   #lobby .level-card-name { font-size: var(--uf-size-xl) !important; }
   #lobby .level-card-desc { font-size: var(--uf-size-md) !important; line-height: 1.35 !important; margin-top: var(--uf-space-2) !important; display: block !important; }
-  #lobby .level-card-daily-rule { font-size: var(--uf-size-xs) !important; display: block; margin-top: 6px; }
   #lobby .level-card-record { font-size: var(--uf-size-md) !important; margin-top: var(--uf-space-3) !important; }
   /* Pete, 2026-12-31 · the pairs: Grandma's Ride | Daily Ride over Grandma's Launch | Daily Launch,
      with the Tutorial a thin line above them and Map Tourist a thin line below. */
@@ -153,6 +156,7 @@ uf-system-bar#lobby-bar { display: none; }
     #lobby .level-cards-pairs > .level-card-tutorial, #lobby .level-cards-pairs > .level-card-tourist { padding-top: var(--uf-space-1) !important; padding-bottom: var(--uf-space-1) !important; }
     #lobby .level-cards-pairs .level-card-record, #lobby .level-cards-pairs .level-card-desc { margin-top: var(--uf-space-1) !important; }
     #lobby .level-cards-pairs .level-card-stack { gap: var(--uf-space-2); }
+    #lobby #level-cards.level-cards-pairs { padding: 0 !important; }
   }
   /* Three equal difficulty buttons, each wide enough for its one-line description
      (the phone rule caps the row at 160 × --ls, which wrapped them at 1080p). */

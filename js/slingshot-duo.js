@@ -13,7 +13,7 @@
 // Letting go while the partner isn't pulling is a cancel, not a launch.
 // The game never counts down: the players do.
 
-import { MIN_LAUNCH_PULL, SLING_MAX_AIM, STICK } from './slingshot.js';
+import { MIN_LAUNCH_PULL, SLING_MAX_AIM, STICK, applyDailyLaunch } from './slingshot.js';
 
 export const DUO = Object.freeze({
   TOGETHER_MS: 150,     // let go within this of each other = together
@@ -121,12 +121,19 @@ export function loadPair(store) {
   try {
     const o = JSON.parse(store.get(PAIR_KEY) || 'null');
     const n = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
-    return { best: n(o && o.best), runs: n(o && o.runs) };
-  } catch (_) { return { best: 0, runs: 0 }; }
+    return { best: n(o && o.best), runs: n(o && o.runs), daily: (o && o.daily && typeof o.daily === 'object') ? o.daily : null };
+  } catch (_) { return { best: 0, runs: 0, daily: null }; }
 }
 
 export function bankPair(store, pair, distance) {
-  const next = { best: Math.max(pair.best, Math.floor(distance || 0)), runs: pair.runs + 1 };
+  const next = { ...pair, best: Math.max(pair.best, Math.floor(distance || 0)), runs: pair.runs + 1 };
+  store.set(PAIR_KEY, JSON.stringify(next));
+  return next;
+}
+
+/** The pair's own Daily Launch, beside the solo one (js/slingshot.js · applyDailyLaunch). */
+export function bankPairDaily(store, key, score) {
+  const next = applyDailyLaunch(loadPair(store), key, score);
   store.set(PAIR_KEY, JSON.stringify(next));
   return next;
 }

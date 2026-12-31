@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  resolveDailyLevel, formatDayLabel, dailyStatus, prune, dailyDescription,
+  resolveDailyLevel, formatDayLabel, dailyStatus, prune, nextRoadTime,
   recordRideStart, recordDailyFinish, ridesStarted, firstTry, finishedToday,
   KEEP_DAYS, STORAGE_KEY
 } from '../../js/daily-ride.js';
@@ -49,7 +49,6 @@ test('the day label is locale-independent', () => {
 test('an untouched day reads as not ridden', () => {
   const status = dailyStatus(memStore(), DAY);
   assert.deepEqual(status, { started: 0, finished: 0, best: null, first: null });
-  assert.equal(dailyDescription(status, DAY), 'Tue, Sep 8 · not ridden yet');
 });
 
 test('#641 every ride counts: starts and finishes accumulate, the best is kept', () => {
@@ -61,7 +60,6 @@ test('#641 every ride counts: starts and finishes accumulate, the best is kept',
   assert.equal(status.started, 3);
   assert.equal(status.finished, 3);
   assert.equal(status.best, 154500, 'the best of the day, not the last');
-  assert.equal(dailyDescription(status, DAY), 'Tue, Sep 8 · finished ×3 · best 2:35');
 });
 
 test('#641 a ride counts when it starts: a quit ride still uses one', () => {
@@ -69,10 +67,8 @@ test('#641 a ride counts when it starts: a quit ride still uses one', () => {
   ride(store, DAY, { dnf: true });
   assert.equal(ridesStarted(store, DAY), 1);
   assert.equal(finishedToday(store, DAY), false);
-  assert.equal(dailyDescription(dailyStatus(store, DAY), DAY), 'Tue, Sep 8 · ridden once');
   ride(store, DAY, { timeMs: 120000 });
   assert.equal(ridesStarted(store, DAY), 2);
-  assert.match(dailyDescription(dailyStatus(store, DAY), DAY), /finished once · best 2:00/);
 });
 
 test("#666 a demo guest's rides in a full host's room count as rides, not against the cap", () => {
@@ -162,4 +158,11 @@ test('a save from before #641 still reads: practice finishes and the ranked best
   assert.equal(status.best, 62000);
   assert.equal(status.started, 0);
   assert.equal(finishedToday(store, DAY), true);
+});
+
+test('the next road is told on the player\'s own clock, summer and winter', () => {
+  const at = (iso, tz) => nextRoadTime(new Date(iso), 'en-US', tz).replace(/\s/g, ' ');
+  assert.equal(at('2027-01-01T01:00:00Z', 'America/New_York'), '4:00 AM');
+  assert.equal(at('2027-07-01T12:00:00Z', 'America/New_York'), '5:00 AM');
+  assert.equal(at('2027-01-01T01:00:00Z', 'Europe/London'), '9:00 AM');
 });

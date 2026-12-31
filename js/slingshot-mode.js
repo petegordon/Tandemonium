@@ -84,9 +84,14 @@ class SlingshotMode {
     return sling.stageLock(stage, progress, { maxStage: getEditionRules().slingshot.maxStage });
   }
 
-  /** Today's Launch (D11b) is full-game only, and solo for now (#931). */
+  /** Today's Launch (D11b) is full-game only. */
   _dailyLaunchOn() {
-    return !getEditionRules().isDemo && !this._slingDuo();
+    return !getEditionRules().isDemo;
+  }
+
+  /** Where the Daily Launch keeps its day: a pair has its own, so neither overwrites the other. */
+  _slingDailySave() {
+    return this._slingDuo() ? duo.loadPair(this._slingStore()) : this._slingSave;
   }
 
   /** #931 · couch co-op Slingshot: the mode stays 'local', so seats, rumble and the disconnect pause are co-op's. */
@@ -126,7 +131,7 @@ class SlingshotMode {
    */
   _slingScoreSave() {
     const daily = this._slingDaily;
-    if (daily) return { ...sling.dailyLaunchStatus(this._slingSave, daily.key), stage: this._slingSave.stage };
+    if (daily) return { ...sling.dailyLaunchStatus(this._slingDailySave(), daily.key), stage: this._slingSave.stage };
     const stage = this._slingPlayStage();
     const save = stage !== this._slingSave.stage ? { ...this._slingSave, stage } : this._slingSave;
     return this._slingDuo() ? { ...save, ...duo.loadPair(this._slingStore()) } : save;   // #931: the pair's best, not the solo one
@@ -369,7 +374,7 @@ class SlingshotMode {
     const predicted = sling.predictCoast(this._slingStats, pull, 'dirt');
     const exitAt = sling.roadExitDistance(pose.lateral, pose.angle);
     this._slingRig.hold(b, pull, { length: Math.min(60, 3 + predicted * 0.15), exitAt });
-    const best = this._slingDaily ? sling.dailyLaunchStatus(this._slingSave, this._slingDaily.key).best : this._slingScoreSave().best;
+    const best = this._slingDaily ? sling.dailyLaunchStatus(this._slingDailySave(), this._slingDaily.key).best : this._slingScoreSave().best;
     slingUI.showPull(pull, { predicted, best });
   }
 
@@ -696,7 +701,7 @@ class SlingshotMode {
       goal: daily ? null : sling.stageGoal(this._slingPlayStage()),
       stage: daily ? null : this._slingPlayStage(),   // Pete 2026-11-07: "how do I tell what stage I'm in?"
       stages: sling.STAGE_GOALS.length,
-      best: daily ? sling.dailyLaunchStatus(this._slingSave, daily.key).best : 0,
+      best: daily ? sling.dailyLaunchStatus(this._slingDailySave(), daily.key).best : 0,
       next: daily ? this._nextLaunchMedal(sling.runDistance(this.bike.distanceTraveled)) : '',
     });
   }
@@ -744,7 +749,12 @@ class SlingshotMode {
     let score;
     if (daily) {
       score = sling.scoreRun(runData, this._slingScoreSave(), mult);
-      this._slingSave = sling.applyDailyLaunch(this._slingSave, daily.key, score);
+      if (this._slingDuo()) {
+        run.pairBefore = this._slingScoreSave().best;
+        run.pair = { best: duo.bankPairDaily(this._slingStore(), daily.key, score).daily.best };
+      } else {
+        this._slingSave = sling.applyDailyLaunch(this._slingSave, daily.key, score);
+      }
     } else {
       score = sling.scoreRun(runData, this._slingScoreSave(), mult);
       const soloBest = this._slingSave.best;

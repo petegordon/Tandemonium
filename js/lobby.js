@@ -37,6 +37,7 @@
 //   _pollGamepadNav()    — RAF loop: modal branches + LB/RB, else _stepFocus.poll()
 // ═══════════════════════════════════════════════════════════════
 
+import { loadPair } from './slingshot-duo.js';
 import { dailyLaunchStatus, launchMedal, loadSave as loadSlingSave, DAILY_LAUNCH_MEDALS } from './slingshot.js';
 import * as THREE from 'three';
 import { mirrorEnvTexture, isMirrorMaterial } from './mirror-env.js';
@@ -67,7 +68,7 @@ import { getCurrentTier } from './quality.js';
 import { LEVELS, getMedals } from './race-config.js';
 import { makePlacementSalt, dailyKey, dailySeed, seedFromKey } from './daily-seed.js';
 import { escapeHtml } from './escape-html.js';
-import { playDayKey, warpDays, warpForward, leaveWarp, canWarpForward, warpLine, MAX_WARP_DAYS, WARP_RULES_LINE } from './time-warp.js';
+import { playDayKey, warpDays, warpForward, leaveWarp, canWarpForward, warpLine, MAX_WARP_DAYS } from './time-warp.js';
 import { planRoute, planExplore, skipLabel, isValidPoint, interpolate, formatDistance, CAP_HALF_M, shortPlace } from './tourist-route.js';
 import { cleanText, cleanPlace } from './remote-safe.js';
 import { getMapsApiKey, geocodeAddress, resolveOriginAt, touristLookupMessage, setLookupReporter } from './tourist-config.js';
@@ -80,7 +81,7 @@ const TOURIST_STORE_KEY = 'tandemonium_tourist_places';
 import { SCENIC_PLACES, planForPlace, rideKind, emptyStore, readStore, newPlaceGate, countNewPlaces, limitText,
   knownPoint, rememberPlace, placeLabel } from './tourist-places.js';
 import {
-  resolveDailyLevel, dailyStatus, dailyDescription, browserStore, DAILY_RULES_LINE,
+  resolveDailyLevel, browserStore, nextRoadTime,
   ridesStarted, formatDayLabel
 } from './daily-ride.js';
 import * as records from './records.js';
@@ -2212,22 +2213,26 @@ export class Lobby {
    * and when it changes. #641: in the demo, why it is shut (the Tutorial and
    * Grandma's open it; three rides a day) or how many rides are left.
    */
-  _roadDescHtml(level) {
-    const key = playDayKey();   // #611: the warped day in time warp
-    const warp = warpDays();
+  _roadDescHtml(level, pairs = false) {
     const gate = this._dailyGate();
-    const rule = '<br><span class="level-card-daily-rule">' +
-      (warp > 0 ? WARP_RULES_LINE : DAILY_RULES_LINE) + '</span>';
-    if (!gate.ok) return '&#x1F512; ' + this._dailyGateText(gate) + rule;
-    let line = dailyDescription(dailyStatus(browserStore(), key), key);
-    if (gate.left != null) line += ' · ' + gate.left + ' of ' + this.roomRules().dailyRideCap + ' rides left';
-    // #611 · say clearly which day the card is on (the long date replaces the short one).
-    if (warp > 0) {
-      const short = formatDayLabel(key) + ' \u00B7 ';
-      if (line.startsWith(short)) line = line.slice(short.length);
-      line = '<span class="level-card-warp-day">' + warpLine(key, warp) + '</span>' + line;
-    }
-    return line + rule;
+    if (!gate.ok) return '&#x1F512; ' + this._dailyGateText(gate);
+    if (warpDays() > 0) return 'The road everyone gets that day.';   // #611
+    return 'Same road for everyone. ' + (gate.left != null
+      ? gate.left + ' of ' + this.roomRules().dailyRideCap + ' rides left today.'
+      : pairs ? '' : 'New one at ' + nextRoadTime() + '.');   // (the date bar says when)
+  }
+
+  /**
+   * Today's date, to the right of a daily card's name (Pete, 2026-12-31). In a
+   * time warp it gives way to the one warp line above both daily cards.
+   */
+  _dayTagHtml() {
+    return '<span class="level-card-day"' + (warpDays() > 0 ? ' hidden' : '') + '>' + formatDayLabel(playDayKey()) + '</span>';
+  }
+
+  _paintDayTag(card) {
+    const tag = card.querySelector('.level-card-day');
+    if (tag) tag.outerHTML = this._dayTagHtml();
   }
 
   // ============================================================
@@ -2258,43 +2263,65 @@ export class Lobby {
     fwd.className = 'daily-warp-btn daily-warp-fwd';
     fwd.id = 'btn-warp-forward';
     fwd.addEventListener('click', () => this._warpPress(true));
-    const back = document.createElement('button');
-    back.className = 'daily-warp-btn daily-warp-back';
-    back.id = 'btn-warp-back';
-    back.textContent = '\u21A9 Back to today';
-    back.addEventListener('click', () => this._warpPress(false));
-    row.append(fwd, back);
+    row.append(fwd);
     this._paintWarpRow(row);
-    return { row, buttons: [fwd, back] };
+    return { row, buttons: [fwd] };
+  }
+
+  /**
+   * The date bar above both daily cards (Pete, 2026-12-31): the one place that
+   * says which day they are on. Today it is a label; in a time warp the whole
+   * bar is the button back to today.
+   */
+  _buildDateBar() {
+    const bar = document.createElement('div');
+    bar.className = 'daily-date-bar';
+    bar.id = 'daily-date-bar';
+    const today = document.createElement('div');
+    today.className = 'daily-date-today';
+    const back = document.createElement('button');
+    back.className = 'daily-date-back';
+    back.id = 'btn-warp-back';
+    back.innerHTML = '<span class="level-card-warp-day"></span><span class="daily-date-return">\u21A9 Back to today</span>';
+    back.addEventListener('click', () => this._warpPress(false));
+    bar.append(today, back);
+    this._paintDateBar(bar);
+    return { bar, back };
+  }
+
+  _paintDateBar(bar = document.getElementById('daily-date-bar')) {
+    if (!bar) return;
+    const key = playDayKey(), warp = warpDays();
+    const today = bar.querySelector('.daily-date-today'), back = bar.querySelector('.daily-date-back');
+    today.hidden = warp > 0;
+    back.hidden = !(warp > 0);
+    today.innerHTML = '\u{1F4C5} <b>' + formatDayLabel(key) + '</b> <span>\u00B7 new daily at ' + nextRoadTime() + '</span>';
+    back.querySelector('.level-card-warp-day').textContent = warp > 0 ? warpLine(key, warp) : '';
   }
 
   /** Words and states on the warp row for the current warp. */
   _paintWarpRow(row = document.getElementById('daily-warp-row')) {
+    this._paintDateBar();
     if (!row) return;
     const fwd = row.querySelector('.daily-warp-fwd');
-    const back = row.querySelector('.daily-warp-back');
-    const warp = warpDays();
     const more = canWarpForward();
     // Not `disabled`: a disabled button would drop the controller's highlight.
     fwd.setAttribute('aria-disabled', more ? 'false' : 'true');
     fwd.classList.toggle('is-disabled', !more);
     fwd.textContent = more ? '\u23E9 Warp to tomorrow' : '\u23F3 Limit: ' + MAX_WARP_DAYS + ' days ahead';
-    back.hidden = !(warp > 0);
   }
 
   /** The Daily Launch card: its day, and your best on it with the next medal. */
   _paintDailyLaunchCard(card = document.querySelector('#level-cards .level-card-daily-launch')) {
     if (!card) return;
     const key = playDayKey();   // #611: follows a time warp, like the Daily Ride
-    const warp = warpDays();
-    card.querySelector('.level-card-desc').innerHTML =
-      (warp > 0 ? '<span class="level-card-warp-day">' + warpLine(key, warp) + '</span>' : formatDayLabel(key) + ' \u00B7 ') +
-      'New course daily, same slingshot for all.';
-    const best = dailyLaunchStatus(loadSlingSave(browserStore()), key).best;
+    card.querySelector('.level-card-desc').textContent = 'Same course, same slingshot for everyone.';
+    const pair = this._soloListFor === 'local';   // a couch pair has its own best of the day
+    const best = dailyLaunchStatus(pair ? loadPair(browserStore()) : loadSlingSave(browserStore()), key).best;
     const medal = launchMedal(best);
     const next = records.nextMedal(medal);
     card.querySelector('.level-card-record').textContent = [
-      best ? 'Best ' + best + ' m' : 'No launch yet',
+      best ? (pair ? 'Pair best ' : 'Best ') + best + ' m' : 'No launch yet',
       medal && records.MEDAL_ICON[medal],
       next && records.MEDAL_ICON[next] + ' at ' + DAILY_LAUNCH_MEDALS[next] + ' m',
     ].filter(Boolean).join(' \u00B7 ');
@@ -2375,7 +2402,7 @@ export class Lobby {
       // The day line changes after every ride on the Daily Ride, and the cards
       // are built once at boot. #641: so does its gate (the demo's lock).
       const desc = level.isDaily && card.querySelector('.level-card-desc');
-      if (desc) desc.innerHTML = this._roadDescHtml(level);
+      if (desc) { desc.innerHTML = this._roadDescHtml(level, !!card.closest('.level-cards-pairs')); this._paintDayTag(card); }
       if (level.isDaily) this._applyDailyLock(card);
       const inVersus = !!card.closest('#versus-level-list, [id*="versus"]');
       line.textContent = this._recordLine(level, inVersus ? 'versus' : (this.net ? 'coop' : 'solo'));
@@ -2420,6 +2447,8 @@ export class Lobby {
     const vsBots = mode === 'solo' && this._pendingMode === 'versusBots';   // (Grandma's and the Daily Ride)
     const levels = LEVELS.filter(l =>
       (showTutorial || !l.isTutorial) && !(isVersus && l.isDaily) && levelAllowed(rules, l.id) && (!vsBots || raceableLevel(l)));
+    // Solo and couch co-op lay the classics beside the dailies, with the date bar above.
+    const pairs = mode === 'solo' && !vsBots && levels.some(l => l.isDaily);
     if (mode === 'solo') this._levelCardsFor = vsBots ? 'versusBots' : 'solo';
     this._lockedLevelIds = this._lockedLevelIds || new Set();   // read by NEXT LEVEL
 
@@ -2454,11 +2483,11 @@ export class Lobby {
         // C-2: Today's Road says which day it is, what you have done on it, and
         // when the next road arrives \u2014 a daily thing nobody knows is daily is
         // just a level.
-        if (level.isDaily) desc = this._roadDescHtml(level);
+        if (level.isDaily) desc = this._roadDescHtml(level, pairs);
         card.innerHTML =
           '<div class="level-card-top">' +
             '<span class="level-card-icon">' + level.icon + '</span>' +
-            '<span class="level-card-name">' + level.name + '</span>' +
+            '<span class="level-card-name">' + level.name + '</span>' + (level.isDaily && !pairs ? this._dayTagHtml() : '') +
           '</div>' +
           '<div class="level-card-desc">' + desc + '</div>' +
           // B-3: your best on this road, and the medal you are chasing. Says
@@ -2498,12 +2527,13 @@ export class Lobby {
         }
       }
 
-      // #611 · time warp mode: once the Time Warp reward is earned, the Daily
-      // Ride card gets "Warp to tomorrow" under it (card + row stacked in one
-      // column, so the TV's one-row card layout keeps its four columns). Not in
+      // #611 · time warp mode: once the Time Warp reward is earned, "Warp to
+      // tomorrow" sits at the bottom of the daily column, under the Daily Launch
+      // (Pete, 2026-12-31: one button for both dailies), or under the Daily Ride
+      // when there is no Daily Launch. Not in
       // an online room (the partner is on the real date) and not in the versus
       // list (no Daily Ride there).
-      if (level.isDaily && !locked && isClickable && mode === 'solo' && !vsBots && !isDemoEdition() && this._timeWarpUnlocked()) {
+      if (level.isDaily && !locked && isClickable && mode === 'solo' && !vsBots && !isDemoEdition() && this._timeWarpUnlocked() && !rules.slingshot.enabled) {
         const stack = document.createElement('div');
         stack.className = 'level-card-stack';
         const warp = this._buildWarpRow();
@@ -2550,8 +2580,8 @@ export class Lobby {
       buttons.push(card);
 
       // Pete, 2026-12-31: the Daily Launch beside it, as the Daily Ride is beside
-      // Grandma's. START RIDE goes straight to the slingshot. Full game, solo.
-      if (!rules.isDemo && !slingCoop) {
+      // Grandma's. START RIDE goes straight to the slingshot. Full game; solo or a couch pair.
+      if (!rules.isDemo) {
         const dl = document.createElement('button');
         dl.className = 'level-card level-card-slingshot level-card-daily-launch';
         dl.dataset.levelId = 'daily-launch';
@@ -2562,13 +2592,28 @@ export class Lobby {
           '</div>' +
           '<div class="level-card-desc"></div><div class="level-card-record"></div>';
         dl.addEventListener('click', () => pick(dl, 'daily'));
-        container.appendChild(dl);
         buttons.push(dl);
+        if (this._timeWarpUnlocked()) {
+          const stack = document.createElement('div');
+          stack.className = 'level-card-stack level-card-stack-launch';
+          const warp = this._buildWarpRow();
+          stack.append(dl, warp.row);
+          container.appendChild(stack);
+          buttons.push(...warp.buttons);
+        } else {
+          container.appendChild(dl);
+        }
         this._paintDailyLaunchCard(dl);
       }
     }
     // Two columns: the classic on the left, its new-every-day twin on the right.
-    container.classList.toggle('level-cards-pairs', mode === 'solo' && !vsBots);
+    container.classList.toggle('level-cards-pairs', pairs);
+    if (pairs) {
+      const { bar, back } = this._buildDateBar();
+      const tutorial = container.querySelector('.level-card-tutorial');   // the bar shares the Tutorial's row
+      container.insertBefore(bar, tutorial ? tutorial.nextSibling : container.firstChild);
+      buttons.splice(tutorial ? 1 : 0, 0, back);
+    }
 
     // E-6 / #400 · Tourist lives under SOLO too: a mode, not a level, so its
     // card opens the route-planning step. Only when it can work (a Maps key)

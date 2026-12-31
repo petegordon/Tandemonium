@@ -97,7 +97,7 @@ const rides = await web.evaluate(async (S) => {
   const after2 = d.dailyStatus(d.browserStore(), key);
   g._buildDailyStripHtml(S2, l.selectedLevel);
   const strip2 = g._dailyStripText;
-  const card = (l._refreshRecordLines(), document.querySelector('#level-cards .level-card[data-level-id="daily"] .level-card-desc').textContent);
+  const card = (l._refreshRecordLines(), document.querySelector('#level-cards .level-card[data-level-id="daily"] .level-card-record').textContent);
   g._returnToLobby();
   return { clean1, after1, strip1, afterRetry, ride2No, clean2, line2, after2, strip2, card };
 }, JSON.stringify(SUMMARY('T')).replace('"T"', 'T'));
@@ -154,7 +154,7 @@ const checks = {
   secondRideCounts: rides.ride2No === 2 && rides.after2.started === 2 && rides.after2.finished === 2,
   safetyKeepsOffBoard: rides.clean2 === false && /stays off the board/.test(rides.line2),
   bestAndFirstTry: rides.after2.best === 110000 && /1:50/.test(rides.strip2) && /1st try 2:00/.test(rides.strip2),
-  cardSaysBest: /finished ×2 · best 1:50/.test(rides.card),
+  cardSaysBest: /^Best 1:50/.test(rides.card),
   demoShutThenOpen: demoRun.shutAtFirst && demoRun.pickedWhenShut !== 'daily' && demoRun.openAfter,
   demoRideCounts: demoRun.ride1.rideNo === 1 && /Daily Ride 1 of 3 today/.test(demoRun.ride1.line),
   demoThirdLine: /Daily Ride 3 of 3 today/.test(demoRun.line3),
