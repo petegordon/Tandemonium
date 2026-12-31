@@ -2477,7 +2477,7 @@ export class Lobby {
       // column, so the TV's one-row card layout keeps its four columns). Not in
       // an online room (the partner is on the real date) and not in the versus
       // list (no Daily Ride there).
-      if (level.isDaily && !locked && isClickable && mode === 'solo' && !vsBots && this._timeWarpUnlocked()) {
+      if (level.isDaily && !locked && isClickable && mode === 'solo' && !vsBots && !isDemoEdition() && this._timeWarpUnlocked()) {
         const stack = document.createElement('div');
         stack.className = 'level-card-stack';
         const warp = this._buildWarpRow();
@@ -10191,7 +10191,8 @@ export class Lobby {
   _applySpecialToPreview(key, nameEl) {
     const def = SPECIAL_BIKES[key];
     const prog = rewardProgress(def.reward, this._earnedAchievementIds());
-    const locked = !prog.unlocked;
+    const demoShut = !bikeAllowed(getEditionRules(), key);   // #926: shut in the demo even when earned
+    const locked = demoShut || !prog.unlocked;
     if (this._previewModel) this._previewModel.visible = false;
     this._hideSpecialPreviews(key);
     this._loadSpecialPreview(key, (sp) => {
@@ -10208,8 +10209,8 @@ export class Lobby {
       nameEl.style.color = '';                       // the logo-coloured name (index.html #bike-name), parchment while locked
       nameEl.classList.add('locked');
       nameEl.textContent = '\uD83D\uDD12 ' + def.icon + ' ' + def.name;   // the lock, then its own icon
-      hintEl.innerHTML = `<span class="bike-count" style="font-size:1.3em;font-weight:700;color:rgba(255,255,255,0.9)">${prog.have} of ${prog.need}</span>`
-        + `<br><span style="color:rgba(255,255,255,0.55)">${def.unit}</span>` + this._outfitLine(key);
+      hintEl.innerHTML = `<span class="bike-count" style="font-size:1.3em;font-weight:700;color:rgba(255,255,255,0.9)">${Math.min(prog.have, prog.need)} of ${prog.need}</span>`
+        + `<br><span style="color:rgba(255,255,255,0.55)">${def.unit}${demoShut ? (prog.unlocked ? '<br>Yours in the full game' : '<br>Keep going in the full game') : ''}</span>` + this._outfitLine(key);
       hintEl.title = def.reward === 'timeWarp'
         ? `${def.name}: any ${prog.need} of the ${prog.total} achievements that don't need real days`
         : def.reward === 'goldStandard'
@@ -10437,7 +10438,7 @@ export class Lobby {
   _applyPresetToPreviewInner() {
     const key = this._presetKeys[this._presetIndex];
     const nameEl = document.getElementById('bike-name');
-    // #611: the reward bikes (their own models) lock by their own achievement counts, demo or not
+    // #611: the reward bikes (their own models) lock by their own achievement counts; the demo keeps them shut (#926)
     if (isSpecialBike(key)) { this._applySpecialToPreview(key, nameEl); return; }
     if (this._previewModel) this._previewModel.visible = true;
     this._hideSpecialPreviews();

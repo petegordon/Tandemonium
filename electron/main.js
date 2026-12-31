@@ -300,9 +300,7 @@ ipcMain.handle('steam:isSubscribed', () => {
   catch (e) { return false; }
 });
 ipcMain.handle('steam:activateAchievement', async (_event, apiName) => {
-  // The demo's Steam app has no achievements (Valve's advice for demos): the player keeps them in
-  // the game and on their account, and the full game puts them on Steam (syncToSteam).
-  if (!steam || _resolveIsDemo()) return false;
+  if (!steam) return false;   // the demo's app has the demo's 25 (js/edition.js · DEMO_ACHIEVEMENTS)
   try {
     // unlockAchievement auto-calls StoreStats internally
     return await steam.achievements.unlockAchievement(apiName);
