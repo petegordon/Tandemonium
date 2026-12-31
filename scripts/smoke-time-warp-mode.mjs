@@ -3,7 +3,7 @@
 //
 //   TM-01  Locked (no Time Warp reward): no warp row on the Daily Ride card.
 //   TM-02  Unlocked: "Warp to tomorrow" moves one day per press, the card says
-//          which day ("⏳ Tuesday, November 10 · warped +3"), and at +7 the
+//          which day ("⏳ Tue, Nov 10 · 3 days ahead"), and at +7 the
 //          button stops; an eighth press changes nothing.
 //   TM-03  Each warped ride is that real day's road: the same key, seed, road
 //          shape, pylons and presents as a game whose clock IS that day
@@ -12,7 +12,7 @@
 //          Coming Back and Habit Forming in one sitting.
 //   TM-05  Every warped finish posts to the board with warp: true and that day's key.
 //   TM-06  "Back to today" returns the card and the picked road to the real date.
-//   TM-07  A controller reaches the warp row from the card (down) and presses it (A).
+//   TM-07  A controller reaches the warp row from the card (down, past the Daily Launch) and presses it (A).
 //   TM-08  The leaderboard's Daily tab shows ⏳ on a time-warp row.
 //
 // TM_SHOTS=<dir> also saves 1920×1080 screenshots of the card in warp state.
@@ -54,7 +54,7 @@ const cardState = (page) => page.evaluate(() => {
   const l = window._game.lobby;
   const fwd = document.getElementById('btn-warp-forward');
   const back = document.getElementById('btn-warp-back');
-  const desc = document.querySelector('#level-cards .level-card[data-level-id="daily"] .level-card-desc');
+  const desc = document.querySelector('#daily-date-bar > :not([hidden])');
   return {
     row: !!document.getElementById('daily-warp-row'),
     desc: desc ? desc.textContent.replace(/\s+/g, ' ').trim() : null,
@@ -233,6 +233,8 @@ await until(pad, () => window._game && window._game.input && window._game.input.
 await toLevels(pad);
 await until(pad, () => { const l = window._game.lobby; return (l._stepFocus.items || []).includes(document.getElementById('btn-warp-forward')); });
 await pad.evaluate(() => { const l = window._game.lobby; l._stepFocus.focusElement(document.querySelector('#level-cards .level-card[data-level-id="daily"]')); });
+await sleep(250);
+await pads.press(0, 'DOWN', 160);   // the Daily Launch is between them (Pete, 2026-12-31)
 await sleep(250);
 await pads.press(0, 'DOWN', 160);
 const focused = await until(pad, () => document.querySelector('#lobby .gamepad-focus')?.id === 'btn-warp-forward' && 'btn-warp-forward', null, 3000);

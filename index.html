@@ -1625,7 +1625,7 @@
   /* Solo and couch co-op: Grandma's | Daily Ride over Slingshot | Daily Launch; the rest take the whole row. */
   .level-cards.level-cards-pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 360px; align-items: stretch; }
   .level-cards-pairs > .level-card-tutorial, .level-cards-pairs > .level-card-tourist { grid-column: 1 / -1; }
-  .level-cards-pairs > .level-card-slingshot:not(:has(+ .level-card-daily-launch)):not(.level-card-daily-launch) { grid-column: 1 / -1; }
+  .level-cards-pairs > .level-card-slingshot:not(:has(+ .level-card-daily-launch)):not(:has(+ .level-card-stack-launch)):not(.level-card-daily-launch) { grid-column: 1 / -1; }
   /* thin lines: icon, name, description side by side */
   .level-cards-pairs > .level-card-tutorial, .level-cards-pairs > .level-card-tourist { display: flex; align-items: center; gap: 10px; padding-top: 5px; padding-bottom: 5px; }
   .level-cards-pairs > :is(.level-card-tutorial, .level-card-tourist) .level-card-top { flex: 0 0 auto; margin-bottom: 0; }
@@ -1642,20 +1642,15 @@
   .level-card[data-level-id="daily"] {
     border-color: rgba(255, 210, 63, 0.55);
   }
-  .level-card-daily-rule {
-    display: block;
-    margin-top: 1px;
-    font-size: 9px;
-    color: rgba(255,255,255,0.32);
-  }
-  /* #611 · time warp: which day the Daily Ride card is on, and the warp row under it. */
-  .level-card-warp-day {
-    display: block;
-    font-size: 12px;
-    font-weight: 700;
-    color: #ffd23f;
-    margin-bottom: 1px;
-  }
+  /* The day, to the right of a daily card's name; under it where the card is narrow. */
+  .level-card-day { margin-left: auto; font-size: 11px; font-weight: 600; color: rgba(255,255,255,0.62); white-space: nowrap; }
+  /* The date bar above both daily cards: a label today, one big yellow way back in a time warp (#611). */
+  .daily-date-bar { grid-column: 1 / -1; min-width: 0; display: flex; }
+  .daily-date-today, .daily-date-back { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: 11px; white-space: nowrap; overflow: hidden; }
+  .daily-date-today[hidden], .daily-date-back[hidden] { display: none; }
+  .daily-date-today { color: rgba(255,255,255,0.62); }
+  .daily-date-today b { color: #fff; }
+  .daily-date-back { flex-wrap: wrap; row-gap: 0; justify-content: space-between; border: 0; border-radius: 10px; background: #ffd23f; color: #1a1a1a; font-family: var(--uf-font-ui); font-weight: 800; cursor: pointer; }
   .level-card-stack {
     display: flex;
     flex-direction: column;
@@ -4762,12 +4757,10 @@
     .tourist-error { font-size: calc(6 * var(--ls)); min-height: calc(8 * var(--ls)); }
     .tourist-preview { font-size: calc(6.5 * var(--ls)); min-height: calc(16 * var(--ls)); }
     /* #611 · the warp day + row, readable from the couch */
-    .level-card-warp-day { font-size: calc(10 * var(--ls)); }
+    .level-card-day { font-size: calc(9 * var(--ls)); }
     .daily-warp-row { gap: calc(5 * var(--ls)); }
     .level-card-stack { gap: calc(5 * var(--ls)); }
     .daily-warp-btn { font-size: calc(9.5 * var(--ls)); padding: calc(5 * var(--ls)) calc(8 * var(--ls)); border-width: calc(1.2 * var(--ls)); }
-    /* compact: the description may hide, never the warped day */
-    .lobby-compact-3 .level-card[data-level-id="daily"] .level-card-desc:has(.level-card-warp-day) { display: block; }
 
     /* Difficulty selector */
     .difficulty-selector { max-width: none; width: calc(160 * var(--ls)); margin: 0 auto; }

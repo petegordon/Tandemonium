@@ -186,7 +186,7 @@ export function renderResults({ cause, score, run, save, wallet, stageCleared, d
   if (rSheet) rSheet.heading = title; else root.appendChild(el('h2', null, title));
   root.appendChild(el('div', 'sling-big', `${fmt(score.distance)} m`));
   const badges = el('div');
-  if (score.isRecord) badges.appendChild(el('span', 'sling-badge', daily ? "TODAY'S BEST" : duo ? 'NEW PAIR BEST' : 'NEW RECORD'));
+  if (score.isRecord) badges.appendChild(el('span', 'sling-badge', daily ? (duo ? "PAIR'S BEST TODAY" : "TODAY'S BEST") : duo ? 'NEW PAIR BEST' : 'NEW RECORD'));
   if (medal && medal.earned) badges.appendChild(el('span', 'sling-badge', medal.earned));
   if (stageCleared) badges.appendChild(el('span', 'sling-badge', `STAGE ${save.stage - 1} CLEARED`));
   root.appendChild(badges);
@@ -194,7 +194,7 @@ export function renderResults({ cause, score, run, save, wallet, stageCleared, d
 
   if (medal && medal.next) root.appendChild(el('div', 'sling-sub sling-duo-line', medal.next));
   if (duo) {   // #931: the reason, and what there is to beat
-    const near = !score.isRecord && duo.before ? `Pair best ${fmt(duo.before)} m · ${fmt(duo.before - score.distance)} m short` : '';
+    const near = !score.isRecord && duo.before ? `${daily ? "Pair's best today" : 'Pair best'} ${fmt(duo.before)} m · ${fmt(duo.before - score.distance)} m short` : '';
     root.appendChild(el('div', 'sling-sub sling-duo-line', [duo.text, near].filter(Boolean).join(' · ')));
   }
 
