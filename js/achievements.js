@@ -169,6 +169,7 @@ export class AchievementManager {
 
   /** Full-game achievements this demo has saved for the full game. */
   savedCount() { return this._saved.size; }
+  savedIds() { return [...this._saved.keys()]; }
 
   _save() {
     try {
