@@ -80,12 +80,10 @@ let appId = 4482940; // hoisted so Steam Input diagnostic can reference it below
 // "is this the demo" once and both appends ?demo=1 to the page URL and
 // exposes it to the renderer via preload (tandemoniumSteam.isDemo), so the
 // demo does not depend on the --demo launch option alone.
-// TODO(#400): set this to the demo's Steam app id once Steamworks creates it
-// (none exists yet in steam/, steam_appid.txt or the docs). null = no demo app.
-const DEMO_STEAM_APP_ID = null;
+// A demo build's steam_appid.txt holds this id (scripts/set-build-edition.js).
+const DEMO_STEAM_APP_ID = 6043940;
 function _resolveIsDemo() {
   if (process.argv.includes('--demo') || process.env.TANDEMONIUM_DEMO === '1') return true;
-  if (DEMO_STEAM_APP_ID == null) return false;
   // Steam sets SteamAppId for Steam-launched processes; steam_appid.txt (appId) covers dev runs.
   const running = parseInt(process.env.SteamAppId || '', 10);
   return running === DEMO_STEAM_APP_ID || appId === DEMO_STEAM_APP_ID;
@@ -302,7 +300,9 @@ ipcMain.handle('steam:isSubscribed', () => {
   catch (e) { return false; }
 });
 ipcMain.handle('steam:activateAchievement', async (_event, apiName) => {
-  if (!steam) return false;
+  // The demo's Steam app has no achievements (Valve's advice for demos): the player keeps them in
+  // the game and on their account, and the full game puts them on Steam (syncToSteam).
+  if (!steam || _resolveIsDemo()) return false;
   try {
     // unlockAchievement auto-calls StoreStats internally
     return await steam.achievements.unlockAchievement(apiName);

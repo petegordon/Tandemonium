@@ -452,8 +452,8 @@ async function handleSteamAuth(request, env, corsOrigin) {
   if (typeof ticket !== 'string' || !STEAM_TICKET_RE.test(ticket)) return jsonResponse({ error: 'Steam ticket invalid' }, 401, corsOrigin);
 
   // Verify the auth ticket via Steam Web API
-  // Try both the playtest app ID and the main game app ID
-  const appIds = [4510250, 4482940];
+  // A ticket belongs to the app that made it: the playtest, the main game or the demo
+  const appIds = [4510250, 4482940, 6043940];
   let verified = false;
   let verifiedSteamId = null;
   let lastError = null;
