@@ -37,6 +37,7 @@
 //   _pollGamepadNav()    — RAF loop: modal branches + LB/RB, else _stepFocus.poll()
 // ═══════════════════════════════════════════════════════════════
 
+import { dailyLaunchStatus, launchMedal, loadSave as loadSlingSave, DAILY_LAUNCH_MEDALS } from './slingshot.js';
 import * as THREE from 'three';
 import { mirrorEnvTexture, isMirrorMaterial } from './mirror-env.js';
 import { addBikeSparkle } from './bike-sparkle.js';
@@ -1254,13 +1255,14 @@ export class Lobby {
     document.getElementById('btn-start-ride').addEventListener('click', () => {
       // #517: the Slingshot card was picked — START RIDE opens its garage.
       if (this._slingshotPicked && this._currentStep === this.levelStep) {
+        const daily = this._slingshotPicked === 'daily';
         this._slingshotPicked = false;
         const local = this._pendingMode === 'local' && this._localP2InputManager
           ? { inputP2: this._localP2InputManager, sourceType: this._localP2Type } : null;   // #931
         this._pendingMode = 'slingshot';
         this._hideLobby();
-        this.onSlingshotReady({ local });
-        analytics.trackEvent('slingshot_open', { coop: !!local });
+        this.onSlingshotReady({ local, daily });
+        analytics.trackEvent('slingshot_open', { coop: !!local, daily });
         return;
       }
       // #641: the Daily Ride's gate (the demo opens it after the Tutorial and
@@ -2280,7 +2282,28 @@ export class Lobby {
     back.hidden = !(warp > 0);
   }
 
-  /** One press: forward a day, or back to the real date. The Daily Ride is picked on that day. */
+  /** The Daily Launch card: its day, and your best on it with the next medal. */
+  _paintDailyLaunchCard(card = document.querySelector('#level-cards .level-card-daily-launch')) {
+    if (!card) return;
+    const key = playDayKey();   // #611: follows a time warp, like the Daily Ride
+    const warp = warpDays();
+    card.querySelector('.level-card-desc').innerHTML =
+      (warp > 0 ? '<span class="level-card-warp-day">' + warpLine(key, warp) + '</span>' : formatDayLabel(key) + ' \u00B7 ') +
+      'New course daily, same slingshot for all.';
+    const best = dailyLaunchStatus(loadSlingSave(browserStore()), key).best;
+    const medal = launchMedal(best);
+    const next = records.nextMedal(medal);
+    card.querySelector('.level-card-record').textContent = [
+      best ? 'Best ' + best + ' m' : 'No launch yet',
+      medal && records.MEDAL_ICON[medal],
+      next && records.MEDAL_ICON[next] + ' at ' + DAILY_LAUNCH_MEDALS[next] + ' m',
+    ].filter(Boolean).join(' \u00B7 ');
+  }
+
+  /**
+   * One press: forward a day, or back to the real date. The Daily Ride is picked
+   * on that day, unless the Daily Launch is: it stays picked and moves along too.
+   */
   _warpPress(forward) {
     if (forward) {
       if (!canWarpForward()) return;
@@ -2292,7 +2315,7 @@ export class Lobby {
     this._paintWarpRow();
     const level = LEVELS.find(l => l.isDaily);
     const card = document.querySelector('#level-cards .level-card[data-level-id="daily"]');
-    if (level && card && !card.classList.contains('level-locked')) {
+    if (this._slingshotPicked !== 'daily' && level && card && !card.classList.contains('level-locked')) {
       this.selectedLevel = this.resolveRoadLevel(level);
       this._slingshotPicked = false;
       document.querySelectorAll('#level-cards .level-card').forEach(c => c.classList.remove('selected'));
@@ -2325,7 +2348,7 @@ export class Lobby {
   /** #641 · the words for a shut Daily Ride. */
   _dailyGateText(gate) {
     if (gate.reason === 'needs') {
-      const names = { tutorial_done: 'the Tutorial', home_sweet: 'Grandma’s' };
+      const names = { tutorial_done: 'the Tutorial', home_sweet: 'Grandma’s Ride' };
       const list = gate.needs.map(id => names[id] || id);
       return 'Finish ' + list.join(' and ') + ' to open the Daily Ride';
     }
@@ -2357,6 +2380,7 @@ export class Lobby {
       const inVersus = !!card.closest('#versus-level-list, [id*="versus"]');
       line.textContent = this._recordLine(level, inVersus ? 'versus' : (this.net ? 'coop' : 'solo'));
     });
+    this._paintDailyLaunchCard();
     this._paintWarpRow();   // #611: the real date may have caught up with the warp
   }
 
@@ -2507,23 +2531,44 @@ export class Lobby {
       card.innerHTML =
         '<div class="level-card-top">' +
           '<span class="level-card-icon">&#127919;</span>' +
-          '<span class="level-card-name">Slingshot</span>' +
+          '<span class="level-card-name">Grandma\'s Launch</span>' +
         '</div>' +
-        '<div class="level-card-desc">' + (slingCoop ? 'One band each. Pull back, let go together, lean to steer.'
-          : 'Pull back, aim, let go. Earn Tandem Tokens and upgrade.') + '</div>';
-      card.addEventListener('click', () => {
+        '<div class="level-card-desc">' + (slingCoop ? 'One slingshot, a band each. Pull back, let go together, lean to steer.'
+          : 'Pull back the slingshot, aim, let go. Then upgrade it.') + '</div>';
+      const pick = (el, what) => {
         container.querySelectorAll('.level-card').forEach(c => c.classList.remove('selected'));
-        card.classList.add('selected');
-        this._slingshotPicked = true;
+        el.classList.add('selected');
+        this._slingshotPicked = what;
         document.querySelectorAll('#difficulty-selector .difficulty-btn').forEach(b => {
           b.disabled = true;
           b.classList.add('diff-disabled');
         });
         if (startBtn) startBtn.disabled = false;
-      });
+      };
+      card.addEventListener('click', () => pick(card, true));
       container.appendChild(card);
       buttons.push(card);
+
+      // Pete, 2026-12-31: the Daily Launch beside it, as the Daily Ride is beside
+      // Grandma's. START RIDE goes straight to the slingshot. Full game, solo.
+      if (!rules.isDemo && !slingCoop) {
+        const dl = document.createElement('button');
+        dl.className = 'level-card level-card-slingshot level-card-daily-launch';
+        dl.dataset.levelId = 'daily-launch';
+        dl.innerHTML =
+          '<div class="level-card-top">' +
+            '<span class="level-card-icon">&#127749;</span>' +
+            '<span class="level-card-name">Daily Launch</span>' +
+          '</div>' +
+          '<div class="level-card-desc"></div><div class="level-card-record"></div>';
+        dl.addEventListener('click', () => pick(dl, 'daily'));
+        container.appendChild(dl);
+        buttons.push(dl);
+        this._paintDailyLaunchCard(dl);
+      }
     }
+    // Two columns: the classic on the left, its new-every-day twin on the right.
+    container.classList.toggle('level-cards-pairs', mode === 'solo' && !vsBots);
 
     // E-6 / #400 · Tourist lives under SOLO too: a mode, not a level, so its
     // card opens the route-planning step. Only when it can work (a Maps key)

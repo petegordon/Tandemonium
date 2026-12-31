@@ -22,7 +22,7 @@ export const LEVELS = [
   },
   {
     id: 'grandma',
-    name: "Grandma's",
+    name: "Grandma's Ride",   // Pete, 2026-12-31: beside Grandma's Launch, Daily Ride and Daily Launch
     distance: 250,
     collectibles: 'presents',
     checkpointInterval: 62,

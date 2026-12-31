@@ -469,3 +469,10 @@ test('stick: a flick under the launch pull, or a stick still held, never fires',
   S.stickUpdate(t, 0.8, 0);
   assert.equal(S.stickUpdate(t, 0.8, 0), null, 'still held back');
 });
+test('Daily Launch medals: ordered, inside the course, and in reach of its one slingshot', async () => {
+  const { DAILY_LAUNCH_MEDALS: M, DAILY_LAUNCH_LV, DAILY_LAUNCH_LENGTH: len, launchMedal } = await import('../../js/slingshot.js');
+  const full = (surface) => predictCoast(slingStats(DAILY_LAUNCH_LV), 1, surface);
+  assert.ok(M.bronze < M.silver && M.silver < M.gold && M.gold < len);
+  assert.ok(M.silver < full('dirt') && full('dirt') < M.gold && M.gold < full('strip'), 'gold needs a better line than plain dirt');
+  assert.deepEqual([399, 400, 650, 900].map(launchMedal), [null, 'bronze', 'silver', 'gold']);
+});

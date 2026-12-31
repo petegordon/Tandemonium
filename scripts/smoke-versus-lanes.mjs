@@ -5,7 +5,6 @@
 //   VL-03  #837 the bots hold their side through the race, and a remount returns to it
 //   VL-04  #839 contact follows each bike's real length, in one path for both modes
 //   VL-05  #838 the controller overlay has no tile for a bot
-//   VL-06  #840 the Garage warps the Daily Launch's day, by pad-ready buttons, and shares it with the Daily Ride card
 //   VL-07  #843 a Tourist ride shows no countdown
 import { startHarness, sleep } from './lib/smoke-harness.mjs';
 import { soloAchievementIds, timeWarpProgress } from '../js/rewards.js';
@@ -100,29 +99,6 @@ const couch = await sides();
 check(couch.aOff < 0.1 && couch.bOff < 0.1 && couch.aX < couch.bX && couch.gap > 2, 'VL-02: couch Versus starts left and right too', couch);
 check(couch.lengths.every((l) => Math.abs(l - 4.4) < 0.1), 'VL-04: the goose tandem keeps its 4.4 m', couch.lengths);
 await leave();
-
-console.log('VL-06 Time Warp in the Garage');
-const warp = await page.evaluate(async () => {
-  const g = window._game;
-  const T = await import('/js/time-warp.js');
-  T.leaveWarp();
-  g._openSlingGarage();
-  await new Promise((r) => setTimeout(r, 200));
-  const q = (w) => document.querySelector(`#sling-garage-body [data-warp="${w}"]`);
-  const before = { key: T.playDayKey(), back: !!q('back'), fwd: q('forward')?.textContent };
-  q('forward').click();
-  await new Promise((r) => setTimeout(r, 200));
-  const after = { warp: T.warpDays(), key: T.playDayKey(), back: !!q('back'), daily: [...document.querySelectorAll('#sling-garage-body uf-button, #sling-garage-body button')].map((b) => b.textContent).find((t) => /DAILY LAUNCH/.test(t)), focus: g._overlayFocus?.focusedEl?.dataset?.warp };
-  q('back').click();
-  await new Promise((r) => setTimeout(r, 200));
-  const end = { warp: T.warpDays(), back: !!q('back') };
-  g._clearOverlayButtons();
-  g._returnToLobby();
-  return { before, after, end };
-});
-check(/Warp to tomorrow/.test(warp.before.fwd || '') && !warp.before.back, 'VL-06: the Garage offers Warp to tomorrow', warp.before);
-check(warp.after.warp === 1 && warp.after.key !== warp.before.key && warp.after.back && /⏳ \+1/.test(warp.after.daily || ''), 'VL-06: a press moves the Daily Launch one day', warp.after);
-check(warp.end.warp === 0 && !warp.end.back, 'VL-06: Back to today returns', warp.end);
 
 console.log('VL-07 Tourist timer');
 const timer = await page.evaluate(() => {

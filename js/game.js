@@ -988,7 +988,8 @@ class Game {
       onTouristReady: (opts) => this._onTouristReady(opts),   // E-6
       onSlingshotReady: (opts) => {   // #931: couch co-op brings Player 2
         if (opts && opts.local) this._setupLocalSeats(opts.local);
-        this._openSlingGarage();
+        if (opts && opts.daily) this._openDailyLaunch();
+        else this._openSlingGarage();
       },
       onGarage: () => this._openGarageFromLobby(),   // #400 D4
       input: this.input,
