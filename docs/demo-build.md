@@ -58,9 +58,9 @@ the demo has its own Steam app id:
 
 ## What needs deciding or doing by Pete
 
-- **The demo's Steam app (done 2026-12-30).** App 6043940, Windows depot 6043941. The workflow
+- **The demo's Steam app (done 2026-12-30).** App 6043940, Windows depot 6043941, macOS depot 6043942. The workflow
   `.github/workflows/build-demo.yml` builds the demo; run it by hand with "upload" ticked to send it
   to the demo app's `dev-private` branch, which has to exist in Steamworks first. A demo build must
-  never be uploaded to the full game's or the playtest's depots. No macOS depot yet.
+  never be uploaded to the full game's or the playtest's depots.
 - **The web.** When the full game is sold on Steam, should tandemonium.housetandem.com be the demo
   (a demo build, by layer 1), with the full game on Steam only?

@@ -1,4 +1,4 @@
-name: Build demo (Windows)
+name: Build demo (Windows + macOS)
 # The Steam demo, app 6043940 (docs/demo-build.md). Its own workflow, so a demo build can never
 # land in the playtest's depots (build-windows.yml) and the other way round.
 # Third-party actions are pinned to a commit (the tag is in the comment): a tag can be moved
@@ -82,8 +82,81 @@ jobs:
           name: tandemonium-demo-win32-x64
           path: out/Tandemonium-win32-x64/
 
+  # The same macOS app as the playtest's (build-windows.yml has the notes), stamped as the demo.
+  build-macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download vendor assets
+        run: npm run download-vendors
+
+      - name: Stamp this build as the demo
+        run: node scripts/set-build-edition.js demo
+
+      - name: Stamp version in index.html
+        run: |
+          VERSION="v.$(git rev-parse --short HEAD) | $(date '+%m-%d-%Y %H:%M') | mac demo"
+          sed -i '' -E "s#id=\"lobby-version\">[^<]+#id=\"lobby-version\">$VERSION#" index.html
+
+      - name: Build desktop HTML
+        run: npm run build-desktop
+
+      # No World Tourist key: the demo doesn't have World Tourist, so it is never given one.
+
+      - name: Make the macOS icon
+        run: bash scripts/make-icns.sh
+
+      - name: Package with Electron Forge
+        run: npx electron-forge package --platform darwin --arch universal
+
+      - name: Ad-hoc sign
+        run: |
+          APP="out/Tandemonium-darwin-universal/Tandemonium.app"
+          # Only Mach-O files: koffi also ships Linux/Windows .node files, and
+          # signing those stores the signature in xattrs, which Steam drops.
+          find "$APP/Contents/Resources" -type f \( -name '*.node' -o -name '*.dylib' \) | while read -r f; do
+            if file "$f" | grep -q Mach-O; then codesign --force --sign - "$f"; fi
+          done
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          lipo -archs "$APP/Contents/MacOS/Tandemonium"
+
+      - name: Check the package is the demo
+        run: |
+          RES=out/Tandemonium-darwin-universal/Tandemonium.app/Contents/Resources
+          test "$(tr -d '\r\n ' < "$RES/steam_appid.txt")" = 6043940
+          # A universal app can hold one app.asar, or one per processor.
+          for a in "$RES"/app*.asar; do
+            rm -rf "$RUNNER_TEMP/app"
+            npx --no-install asar extract "$a" "$RUNNER_TEMP/app"
+            [ -e "$RUNNER_TEMP/app/js/edition-build.js" ] || continue
+            grep -q "BUILD_EDITION = 'demo'" "$RUNNER_TEMP/app/js/edition-build.js"
+            test ! -e "$RUNNER_TEMP/app/js/tourist-key.local.js"
+            CHECKED=1
+          done
+          test "$CHECKED" = 1
+
+      # tar keeps the framework symlinks and exec bits that upload-artifact drops.
+      - name: Pack the app
+        run: tar -C out/Tandemonium-darwin-universal -czf tandemonium-macos.tgz Tandemonium.app
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tandemonium-demo-macos
+          path: tandemonium-macos.tgz
+
   upload-to-steam:
-    needs: build
+    needs: [build, build-macos]
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' && inputs.upload
     steps:
@@ -92,6 +165,18 @@ jobs:
         with:
           name: tandemonium-demo-win32-x64
           path: builds/windows/
+
+      - name: Download macOS build artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tandemonium-demo-macos
+          path: macos-artifact/
+
+      - name: Unpack macOS app
+        run: |
+          mkdir -p builds/macos
+          tar -C builds/macos -xzf macos-artifact/tandemonium-macos.tgz
+          test -d builds/macos/Tandemonium.app
 
       # The same steamcmd steps as build-windows.yml, which has the notes on them and on
       # refreshing the saved login.
@@ -134,6 +219,15 @@ jobs:
                 "FileMapping"
                 {
                   "LocalPath" "./windows/*"
+                  "DepotPath" "."
+                  "recursive" "1"
+                }
+              }
+              "6043942"
+              {
+                "FileMapping"
+                {
+                  "LocalPath" "./macos/*"
                   "DepotPath" "."
                   "recursive" "1"
                 }
