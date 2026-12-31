@@ -1,7 +1,7 @@
 // #931 · two players, one slingshot (js/slingshot-duo.js)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DUO, duoAim, duoRelease, duoTracker, duoUpdate, duoReleaseText, loadPair, bankPair } from '../../js/slingshot-duo.js';
+import { DUO, duoAim, duoRelease, duoTracker, duoUpdate, duoReleaseText, loadPair, bankPair, bankPairDaily } from '../../js/slingshot-duo.js';
 import { aimPose } from '../../js/slingshot.js';
 
 const store = () => { const m = new Map(); return { get: (k) => m.get(k) ?? null, set: (k, v) => m.set(k, v) }; };
@@ -76,9 +76,19 @@ test('the release penalty never leaves its range', () => {
 
 test('the pair keeps its own best', () => {
   const s = store();
-  assert.deepEqual(loadPair(s), { best: 0, runs: 0 });
+  assert.deepEqual(loadPair(s), { best: 0, runs: 0, daily: null });
   bankPair(s, loadPair(s), 412.7);
-  assert.deepEqual(bankPair(s, loadPair(s), 398), { best: 412, runs: 2 });
+  assert.deepEqual(bankPair(s, loadPair(s), 398), { best: 412, runs: 2, daily: null });
   s.set('tandemonium_sling_pair', '{bad');
-  assert.deepEqual(loadPair(s), { best: 0, runs: 0 });
+  assert.deepEqual(loadPair(s), { best: 0, runs: 0, daily: null });
+});
+
+test("a pair's Daily Launch is kept beside its best distance, one day at a time", () => {
+  const s = store();
+  bankPair(s, loadPair(s), 300);
+  bankPairDaily(s, '2026-12-31', { distance: 700 });
+  bankPair(s, loadPair(s), 350);
+  assert.equal(loadPair(s).daily.best, 700);
+  assert.equal(loadPair(s).best, 350);
+  assert.equal(bankPairDaily(s, '2027-01-01', { distance: 200 }).daily.best, 200);
 });

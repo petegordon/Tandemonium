@@ -30,6 +30,7 @@
 // shrinks by one; once the real date reaches the target, the warp ends.
 
 import { dailyKey } from './daily-seed.js';
+import { formatDayLabel } from './daily-ride.js';
 
 /** How far ahead of the real date a warp may go (Pete: 7 days). */
 export const MAX_WARP_DAYS = 7;
@@ -104,8 +105,6 @@ export function longDayLabel(key) {
 
 /** The card's warp line: "⏳ Tuesday, November 10 · warped +3". */
 export function warpLine(key, days) {
-  return `⏳ ${longDayLabel(key)} · warped +${days}`;
+  return `⏳ ${formatDayLabel(key)} · ${days} ${days === 1 ? 'day' : 'days'} ahead`;
 }
 
-/** The card's rule line while warped (in place of the Daily Ride's). */
-export const WARP_RULES_LINE = 'Time warp · the road everyone gets that day · counts for that day';
