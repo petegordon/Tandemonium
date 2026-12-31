@@ -59,12 +59,16 @@ await until(() => document.querySelectorAll('#level-cards .level-card').length >
 await focusStep('.difficulty-btn[data-difficulty="chill"]');
 await press('DOWN');
 check((await stepFocused()) === 'btn-start-ride', 'LY-06 ↓ from Chill Ride lands on START RIDE', await stepFocused());
-const edges = await page.evaluate(() => {
-  const cards = Array.from(document.querySelectorAll('#level-cards .level-card')).filter((c) => c.getBoundingClientRect().width > 0)
-    .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-  return [cards[0].dataset.levelId, cards[cards.length - 1].dataset.levelId];
+// Pete, 2026-12-31: the Tutorial is a line above the pairs, so ↓ from it is the first pair; the bottom pair leads on.
+await focusStep('#level-cards .level-card[data-level-id="tutorial"]');
+await press('DOWN');
+check(['grandma', 'daily'].includes(await stepFocused()), 'LY-06 ↓ from the Tutorial line lands on the first pair', await stepFocused());
+const bottom = await page.evaluate(() => {
+  const cards = Array.from(document.querySelectorAll('#level-cards .level-card')).filter((c) => c.getBoundingClientRect().width > 0);
+  const low = Math.max(...cards.map((c) => c.getBoundingClientRect().bottom));
+  return cards.filter((c) => c.getBoundingClientRect().bottom > low - 4).map((c) => c.dataset.levelId);
 });
-for (const id of edges) {
+for (const id of bottom) {
   await focusStep(`#level-cards .level-card[data-level-id="${id}"]`);
   await press('DOWN');
   const got = await stepFocused();

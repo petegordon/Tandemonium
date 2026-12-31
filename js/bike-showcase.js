@@ -290,14 +290,17 @@ export class BikeShowcase {
     if (!looks) { try { looks = getSeatLooks('solo'); } catch (e) { looks = null; } }
     const random = opts.random || Math.random;
     this.mode = mode;
-    this._entries = items.map(({ key, canvas, outfit, hero }) => {
+    this._entries = items.map(({ key, canvas, outfit, hero, wide }, i) => {
       const e = { key, canvas, ctx: canvas.getContext('2d'), scene: this._scene(), camera: new THREE.PerspectiveCamera(30, 1.5, 0.05, 80),
         turntable: new THREE.Group(), bike: null, riders: null, actors: [], fit: null, crank: 0, dist: 0, drawn: false };
       e.scene.add(e.turntable);
+      // Pete, 2026-12-30: turning bikes start apart, a third of a turn along a row and a sixth between rows
+      e.turntable.rotation.y = (i % 3) * (Math.PI * 2 / 3) + Math.floor(i / 3) * (Math.PI / 3);
       // a holiday bike's card: the geese wear the outfit it just brought (its own colours)
       // Pete, 2026-11-09: geese only when the bike brings an outfit (they wear it); otherwise just the bike
       const own = outfit && looks ? { Captain: { ...looks.Captain, outfit, colourway: 'default' }, Stoker: { ...looks.Stoker, outfit, colourway: 'default' } } : null;
       e.hero = !!hero;
+      e.wide = !!wide;   // a short, wide card: its height sets the camera, so leave room for the riders' hats
       this._build(e, mode, own, random, gen).catch((err) => console.warn('New bike picture failed to load:', key, err));
       return e;
     });
@@ -322,13 +325,13 @@ export class BikeShowcase {
     model.position.x -= c.x; model.position.z -= c.z; model.position.y -= box.min.y;
     const size = box.getSize(new THREE.Vector3());
     const len = Math.max(size.x, size.z), height = size.y;
-    if (!looks && mode === 'riding') { e.fit = { w: len, h: height + 0.3, cx: 0 }; return; }
+    if (!looks && mode === 'riding') { e.fit = { w: len * (e.wide ? 1.2 : 1), h: height + (e.wide ? 0.4 : 0.3), cx: 0 }; return; }
     if (mode === 'riding') {
       e.riders = new GooseRiders(model, animations);
       e.riders.measureWheel();
       const paths = {}, bodies = {};
       for (const seat of ['Captain', 'Stoker']) { const r = resolveRider(seat, looks[seat].outfit, looks[seat].body); paths[seat] = r.path; bodies[seat] = r.body; }
-      e.fit = { w: len * 0.85, h: height + 0.55, cx: 0 };   // (the bike turns alone until the geese are seated)
+      e.fit = { w: len * 0.85, h: height + (e.wide ? 1 : 0.55), cx: 0 };   // (the bike turns alone until the geese are seated)
       await e.riders.loadRiders(cachedLoader, paths);
       if (gen !== this._gen) return;
       for (const seat of ['Captain', 'Stoker']) {

@@ -36,17 +36,16 @@ function btn(variant, html, cls) {
  * opts: {
  *   standalone   opened from the lobby: no stage LAUNCH, BACK instead of LOBBY
  *   lock         js/slingshot.js · stageLock() for the current stage, or null
- *   todays       { best, runs, warp? } when the Daily Launch is offered, else null (warp: #611 days ahead)
  *   canWishlist  show the WISHLIST button on the demo's end
  *   replay       at the demo's end: the stage LAUNCH replays (m9), else null
  *   rebuildOffered  false hides Rebuild (the demo, m9)
- *   onBuy(id) onLaunch() onLobby() onToday() onRebuild() onGoRide(levelId) onWishlist()
+ *   onBuy(id) onLaunch() onLobby() onRebuild() onGoRide(levelId) onWishlist()
  * }
  * Returns buttons in focus order: launch (or the lock's action), Today's
  * Launch, upgrades, rebuild, lobby. Upgrade buttons carry data-up="<id>".
  */
 export function renderGarage(save, wallet, opts = {}) {
-  const { standalone = false, lock = null, todays = null, canWishlist = false, replay = null, rebuildOffered = true } = opts;
+  const { standalone = false, lock = null, canWishlist = false, replay = null, rebuildOffered = true } = opts;
   // The kit sheet (#428) draws the card and headline; content goes in its body.
   const shell = $('sling-garage');
   const root = $('sling-garage-body') || shell;
@@ -101,27 +100,6 @@ export function renderGarage(save, wallet, opts = {}) {
     launch.addEventListener('click', () => opts.onLaunch && opts.onLaunch());
     top.appendChild(launch);
     buttons.push(launch);
-  }
-  if (todays) {
-    const t = btn('primary', `📅 DAILY LAUNCH${todays.warp > 0 ? ` ⏳ +${todays.warp}` : ''}${todays.best ? ` · best ${fmt(todays.best)} m` : ''}`);
-    t.addEventListener('click', () => opts.onToday && opts.onToday());
-    top.appendChild(t);
-    buttons.push(t);
-    if (todays.warpOffered) {   // #840 · Launch Week: the day can be warped from here too
-      const fwd = btn('primary', todays.warpMore ? '⏩ Warp to tomorrow' : `⏳ Limit: ${todays.warpMax} days ahead`);
-      fwd.dataset.warp = 'forward';
-      fwd.setAttribute('aria-disabled', todays.warpMore ? 'false' : 'true');
-      fwd.addEventListener('click', () => opts.onWarp && opts.onWarp(true));
-      top.appendChild(fwd);
-      buttons.push(fwd);
-      if (todays.warp > 0) {
-        const back = btn('primary', '↩ Back to today');
-        back.dataset.warp = 'back';
-        back.addEventListener('click', () => opts.onWarp && opts.onWarp(false));
-        top.appendChild(back);
-        buttons.push(back);
-      }
-    }
   }
   if (top.childNodes.length) root.appendChild(top);
 
@@ -198,7 +176,7 @@ const CAUSE = {
  * the NEXT stage's lock (js/slingshot.js · stageLock), shown instead of
  * LAUNCH AGAIN; its kind 'demo' is the demo's end, with the WISHLIST button.
  */
-export function renderResults({ cause, score, run, save, wallet, stageCleared, daily = false, lock = null, canWishlist = false },
+export function renderResults({ cause, score, run, save, wallet, stageCleared, daily = false, lock = null, canWishlist = false, duo = null, medal = null },
                               { onAgain, onGarage, onLobby, onWishlist, onGoRide }) {
   const shell = $('sling-results');
   const root = $('sling-results-body') || shell;
@@ -208,10 +186,17 @@ export function renderResults({ cause, score, run, save, wallet, stageCleared, d
   if (rSheet) rSheet.heading = title; else root.appendChild(el('h2', null, title));
   root.appendChild(el('div', 'sling-big', `${fmt(score.distance)} m`));
   const badges = el('div');
-  if (score.isRecord) badges.appendChild(el('span', 'sling-badge', daily ? "TODAY'S BEST" : 'NEW RECORD'));
+  if (score.isRecord) badges.appendChild(el('span', 'sling-badge', daily ? "TODAY'S BEST" : duo ? 'NEW PAIR BEST' : 'NEW RECORD'));
+  if (medal && medal.earned) badges.appendChild(el('span', 'sling-badge', medal.earned));
   if (stageCleared) badges.appendChild(el('span', 'sling-badge', `STAGE ${save.stage - 1} CLEARED`));
   root.appendChild(badges);
   root.appendChild(el('div', 'sling-sub', (daily ? '📅 Daily Launch · ' : '') + `Top speed ${Math.round(run.topSpeed * 3.6)} km/h`));
+
+  if (medal && medal.next) root.appendChild(el('div', 'sling-sub sling-duo-line', medal.next));
+  if (duo) {   // #931: the reason, and what there is to beat
+    const near = !score.isRecord && duo.before ? `Pair best ${fmt(duo.before)} m · ${fmt(duo.before - score.distance)} m short` : '';
+    root.appendChild(el('div', 'sling-sub sling-duo-line', [duo.text, near].filter(Boolean).join(' · ')));
+  }
 
   const rows = el('div', 'sling-rows');
   const row = (label, v, cls = 'row') => rows.appendChild(el('div', cls, `<span>${label}</span><span>${v}</span>`));
@@ -241,7 +226,7 @@ export function renderResults({ cause, score, run, save, wallet, stageCleared, d
   } else {
     mk('LAUNCH AGAIN', 'accent', onAgain);
   }
-  mk('GARAGE', 'primary', onGarage);
+  if (!daily) mk('GARAGE', 'primary', onGarage);   // the Daily Launch has no garage
   mk('LOBBY', 'primary', onLobby);
   root.appendChild(box);
   shell.classList.add('visible');
@@ -277,7 +262,7 @@ export function stageLabel(stage, stages) {
   return stages && stage <= stages ? `STAGE ${stage} / ${stages}` : `STAGE ${stage}`;
 }
 
-export function updateHud({ coins, distance, goal, best = 0, stage = null, stages = 0 }) {
+export function updateHud({ coins, distance, goal, best = 0, stage = null, stages = 0, next = '' }) {
   const hud = $('sling-hud');
   // Built once, then only the text changes — rebuilding the spans would cut
   // the coin counter's pop animation off on the frame it starts.
@@ -288,7 +273,7 @@ export function updateHud({ coins, distance, goal, best = 0, stage = null, stage
   const st = goal != null ? stageLabel(stage, stages) : '';
   const text = goal != null
     ? `${COIN} ${coins}|🏁 ${fmt(Math.max(0, goal - distance))} m to go|${st}`
-    : `${COIN} ${coins}|📅 ${fmt(distance)} m${best ? ` · best ${fmt(best)} m` : ''}|`;
+    : `${COIN} ${coins}|📅 ${fmt(distance)} m${next ? ` · ${next}` : best ? ` · best ${fmt(best)} m` : ''}|`;
   if (text !== _hudText) {
     const [c, g, s] = text.split('|');
     hud.querySelector('.sling-coins').textContent = c;
@@ -322,6 +307,22 @@ export function showPull(pull, { predicted = 0, best = 0 } = {}) {
     if (el) el.textContent = text;
     _predictText = text;
   }
+}
+
+/**
+ * #931 · co-op: each player's own pull, side by side. null hides it.
+ * @param {number[]|null} pulls  @param {boolean[]} [released]
+ */
+export function showDuo(pulls, released = [false, false]) {
+  const box = $('sling-duo');
+  if (!box) return;
+  $('sling-pull').classList.toggle('duo', !!pulls);
+  box.hidden = !pulls;
+  if (!pulls) return;
+  box.querySelectorAll('.sling-duo-side').forEach((s, i) => {
+    s.querySelector('i').style.width = `${Math.round(pulls[i] * 100)}%`;
+    s.classList.toggle('released', !!released[i]);
+  });
 }
 
 export function hidePull() { $('sling-pull').classList.remove('visible'); }

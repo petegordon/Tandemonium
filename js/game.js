@@ -986,7 +986,11 @@ class Game {
       onLocalReady: (opts) => this._onLocalReady(opts),
       onVersusReady: (opts) => this._onVersusReady(opts),
       onTouristReady: (opts) => this._onTouristReady(opts),   // E-6
-      onSlingshotReady: () => this._openSlingGarage(),
+      onSlingshotReady: (opts) => {   // #931: couch co-op brings Player 2
+        if (opts && opts.local) this._setupLocalSeats(opts.local);
+        if (opts && opts.daily) this._openDailyLaunch();
+        else this._openSlingGarage();
+      },
       onGarage: () => this._openGarageFromLobby(),   // #400 D4
       input: this.input,
       controllerManager: this.controllerManager,
@@ -1292,6 +1296,7 @@ class Game {
   _updateCtaButtons(which) {
     this._updateHeldNote(which);   // #666
     const wishlist = document.getElementById('btn-wishlist-' + which);
+    const waiting = document.getElementById('btn-waiting-' + which);
     const invite = document.getElementById('btn-invite-' + which);
     const shown = [];
 
@@ -1303,6 +1308,11 @@ class Game {
       if (has) shown.push(share);
     }
 
+    if (waiting) {
+      const show = !!this._demoNudge();
+      waiting.style.display = show ? '' : 'none';
+      if (show) shown.push(waiting);
+    }
     if (wishlist) {
       const show = this._canWishlist || this._heldNoteShown;
       wishlist.style.display = show ? '' : 'none';
@@ -1348,6 +1358,17 @@ class Game {
       + ' Get the full game to go for the rest.';
   }
 
+  /** The demo's "what's waiting in the full game" screen (js/bike-celebration.js · showWaiting). */
+  _showWaiting({ once = false } = {}) {
+    if (!this._demoNudge() || !this.lobby || !this.lobby.bikeCelebration) return;
+    const saved = this.achievements.savedIds();
+    const shown = this.lobby.bikeCelebration.showWaiting({
+      earnedIds: [...this.achievements.getEarnedIds(), ...saved], saved: saved.length, once,
+      focus: this._overlayFocus, onWishlist: () => this._openStorePage('demo_waiting'),
+    });
+    if (shown) try { analytics.trackEvent('demo_waiting_shown', { once }); } catch (e) {}
+  }
+
   /** B-5 · the wishlist CTA: the store page, counted. Also the Slingshot demo's end (#400). */
   _openStorePage(which) {
     try { analytics.trackWishlistClick(which); } catch {}
@@ -1358,6 +1379,7 @@ class Game {
   _wireCtaButtons() {
     for (const which of ['victory', 'gameover']) {
       this._onTap('btn-wishlist-' + which, () => this._openStorePage(which));
+      this._onTap('btn-waiting-' + which, () => this._showWaiting());
       this._onTap('btn-invite-' + which, () => {
         try { analytics.trackInviteClick(which); } catch {}
         // Use the lobby's own room flow — creating a room anywhere else would
@@ -1820,7 +1842,17 @@ class Game {
    * @param {InputManager} opts.inputP2 — pre-constructed P2 input manager
    * @param {'gamepad'|'keyboard'} opts.sourceType — how P2 is driving input
    */
-  _onLocalReady({ inputP2, sourceType }) {
+  _onLocalReady(opts) {
+    this._setupLocalSeats(opts);
+    // Show instructions (tap to start)
+    this.state = 'instructions';
+    this._updateInstructionsText();
+    this.instructionsEl.classList.remove('hidden');
+    this._setupStartHandler();
+  }
+
+  /** Both seats of a couch co-op ride, without the instructions screen (Slingshot has none, #931). */
+  _setupLocalSeats({ inputP2, sourceType }) {
     this.mode = 'local';
     this.net = null;
     this.inputP2 = inputP2;
@@ -1879,12 +1911,6 @@ class Game {
         this.lobby.applySeatControllerSettings({ n: 2, input: this.inputP2, type: 'gamepad', slotId: this.inputP2.slotId });
       }
     }
-
-    // Show instructions (tap to start)
-    this.state = 'instructions';
-    this._updateInstructionsText();
-    this.instructionsEl.classList.remove('hidden');
-    this._setupStartHandler();
   }
 
   /**
@@ -4093,10 +4119,11 @@ class Game {
       if (this.state !== screen || !this.lobby || !this.lobby.checkNewBikes) return;
       this._showBikeGoal(screen);
       const canRide = (this.mode === 'solo' || this.mode === 'local') && !this.net && !this.isTourist && !this.isSlingshot;
-      this.lobby.checkNewBikes({
+      const shown = this.lobby.checkNewBikes({
         focus: this._overlayFocus,
         onRide: canRide ? (key) => this._rideNewBike(key, screen) : null,
       });
+      if (!shown) this._showWaiting({ once: true });   // the demo, from DEMO_NUDGE_AT: once by itself
     }, 1400);
   }
 
@@ -9359,7 +9386,7 @@ class Game {
       // #641: any help the ride uses keeps a Daily time off the board.
       if (this.mode !== 'versus' && this.mode !== 'stoker') this._noteRideAided();
       // Playing state — dispatch by mode
-      if (this.mode === 'solo') {
+      if (this.mode === 'solo' || (this.isSlingshot && this.mode === 'local')) {   // #931: one coasting bike, two leans
         this._updateSolo(dt * this._crashScale(this.bike));   // #484 slow-mo
       } else if (this.mode === 'captain') {
         this._updateCaptain(dt);
@@ -9381,11 +9408,13 @@ class Game {
     } else {
       // Lobby / countdown / instructions / victory / gameover: render static scene
       if (this.state === 'countdown') this._updateCountdown(dt);
-      if (this.state === 'slingAim') this._updateSlingAimState(dt);
+      // #931: a co-op pull needs both controllers, so a dropped one pauses the aim too.
+      if (this.state === 'slingAim' && !(this._slingDuo() && this._tickDropPause())) this._updateSlingAimState(dt);
       if (this.state === 'slingTally') this._updateSlingTally(dt);
       if (this.state === 'gameover' || this.state === 'victory' || this.state === 'versusResults' ||
           this.state === 'slingGarage' || this.state === 'slingResults' || this._intro ||
           document.getElementById('disconnect-overlay').style.display !== 'none') this._pollOverlayGamepad();
+      if (this.state === 'slingResults') this._pollSlingP2Again();   // #931
       if (this.mode === 'versus' && this.versusRigs) {
         // Versus non-playing states (instructions/countdown/results) still
         // render split so both teams see their own start line.
@@ -9485,6 +9514,18 @@ class Game {
       this.hud.setRemoteSync(this._botSync.offsetScore);
     }
     const balanceResult = this.balanceCtrl.update(this.bike, 0, this.collectibleManager, this.obstacleManager);
+    // #931 · co-op Slingshot: the two leans average, as on the road (_updateCaptain).
+    let lean2 = 0;
+    const lean1 = balanceResult.leanInput;
+    if (this.isSlingshot && this._slingDuo()) {
+      this.inputP2.bikeSpeed = this.bike.speed;
+      this.inputP2.bikeMaxSpeed = TUNE.maxSpeed || 19;
+      const b2 = this.balanceCtrlP2.update(this.bike, 0, this.collectibleManager, this.obstacleManager);
+      lean2 = this.remoteLean = b2.leanInput;   // no idle check: they pulled the band a moment ago
+      balanceResult.captainLean = balanceResult.visualLean != null ? balanceResult.visualLean : lean1;
+      balanceResult.stokerLean = b2.visualLean != null ? b2.visualLean : lean2;
+      balanceResult.leanInput = Math.max(-1, Math.min(1, (lean1 + lean2) * 0.5));
+    }
     if (this.isSlingshot) this._slingLean = balanceResult.leanInput;   // #401 Straight Shooter
 
     // Sync balance assist to bike model
@@ -9512,7 +9553,7 @@ class Game {
       this._showsSegmentTimer() && this.hud.updateTimer(this.raceManager.segmentTimeRemaining, this.raceManager.segmentTimeTotal, this.raceManager.timerHeld);
     }
     if (this.contributionTracker) {
-      this.contributionTracker.update(dt, this.bike, balanceResult.leanInput, 0, this.pedalCtrl.stats);
+      this.contributionTracker.update(dt, this.bike, lean1, lean2, this.pedalCtrl.stats);
     }
 
     this._updateItems(dt);
@@ -9549,7 +9590,7 @@ class Game {
     this._updateWorldAndCamera(dt);
 
     this.hud.update(this.bike, this.input, this.pedalCtrl, dt);
-    this.archIndicator.update(this.bike, balanceResult.leanInput);
+    this.archIndicator.update(this.bike, lean1, lean2);
     this.renderer.render(this.scene, this.camera);
     this.recorder.composite(this._buildRecordState(this.pedalCtrl));
   }
