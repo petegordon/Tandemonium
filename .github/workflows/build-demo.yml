@@ -1,0 +1,147 @@
+name: Build demo (Windows)
+# The Steam demo, app 6043940 (docs/demo-build.md). Its own workflow, so a demo build can never
+# land in the playtest's depots (build-windows.yml) and the other way round.
+# Third-party actions are pinned to a commit (the tag is in the comment): a tag can be moved
+# to different code, a commit cannot. To update one, change both.
+
+on:
+  # Build only, to try the demo from the run's artifact. Never uploads.
+  pull_request:
+    paths:
+      - .github/workflows/build-demo.yml
+      - scripts/set-build-edition.js
+      - js/edition.js
+      - js/edition-build.js
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Upload to the demo app's dev-private branch on Steam"
+        required: true
+        default: false
+        type: boolean
+      set_live:
+        # Steamworks only lets you add a branch once the app has a build, so the first upload can't
+        # go to dev-private yet: untick this once, then add the branch in Steamworks.
+        description: 'Put it on dev-private (untick for the very first upload only)'
+        required: true
+        default: true
+        type: boolean
+
+# This workflow only reads the repository.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download vendor assets
+        run: npm run download-vendors
+
+      - name: Stamp this build as the demo
+        run: node scripts/set-build-edition.js demo
+
+      - name: Stamp version in index.html
+        shell: pwsh
+        run: |
+          $hash = git rev-parse --short HEAD
+          $date = Get-Date -Format "MM-dd-yyyy HH:mm"
+          $version = "v.$hash | $date | demo"
+          (Get-Content index.html) -replace 'id="lobby-version">[^<]+', "id=`"lobby-version`">$version" | Set-Content index.html
+
+      - name: Build desktop HTML
+        run: npm run build-desktop
+
+      # No World Tourist key: the demo doesn't have World Tourist, so it is never given one.
+
+      - name: Package with Electron Forge
+        run: npx electron-forge package --platform win32 --arch x64
+
+      - name: Check the package is the demo
+        shell: bash
+        run: |
+          APP=out/Tandemonium-win32-x64
+          test "$(tr -d '\r\n ' < "$APP/resources/steam_appid.txt")" = 6043940
+          npx --no-install asar extract "$APP/resources/app.asar" "$RUNNER_TEMP/app"
+          grep -q "BUILD_EDITION = 'demo'" "$RUNNER_TEMP/app/js/edition-build.js"
+          test ! -e "$RUNNER_TEMP/app/js/tourist-key.local.js"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tandemonium-demo-win32-x64
+          path: out/Tandemonium-win32-x64/
+
+  upload-to-steam:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && inputs.upload
+    steps:
+      - name: Download Windows build artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tandemonium-demo-win32-x64
+          path: builds/windows/
+
+      # The same steamcmd steps as build-windows.yml, which has the notes on them and on
+      # refreshing the saved login.
+      - name: Install steamcmd
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lib32gcc-s1 lib32stdc++6 >/dev/null
+          mkdir -p "$HOME/steamcmd"
+          curl -fsSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz | tar zxf - -C "$HOME/steamcmd"
+          for i in 1 2 3; do "$HOME/steamcmd/steamcmd.sh" +quit && break; sleep 10; done
+
+      - name: Upload to Steam (Demo)
+        env:
+          STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
+          STEAM_CONFIG_VDF: ${{ secrets.STEAM_CONFIG_VDF }}
+          # Always dev-private. `default` is what players get: it is set by hand in Steamworks,
+          # from a build already tried on dev-private. This workflow has no way to set it.
+          # Empty (the first upload): the build is stored and is on no branch.
+          STEAM_BRANCH: ${{ inputs.set_live && 'dev-private' || '' }}
+          BUILD_DESC: 'Demo ${{ github.sha }} from ${{ github.ref_name }}'
+        run: |
+          set -o pipefail
+          mkdir -p "$HOME/steamcmd/config" "$HOME/Steam/config"
+          echo "$STEAM_CONFIG_VDF" | base64 -d > "$HOME/steamcmd/config/config.vdf"
+          cp "$HOME/steamcmd/config/config.vdf" "$HOME/Steam/config/config.vdf"
+          VDF="$RUNNER_TEMP/app_build.vdf"
+          cat > "$VDF" <<VDF
+          "AppBuild"
+          {
+            "AppID" "6043940"
+            "Desc" "$BUILD_DESC"
+            "SetLive" "$STEAM_BRANCH"
+            "ContentRoot" "$GITHUB_WORKSPACE/builds"
+            "BuildOutput" "$RUNNER_TEMP/steam-output"
+            "Depots"
+            {
+              "6043941"
+              {
+                "FileMapping"
+                {
+                  "LocalPath" "./windows/*"
+                  "DepotPath" "."
+                  "recursive" "1"
+                }
+              }
+            }
+          }
+          VDF
+          cat "$VDF"
+          "$HOME/steamcmd/steamcmd.sh" +login "$STEAM_USERNAME" +run_app_build "$VDF" +quit | tee "$RUNNER_TEMP/steamcmd.log"
+          # steamcmd can exit 0 on a failed login or build.
+          grep -q "Successfully finished AppID 6043940 build" "$RUNNER_TEMP/steamcmd.log"

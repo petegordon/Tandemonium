@@ -58,8 +58,9 @@ the demo has its own Steam app id:
 
 ## What needs deciding or doing by Pete
 
-- **The demo's Steam app.** `DEMO_STEAM_APP_ID` in `electron/main.js` is still `null`: no demo app
-  exists in Steamworks yet. Layers 2 and 3, and a CI job that uploads a demo build, wait on it. A
-  demo build must never be uploaded to the full game's or the playtest's depots.
+- **The demo's Steam app (done 2026-12-30).** App 6043940, Windows depot 6043941. The workflow
+  `.github/workflows/build-demo.yml` builds the demo; run it by hand with "upload" ticked to send it
+  to the demo app's `dev-private` branch, which has to exist in Steamworks first. A demo build must
+  never be uploaded to the full game's or the playtest's depots. No macOS depot yet.
 - **The web.** When the full game is sold on Steam, should tandemonium.housetandem.com be the demo
   (a demo build, by layer 1), with the full game on Steam only?
