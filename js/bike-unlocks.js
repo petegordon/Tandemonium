@@ -96,12 +96,12 @@ export function countBikeProgress(key, earnedIds, defs = ACHIEVEMENTS) {
 
 /** Can the player ride bike `key` under these edition rules? */
 export function bikeUnlocked(key, earnedIds, rules, defs = ACHIEVEMENTS) {
+  if (!bikeAllowed(rules, key)) return false;   // the demo rides its own two, whatever the account has earned (#926)
   if (isSpecialBike(key)) {
     const def = SPECIAL_BIKES[key];
     const p = rewardProgress(def.reward, earnedIds, defs);
     return !!def.rideable && !!p && p.unlocked;
   }
-  if (!bikeAllowed(rules, key)) return false;
   const c = countBikeProgress(key, earnedIds, defs);
   if (c) return c.unlocked;
   return holidayUnlocked(key, earnedIds);

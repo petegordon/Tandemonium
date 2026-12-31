@@ -14,7 +14,7 @@ When invoked, run the sync script via Bash, `--dry-run` first. The script opens 
 node scripts/sync-steam-achievements.js [appId] [flags]
 ```
 
-**App ID** comes from `steam_appid.txt` if not given. 4510250 = playtest, 4482940 = main game (has no achievements yet; needs `--allow-empty`).
+**App ID** comes from `steam_appid.txt` if not given. 4510250 = playtest, 4482940 = main game (has no achievements yet; needs `--allow-empty`), 6043940 = demo (only the achievements the demo awards).
 
 **Flags:**
 - `--dry-run` — export from Steam, compare, print the plan; upload nothing

@@ -127,7 +127,7 @@ import { bikeContact } from './versus/bike-contact.js';
 
 /** #837 · how far each versus team starts from the road's centre (the road is 5 m wide). */
 const VERSUS_LANE_M = 1.1;
-import { isDemoEdition, getEditionRules, nextAllowedLevel, dailyRideGate } from './edition.js';
+import { isDemoEdition, getEditionRules, nextAllowedLevel, dailyRideGate, DEMO_NUDGE_AT } from './edition.js';
 import { nextBikeGoal, nextBikeGoalText } from './bike-unlocks.js';   // #736
 import { mergeRoomRules, partnerFromProfile } from './edition.js'; // PR #397 M1
 import { installPhonePadUI } from './phone-controller/phone-pad-ui.js'; // phone controller (#421)
@@ -1325,11 +1325,27 @@ class Game {
   _updateHeldNote(which) {
     const el = document.getElementById(which + '-held');
     const held = this.achievements && this.achievements.guestPass ? this.achievements.getHeldIds().length : 0;
-    this._heldNoteShown = held > 0;
+    const nudge = held ? '' : this._demoNudge();
+    this._heldNoteShown = held > 0 || !!nudge;
     if (!el) return;
+    if (nudge) { el.hidden = false; el.textContent = nudge; return; }
     el.hidden = held === 0;
     el.textContent = held === 0 ? ''
       : 'You earned ' + held + ' achievement' + (held === 1 ? '' : 's') + ' with your friend. Get the full game to claim ' + (held === 1 ? 'it.' : 'them.');
+  }
+
+  /**
+   * Pete, 2026-12-30: from DEMO_NUDGE_AT achievements on, the demo's end screens say how many the player
+   * has and what the full game adds, beside WISHLIST. '' = nothing to say.
+   */
+  _demoNudge() {
+    if (!this._isDemo || !this.achievements) return '';
+    const saved = this.achievements.savedCount();
+    const total = this.achievements.earnedCount() + saved;
+    if (total < DEMO_NUDGE_AT) return '';
+    return "You're flying! You have " + total + ' of all 100 achievements'
+      + (saved ? ', and ' + saved + ' of them ' + (saved === 1 ? 'is' : 'are') + ' waiting for you in the full game.' : '.')
+      + ' Get the full game to go for the rest.';
   }
 
   /** B-5 · the wishlist CTA: the store page, counted. Also the Slingshot demo's end (#400). */

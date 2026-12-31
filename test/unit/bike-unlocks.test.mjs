@@ -23,6 +23,11 @@ test('the order (Christmas before New Year), the counts', () => {
 test('demo: Grandma\'s Classic and Marmalade only', () => {
   assert.deepEqual(unlockedBikes(ids(20), DEMO_RULES), ['default', 'bike_orange']);
   assert.deepEqual(unlockedBikes(ids(70), DEMO_RULES), ['default', 'bike_orange']);
+  // #926 · all 100 on the account still leaves the demo its own two
+  const all = ACHIEVEMENTS.map(a => a.id);
+  assert.deepEqual(unlockedBikes(all, DEMO_RULES), ['default', 'bike_orange']);
+  for (const k of ['solo_flight', 'time_warp', 'gold_standard']) assert.equal(bikeUnlocked(k, all, DEMO_RULES), false, k);
+  assert.equal(bikeUnlocked('gold_standard', all, FULL_RULES), true);
 });
 
 test('full game start: four bikes', () => {
