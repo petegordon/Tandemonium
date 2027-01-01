@@ -12,12 +12,13 @@
 
 import * as analytics from './analytics.js';
 import * as sling from './slingshot.js';
+import * as duo from './slingshot-duo.js';   // #931 · two players, one slingshot
 import * as slingUI from './slingshot-ui.js';
 import * as walletLib from './wallet.js';
 import * as records from './records.js';
 import { gateProgress } from './economy.js';
 import { getEditionRules } from './edition.js';
-import { playDayKey, warpDays, warpForward, leaveWarp, canWarpForward, MAX_WARP_DAYS } from './time-warp.js';   // #611 · the Daily Launch follows a time warp (Launch Week)
+import { playDayKey } from './time-warp.js';   // #611 · the Daily Launch follows a time warp (Launch Week)
 import { STORAGE_KEY as DAILY_STORAGE_KEY } from './daily-ride.js';
 import { RaceManager } from './race-manager.js';
 import { SlingshotRig } from './slingshot-rig.js';
@@ -88,6 +89,29 @@ class SlingshotMode {
     return !getEditionRules().isDemo;
   }
 
+  /** Where the Daily Launch keeps its day: a pair has its own, so neither overwrites the other. */
+  _slingDailySave() {
+    return this._slingDuo() ? duo.loadPair(this._slingStore()) : this._slingSave;
+  }
+
+  /** #931 · couch co-op Slingshot: the mode stays 'local', so seats, rumble and the disconnect pause are co-op's. */
+  _slingDuo() {
+    return this.mode === 'local' && !!this.inputP2;
+  }
+
+  /**
+   * #931 · Player 2 presses A on the results to launch again too (the menu
+   * focus belongs to Player 1). Only when LAUNCH AGAIN is on offer.
+   */
+  _pollSlingP2Again() {
+    if (!this._slingDuo()) return;
+    const gp = this.inputP2.getGamepadState ? this.inputP2.getGamepadState() : null;
+    const a = !!(gp && gp.buttons[this.inputP2._gpSwapAB ? 1 : 0] && gp.buttons[this.inputP2._gpSwapAB ? 1 : 0].pressed);
+    const press = a && !this._slingP2A;
+    this._slingP2A = a;
+    if (press && this._slingAgain && performance.now() >= (this._overlayCooldownUntil || 0)) this._slingAgain();
+  }
+
   /**
    * The stage a launch plays (m9). Past the demo's last stage the demo keeps
    * launching on that last stage — a replay: normal pay, its goal already
@@ -107,9 +131,10 @@ class SlingshotMode {
    */
   _slingScoreSave() {
     const daily = this._slingDaily;
-    if (daily) return { ...sling.dailyLaunchStatus(this._slingSave, daily.key), stage: this._slingSave.stage };
+    if (daily) return { ...sling.dailyLaunchStatus(this._slingDailySave(), daily.key), stage: this._slingSave.stage };
     const stage = this._slingPlayStage();
-    return stage !== this._slingSave.stage ? { ...this._slingSave, stage } : this._slingSave;
+    const save = stage !== this._slingSave.stage ? { ...this._slingSave, stage } : this._slingSave;
+    return this._slingDuo() ? { ...save, ...duo.loadPair(this._slingStore()) } : save;   // #931: the pair's best, not the solo one
   }
 
   /**
@@ -130,9 +155,6 @@ class SlingshotMode {
       const buttons = slingUI.renderGarage(this._slingSave, this._wallet, {
         standalone,
         lock,
-        todays: this._dailyLaunchOn() ? { ...sling.dailyLaunchStatus(this._slingSave, playDayKey()), warp: warpDays(),
-          warpOffered: !!(this.lobby && this.lobby._timeWarpUnlocked && this.lobby._timeWarpUnlocked()),   // #840
-          warpMore: canWarpForward(), warpMax: MAX_WARP_DAYS } : null,
         // m9: at the demo's end, LAUNCH replays its last stage; no Rebuild in the demo.
         replay: lock && lock.kind === 'demo' && !this._slingLock(this._slingPlayStage()) ? this._slingPlayStage() : null,
         rebuildOffered: !getEditionRules().isDemo,
@@ -159,18 +181,11 @@ class SlingshotMode {
           render(0);
         },
         onLaunch: () => this._startSlingRun(),
-        onToday: () => this._startSlingRun({ daily: true }),
-        onWarp: (forward) => {   // #840 · the same warp as the Daily Ride card
-          if (forward) { if (!canWarpForward()) return; warpForward(); } else leaveWarp();
-          analytics.trackEvent('time_warp', { days: warpDays(), key: playDayKey(), from: 'daily_launch' });
-          render({ warp: 'forward' });
-        },
         onGoRide: (levelId) => this._goRideLevel(levelId),
         onWishlist: () => this._openStorePage('slingshot'),
         onLobby: () => { this._clearOverlayButtons(); this._returnToLobby(); },
       });
-      const idx = want && want.up ? buttons.findIndex(b => b.dataset && b.dataset.up === want.up)
-        : want && want.warp ? buttons.findIndex(b => b.dataset && b.dataset.warp === want.warp) : want;
+      const idx = want && want.up ? buttons.findIndex(b => b.dataset && b.dataset.up === want.up) : want;
       this._setOverlayButtons(buttons, Math.max(0, idx || 0));
       // #459 item 11: the Garage is on the modal shell — the pad's B closes the
       // sheet, and any close the player makes (B, Esc, the scrim, the header's
@@ -194,13 +209,25 @@ class SlingshotMode {
     this._overlayCooldownUntil = performance.now() + 400;
   }
 
+  /** The Daily Launch card's START RIDE: straight to the slingshot, no garage. */
+  _openDailyLaunch() {
+    this._loadGarage();
+    this._startSlingRun({ daily: true });
+  }
+
+  /** The next Daily Launch medal past `distance`, e.g. "🥈 650 m"; '' past gold. */
+  _nextLaunchMedal(distance) {
+    const next = records.nextMedal(sling.launchMedal(distance));
+    return next ? `${records.MEDAL_ICON[next]} ${sling.DAILY_LAUNCH_MEDALS[next]} m` : '';
+  }
+
   /** A stage launch, or `daily`: the Daily Launch, the day's seeded course with no goal. */
   _startSlingRun({ daily = false } = {}) {
     if (!this._wallet || !this._slingSave) this._loadGarage();
     const save = this._slingSave;
     // A stage that needs a medal (or is past the demo) goes back to the garage, which says why.
     if (!daily && this._slingLock(this._slingPlayStage())) { this._openSlingGarage(); return; }
-    if (daily && !this._dailyLaunchOn()) { this._openSlingGarage(); return; }
+    if (daily && !this._dailyLaunchOn()) return;   // (its card isn't offered then)
     this._clearOverlayButtons();
     slingUI.hideGarage();
     slingUI.hideResults();
@@ -210,7 +237,7 @@ class SlingshotMode {
     if (!this._slingPrevLobby && !(this.lobby.selectedLevel && this.lobby.selectedLevel.isSlingshot)) {
       this._slingPrevLobby = { level: this.lobby.selectedLevel, difficulty: this.lobby.selectedDifficulty };
     }
-    this.mode = 'solo';
+    if (!this._slingDuo()) this.mode = 'solo';
     this.isSlingshot = true;
     document.body.classList.add('sling-mode');   // hides the pedal pads
     this.hud.suppressRidePrompts = true;         // no "Tap pedals to ride!"
@@ -228,7 +255,7 @@ class SlingshotMode {
     const finishD = (daily ? sling.DAILY_LAUNCH_LENGTH : sling.stageGoal(stage)) + sling.SLING_REST_D;
     this.lobby.selectedLevel = {
       id: 'slingshot',
-      name: daily ? 'Daily Launch' : `Slingshot · Stage ${stage}`,
+      name: daily ? 'Daily Launch' : `Grandma's Launch · Stage ${stage}`,
       distance: finishD,
       checkpointInterval: finishD,   // the only "checkpoint" is the finish: no gates
       collectibles: 'coins',
@@ -273,7 +300,7 @@ class SlingshotMode {
 
   /** Called from _startCountdown once the race machinery for the level exists. */
   _setupSlingRun(level) {
-    const stats = sling.slingStats(this._wallet.lv);
+    const stats = sling.slingStats(this._slingDaily ? sling.DAILY_LAUNCH_LV : this._wallet.lv);
     this._slingStats = stats;
     this._slingArmedFor = level.distance;   // this ride is built for this goal
     this._slingRun = {
@@ -293,6 +320,10 @@ class SlingshotMode {
     this._slingPadA = true;             // a held A from the garage is not a fire
     this._slingStick = sling.stickTracker();   // left stick: strongest pull + its aim
     this._initSlingDrag();
+    this._slingAgain = null;
+    this._slingDuoTr = duo.duoTracker();        // #931
+    this._slingDuoKb = [0, 0];
+    slingUI.showDuo(this._slingDuo() ? [0, 0] : null);
     this.bike.coast = {
       decel: (v, centerDist, airborne) => sling.coastDecel(stats, v, sling.surfaceAt(centerDist), airborne),
       maxSpeed: SLING_MAX_SPEED,
@@ -343,7 +374,7 @@ class SlingshotMode {
     const predicted = sling.predictCoast(this._slingStats, pull, 'dirt');
     const exitAt = sling.roadExitDistance(pose.lateral, pose.angle);
     this._slingRig.hold(b, pull, { length: Math.min(60, 3 + predicted * 0.15), exitAt });
-    const best = this._slingDaily ? sling.dailyLaunchStatus(this._slingSave, this._slingDaily.key).best : this._slingSave.best;
+    const best = this._slingDaily ? sling.dailyLaunchStatus(this._slingDailySave(), this._slingDaily.key).best : this._slingScoreSave().best;
     slingUI.showPull(pull, { predicted, best });
   }
 
@@ -389,6 +420,7 @@ class SlingshotMode {
     // Place and animate the course's coins while aiming, so the lanes can be
     // read before the shot. (The nearest are ~40 m out: nothing is collected.)
     if (this.collectibleManager) this.collectibleManager.update(dt, this.bike.distanceTraveled, this.bike.position);
+    if (this._slingDuo()) { this._updateSlingDuoAim(dt); return; }
     let aim = null;
     let fire = run.dragReleased;
 
@@ -456,6 +488,41 @@ class SlingshotMode {
   }
 
   /**
+   * #931 · one player's pull, 0..1: the left stick down, or D-pad down / the
+   * ↓ or S key held (drawn over 1.2 s, like the solo keyboard).
+   */
+  _slingPullOf(im, i, dt) {
+    const k = im.keyboardActive === false ? {} : (im.keys || {});
+    const gp = im.getGamepadState ? im.getGamepadState() : null;
+    const held = !!(k.ArrowDown || k.KeyS || (gp && gp.buttons[13] && gp.buttons[13].pressed));
+    this._slingDuoKb[i] = held ? Math.min(1, this._slingDuoKb[i] + dt / 1.2) : 0;
+    const DZ = 0.15;
+    const ay = gp ? gp.axes[1] || 0 : 0;
+    return Math.max(this._slingDuoKb[i], ay > DZ ? Math.min(1, (ay - DZ) / 0.8) : 0);
+  }
+
+  /** #931 · both players pull and let go (rules: js/slingshot-duo.js). */
+  _updateSlingDuoAim(dt) {
+    const run = this._slingRun;
+    const r = duo.duoUpdate(this._slingDuoTr, [this._slingPullOf(this.input, 0, dt), this._slingPullOf(this.inputP2, 1, dt)], performance.now());
+    const aim = r.shot || duo.duoAim(r.pulls[0], r.pulls[1]);
+    if (r.alone) slingUI.toast('Pull back together!');
+    if (this._slingRig) this._slingRig.tickAim(dt, aim.pull);
+    if (aim.pull !== run.pull || aim.side !== run.side) {
+      this._slingFeel(run.pull, aim.pull);
+      run.pull = aim.pull;
+      run.side = aim.side;
+      this._poseSlingBike(run.pull, run.side);
+    }
+    slingUI.showDuo(r.pulls, r.released);
+    if (!r.shot) return;
+    run.duo = r.shot;
+    this.bike.heading -= r.shot.angle;   // let go apart: the late band drags the shot to its side
+    this._slingGo();
+    slingUI.toast(duo.duoReleaseText(r.shot));
+  }
+
+  /**
    * Pull feel: a ratchet creak every 10% of draw, rising in pitch, and a
    * haptic tick (phone vibrate + controller rumble) at 25/50/75/100%.
    */
@@ -480,7 +547,7 @@ class SlingshotMode {
     const DEAD_ZONE_PX = 12;
     const EDGE_PX = 24;                   // iOS back-swipe / Android edge gestures
     window.addEventListener('pointerdown', (e) => {
-      if (!this._slingAiming() || this._slingDrag) return;
+      if (!this._slingAiming() || this._slingDrag || this._slingDuo()) return;   // #931: one pointer can't be two hands
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (e.clientX < EDGE_PX || e.clientX > window.innerWidth - EDGE_PX) return;
       if (e.target && e.target.closest && e.target.closest('button, uf-button, a, input, #quick-menu-overlay, #quick-menu-btn')) return;
@@ -532,7 +599,8 @@ class SlingshotMode {
     const run = this._slingRun;
     if (!run || run.launched) return;
     run.launched = true;
-    this.bike.speed = sling.launchSpeed(this._slingStats, run.pull);
+    this.bike.speed = sling.launchSpeed(this._slingStats, run.pull) * (run.duo ? run.duo.speed : 1);
+    slingUI.showDuo(null);
     // The snap: a crack of rubber, a jolt of the camera, dust off the pouch.
     const pouch = this._slingRig ? this._slingRig.pouch.position.clone() : null;
     if (this._slingRig) this._slingRig.release();
@@ -550,6 +618,7 @@ class SlingshotMode {
     this._playChime(1320, 0.15);
     analytics.trackEvent('slingshot_launch', {
       pull: Math.round(run.pull * 100), aim: Math.round(run.side * 100), stage: this._slingPlayStage(),
+      ...(run.duo ? { coop: true, gap_ms: Math.round(run.duo.gapMs), together: run.duo.together } : {}),
     });
     this._economyEvent('slingLaunch', { stage: this._slingPlayStage(), daily: !!this._slingDaily });   // #401
   }
@@ -632,7 +701,8 @@ class SlingshotMode {
       goal: daily ? null : sling.stageGoal(this._slingPlayStage()),
       stage: daily ? null : this._slingPlayStage(),   // Pete 2026-11-07: "how do I tell what stage I'm in?"
       stages: sling.STAGE_GOALS.length,
-      best: daily ? sling.dailyLaunchStatus(this._slingSave, daily.key).best : 0,
+      best: daily ? sling.dailyLaunchStatus(this._slingDailySave(), daily.key).best : 0,
+      next: daily ? this._nextLaunchMedal(sling.runDistance(this.bike.distanceTraveled)) : '',
     });
   }
 
@@ -675,14 +745,25 @@ class SlingshotMode {
     const stage = this._slingPlayStage();
     const replay = !daily && stage !== this._slingSave.stage;
     const runData = { distance, coins: run.coins, stageCleared: !daily && !replay && cause === 'goal', pot: !!run.pot, bigAirs: run.bigAirs };
-    const mult = walletLib.coinMultiplier(this._loadWallet());
+    const mult = daily ? 1 : walletLib.coinMultiplier(this._loadWallet());   // no garage in the Daily Launch, its Token multiplier included
     let score;
     if (daily) {
       score = sling.scoreRun(runData, this._slingScoreSave(), mult);
-      this._slingSave = sling.applyDailyLaunch(this._slingSave, daily.key, score);
+      if (this._slingDuo()) {
+        run.pairBefore = this._slingScoreSave().best;
+        run.pair = { best: duo.bankPairDaily(this._slingStore(), daily.key, score).daily.best };
+      } else {
+        this._slingSave = sling.applyDailyLaunch(this._slingSave, daily.key, score);
+      }
     } else {
       score = sling.scoreRun(runData, this._slingScoreSave(), mult);
+      const soloBest = this._slingSave.best;
       this._slingSave = sling.applyRun(this._slingSave, runData, score);
+      if (this._slingDuo()) {   // #931: the stage moves on for both; the distance is the pair's best, not the solo one
+        this._slingSave = { ...this._slingSave, best: soloBest };
+        run.pairBefore = duo.loadPair(this._slingStore()).best;
+        run.pair = duo.bankPair(this._slingStore(), duo.loadPair(this._slingStore()), score.distance);
+      }
     }
     sling.writeSave(this._slingStore(), this._slingSave);
     this._depositCoins(score.total, { mode: daily ? 'dailyLaunch' : 'slingshot', kind: cause });
@@ -701,7 +782,7 @@ class SlingshotMode {
 
     analytics.trackEvent('slingshot_result', {
       cause, distance: score.distance, coins: run.coins, earned: score.total,
-      stage: this._slingSave.stage, record: score.isRecord, daily: !!daily,
+      stage: this._slingSave.stage, record: score.isRecord, daily: !!daily, coop: this._slingDuo(),
     });
 
     // The end-of-ride signal: plant a flag where the bike stopped, count the
@@ -740,9 +821,16 @@ class SlingshotMode {
     // Cleared a stage: does the next one need something first — or is it the demo's end?
     const lock = runData.stageCleared ? this._slingLock(this._slingSave.stage) : null;
     if (lock && lock.kind === 'demo') analytics.trackEvent('slingshot_demo_end', { from: 'results' });
+    const medal = daily ? sling.launchMedal(score.distance) : null;
+    const nextM = daily ? records.nextMedal(medal) : null;
     const buttons = slingUI.renderResults(
       { cause, score, run: { ...runData, topSpeed: run.topSpeed }, save: this._slingSave, wallet: this._wallet,
-        stageCleared: runData.stageCleared, daily, lock, canWishlist: this._canWishlist },
+        stageCleared: runData.stageCleared, daily, lock, canWishlist: this._canWishlist,
+        duo: run.pair ? { text: duo.duoReleaseText(run.duo), best: run.pair.best, before: run.pairBefore } : null,
+        medal: daily ? {
+          earned: medal ? `${records.MEDAL_ICON[medal]} ${medal.toUpperCase()}` : '',
+          next: nextM ? `${records.MEDAL_ICON[nextM]} at ${sling.DAILY_LAUNCH_MEDALS[nextM]} m · ${sling.DAILY_LAUNCH_MEDALS[nextM] - score.distance} m to go` : '',
+        } : null },
       {
         onAgain: () => this._startSlingRun({ daily }),
         onGarage: () => this._openSlingGarage(),
@@ -751,6 +839,8 @@ class SlingshotMode {
         onWishlist: () => this._openStorePage('slingshot'),
       });
     this._setOverlayButtons(buttons);
+    this._slingAgain = lock && lock.kind !== 'demo' ? null : () => this._startSlingRun({ daily });   // #931
+    this._slingP2A = true;               // a button held from the ride is not a press
     this._overlayCooldownUntil = performance.now() + 1200;
   }
 
@@ -768,6 +858,8 @@ class SlingshotMode {
     }
     this._slingPrevLobby = null;
     this._slingRun = null;
+    this._slingAgain = null;
+    slingUI.showDuo(null);
     if (this._slingRig) { this._slingRig.dispose(); this._slingRig = null; }
     if (this._slingProps) { this._slingProps.dispose(); this._slingProps = null; }
     if (this._slingFlag) { this._slingFlag.dispose(); this._slingFlag = null; }

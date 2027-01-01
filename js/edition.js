@@ -41,15 +41,20 @@ export const FULL_RULES = Object.freeze({
 });
 
 /**
- * #641 · the 20 the demo can award (Pete, 2026-11-07). The rest keep counting
- * their stats, so they unlock on the full game's first check.
+ * The 25 the demo awards: the 20 of #641 (Pete, 2026-11-07) and the five co-op ones its rooms can
+ * earn (Pete, 2026-12-30). The others a demo player earns are saved quietly and handed over by the
+ * full game (js/achievements.js).
  */
 export const DEMO_ACHIEVEMENTS = Object.freeze([
   'first_pedal', 'tutorial_done', 'first_crash', 'first_remount', 'first_boost',
   'home_sweet', 'grandma_bronze', 'grandma_silver', 'grandma_gold', 'first_km',
   'new_best', 'daily_first', 'daily_gold', 'sling_first', 'sling_stage3',
   'jackpot', 'first_upgrade', 'coop_first', 'grandma_orange', 'days_3',
+  'perfect_sync', 'team_player', 'pair_10_rides', 'pair_100km', 'social_goose',
 ]);
+
+/** Earned and saved together, from which the demo's end screens say how far the player has come (Pete, 2026-12-30). */
+export const DEMO_NUDGE_AT = 35;
 
 /**
  * The demo (#641, Pete 2026-11-07, replacing #400's Weekly Ride): Tutorial,
@@ -212,7 +217,7 @@ export function partnerFromProfile(profile) {
  *   full  demo   full   full-game ones held until they buy (achievements.js)
  *   full  full   full   all count
  *   demo  full   demo   count normally (only what demo levels can earn)
- *   demo  demo   demo   only the 20 demo ones
+ *   demo  demo   demo   only the 25 demo ones
  *
  * A partner without the 'guestPass' cap (an older build, which still takes
  * the most restrictive side and would refuse what its demo lacks) → the old

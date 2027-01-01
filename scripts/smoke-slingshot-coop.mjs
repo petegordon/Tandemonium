@@ -1,0 +1,133 @@
+#!/usr/bin/env node
+// smoke:slingshot-coop · #931 couch co-op Slingshot, two fake pads through the real menus.
+//   SC-01  the co-op level list offers Slingshot; START RIDE opens the garage with both seats kept
+//   SC-02  both sticks pull; one player alone cannot launch
+//   SC-03  letting go launches one tandem; both leans steer it and move their own goose
+//   SC-04  the results say how the release went and bank the pair's best, not the solo one
+//   SC-05  Player 2's A launches again
+//   SC-06  Player 2's controller dropping pauses the aim
+//   SC-07  leaving through the lobby clears co-op; solo Slingshot is solo again
+//   SC-08  the demo's co-op list has no Slingshot
+//   SC-09  the Daily Launch in co-op: the fixed slingshot, medals, and the pair's own best of the day
+import { startHarness, sleep, clickId, waitState } from './lib/smoke-harness.mjs';
+import { installFakeGamepads, fakePads } from './lib/fake-gamepads.mjs';
+
+const h = await startHarness({ port: 8987, outDir: 'tandemonium-slingshot-coop' });
+const { check } = h;
+
+async function coopLevels(query, extra = {}) {
+  const page = await h.gamePage({ query, storage: { tandemonium_tutorial_done: 'smoke', ...extra }, before: (p) => installFakeGamepads(p, { atBoot: ['xbox'] }) });
+  await sleep(1200);
+  const pads = fakePads(page);
+  await page.evaluate(() => {
+    const l = window._game.lobby;
+    document.getElementById('room-code-display').textContent = 'TNDM-LOCL';
+    l._pendingMode = 'multiplayer'; l._roomRole = 'captain';
+    l._showStep(l.hostStep); l._refreshHostNext();
+  });
+  await sleep(500);
+  const p2 = await pads.plug('xbox');
+  await sleep(600);
+  await pads.tap(p2, 'A');
+  await sleep(900);
+  await clickId(page, 'btn-host-local-next');
+  await sleep(800);
+  return { page, pads, p2 };
+}
+const hasCard = (page) => page.evaluate(() => !!document.querySelector('#level-cards .level-card-slingshot'));
+const st = (page) => page.evaluate(() => { const g = window._game, r = g._slingRun || {}; return { state: g.state, mode: g.mode, p2: !!g.inputP2, pull: r.pull, side: r.side, speed: g.bike.speed, duo: r.duo || null, dropped: !!g._drop }; });
+
+const { page, pads, p2 } = await coopLevels();
+check(await hasCard(page), 'SC-01: Slingshot is in the couch co-op level list');
+await page.evaluate(() => document.querySelector('#level-cards .level-card-slingshot').click());
+await clickId(page, 'btn-start-ride');
+await waitState(page, 'slingGarage');
+let s = await st(page);
+check(s.mode === 'local' && s.p2, 'SC-01: the garage opens with both players seated', s);
+check(await page.evaluate(() => !/DAILY LAUNCH/i.test(document.getElementById('sling-garage').textContent)), 'SC-01: no Daily Launch in co-op');
+await page.evaluate(() => Array.from(document.querySelectorAll('#sling-garage button, #sling-garage uf-button')).find((b) => /launch/i.test(b.textContent)).click());
+await waitState(page, 'slingAim');
+await sleep(800);
+await h.shot(page, 'sc01-aim');
+
+await pads.stick(0, 'LY', 1);
+await page.waitForFunction(() => window._game._slingRun.pull > 0.4, { timeout: 30000 });
+s = await st(page);
+check(Math.abs(s.pull - 0.5) < 0.03 && s.side < 0, 'SC-02: Player 1 alone is half the power, pouch to the left', s);
+await pads.stick(0, 'LY', 0);
+await page.waitForFunction(() => window._game._slingRun.pull === 0, { timeout: 30000 });
+await sleep(900);
+s = await st(page);
+check(s.state === 'slingAim' && !s.duo, 'SC-02: one player letting go alone does not launch', s);
+
+await pads.stick(0, 'LY', 1); await pads.stick(p2, 'LY', 1);
+await page.waitForFunction(() => window._game._slingRun.pull > 0.95, { timeout: 30000 });
+await h.shot(page, 'sc03-pulled');
+// Freeze the ride's clock-independent part: hold the bike at speed while the leans are read.
+await pads.stick(0, 'LY', 0); await pads.stick(p2, 'LY', 0);
+await waitState(page, 'playing');
+s = await st(page);
+check(s.duo && s.duo.pull > 0.95 && s.speed > 5, 'SC-03: both let go: one tandem launches', s);
+const leans = async (a, b) => {
+  await pads.stick(0, 'LX', a); await pads.stick(p2, 'LX', b); await sleep(700);
+  return page.evaluate(() => ({ state: window._game.state, merged: window._game._slingLean, cap: window._game.bike._captainLeanTarget, sto: window._game.bike._stokerLeanTarget }));
+};
+await page.evaluate(() => { const b = window._game.bike; window.__hold = setInterval(() => { if (!b.fallen) b.speed = 6; b.lean = 0; b.leanVelocity = 0; }, 20); });
+let l = await leans(0, 0.9);
+check(l.sto > 0.2 && Math.abs(l.cap) < 0.05 && l.merged > 0.1, "SC-03: Player 2's lean steers and moves the back goose only", l);
+l = await leans(0.9, -0.9);
+check(Math.abs(l.merged) < 0.1 && l.cap > 0.2 && l.sto < -0.2, 'SC-03: opposite leans cancel; each goose follows its own player', l);
+await leans(0, 0);
+await h.shot(page, 'sc03-flight');
+
+await page.evaluate(() => { clearInterval(window.__hold); window._game._endSlingRun('stall'); });
+await waitState(page, 'slingResults');
+await sleep(500);
+const res = await page.evaluate(() => ({ line: document.querySelector('.sling-duo-line')?.textContent, pair: JSON.parse(localStorage.getItem('tandemonium_sling_pair')), solo: JSON.parse(localStorage.getItem('tandemonium_slingshot')).best }));
+check(/together|late|held on/.test(res.line || '') && res.pair.runs === 1 && res.pair.best > 0 && res.solo === 0, "SC-04: the results explain the release; the pair's best is banked, the solo best is untouched", res);
+await h.shot(page, 'sc04-results');
+await sleep(1500);
+await pads.tap(p2, 'A');
+await waitState(page, 'slingAim');
+s = await st(page);
+check(s.mode === 'local' && s.p2, "SC-05: Player 2's A launches again, still two players", s);
+
+await pads.unplug(p2);
+await page.waitForFunction(() => !!window._game._drop, { timeout: 30000 }).catch(() => {});
+s = await st(page);
+check(s.dropped && s.state === 'slingAim', "SC-06: Player 2's controller dropping pauses the aim", s);
+await h.shot(page, 'sc06-dropped');
+
+await page.evaluate(() => window._game._returnToLobby());
+await sleep(1000);
+const after = await page.evaluate(() => ({ mode: window._game.mode, p2: !!window._game.inputP2, sling: !!window._game.isSlingshot, duo: !document.getElementById('sling-duo').hidden, body: document.body.className }));
+check(after.mode === 'solo' && !after.p2 && !after.sling && !after.duo && !/sling-mode|mode-local/.test(after.body), 'SC-07: the lobby clears co-op', after);
+await page.close();
+
+{
+  const d = await coopLevels('', { tandemonium_wallet: JSON.stringify({ v: 1, coins: 0, earned: 0, lv: { sling: 10, wheels: 10, magnet: 8 }, rebuilds: 0 }) });
+  await d.page.evaluate(() => document.querySelector('#level-cards .level-card-daily-launch').click());
+  await clickId(d.page, 'btn-start-ride');
+  await waitState(d.page, 'slingAim'); await sleep(600);
+  const a = await d.page.evaluate(() => ({ mode: window._game.mode, p2: !!window._game.inputP2, daily: !!window._game._slingDaily, max: window._game._slingStats.launchMax, bars: !document.getElementById('sling-duo').hidden, garage: document.getElementById('sling-garage').classList.contains('visible') }));
+  check(a.mode === 'local' && a.p2 && a.daily && a.max === 20 && a.bars && !a.garage, 'SC-09: START RIDE goes straight to the two-player Daily Launch with the fixed slingshot', a);
+  await d.pads.stick(0, 'LY', 1); await d.pads.stick(d.p2, 'LY', 1);
+  await d.page.waitForFunction(() => window._game._slingRun.pull > 0.95, { timeout: 30000 });
+  await d.pads.stick(0, 'LY', 0); await d.pads.stick(d.p2, 'LY', 0);
+  await waitState(d.page, 'playing');
+  await d.page.evaluate(() => { const g = window._game; g.bike.distanceTraveled = 5.2 + 700; g._endSlingRun('stall'); });
+  await waitState(d.page, 'slingResults'); await sleep(500);
+  const r = await d.page.evaluate(() => ({ text: document.getElementById('sling-results-body').textContent, pair: JSON.parse(localStorage.getItem('tandemonium_sling_pair')), solo: JSON.parse(localStorage.getItem('tandemonium_slingshot') || '{}').daily }));
+  check(/SILVER/.test(r.text) && /PAIR'S BEST TODAY/.test(r.text) && r.pair.daily.best >= 700 && r.pair.best < 100 && !r.solo, "SC-09: silver; the pair's day is its own, the solo day untouched", r);
+  await h.shot(d.page, 'sc09-results');
+  await sleep(1500); await d.pads.tap(d.p2, 'A'); await waitState(d.page, 'slingAim');
+  check(await d.page.evaluate(() => !!window._game._slingDaily && window._game.mode === 'local'), "SC-09: Player 2's A flies the day again");
+  await d.page.close();
+}
+{
+  const demo = await coopLevels('?demo=1');
+  check(!(await hasCard(demo.page)), "SC-08: the demo's co-op list has no Slingshot");
+  await demo.page.close();
+}
+check(h.errors.length === 0, 'no page errors', h.errors);
+await h.finish();

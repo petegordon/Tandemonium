@@ -37,6 +37,11 @@ Steam runs a game in one of two modes, decided by whether an action manifest
 | `getConnectedControllers()` | the captured pads | **`[]` all session** |
 | Who maps the physical inputs | our per-type binding files | the player's layout |
 
+**On trial in the demo (2026-12-30):** `steam/demo_input/` is an action manifest with **no actions**, only
+the official Steam Controller layout, copied into the demo's depots by `build-demo.yml`. The "no manifest"
+rule below was only ever checked with a manifest that declares actions. If the virtual pad goes away with
+this one, take it out and publish the layout another way.
+
 `forge.config.js` ships no `controller_config/` at all. Shipping the IGA would
 switch Steam to API mode and take the virtual pad away, which is the path that
 actually works on hardware. The old layout exports (`steam/controller_ps5.vdf`,

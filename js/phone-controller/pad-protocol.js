@@ -18,7 +18,7 @@
 // runs in the browser, Node tests and the relay Worker.
 //
 // Names (lab #188). The wire says "phone controller", as the code does: a
-// room has phone controllers 1..4 (roles `phone-controller-1`..`-4`), and a
+// room has phone controllers 1..16 (roles `phone-controller-1`..`-16`), and a
 // message names one by that number in `phoneController`. Version 3 is the
 // first with these names. Nothing older can talk to it (the relay refuses the
 // older roles), and every deploy updates the game, the phone page and the
@@ -72,8 +72,10 @@ export function shouldSendFrame({ dirty, light, held, now, lastSend, lastChange,
   if (!light || held || now - lastChange < MENU_ACTIVE_TAIL_MS) return since >= sendMs - 2;
   return since >= MENU_HEARTBEAT_MS;
 }
-/** Phone controllers in one pad room: numbers 1..MAX_PHONE_CONTROLLERS. */
-export const MAX_PHONE_CONTROLLERS = 4;
+/** Phone controllers one pad room can hold: numbers 1..MAX_PHONE_CONTROLLERS. The relay allows 16 so other
+ *  House Tandem games (Tandem Party, up to 8 players) can share it; Tandemonium itself opens only 1..4
+ *  (player 1 + JOIN_PHONE_CONTROLLERS). */
+export const MAX_PHONE_CONTROLLERS = 16;
 
 export const NAV = Object.freeze({
   up: 1, down: 2, left: 4, right: 8, ok: 16, back: 32, recenter: 64, pause: 128,
@@ -175,11 +177,11 @@ export function isValidPadCode(code) {
 /** The role the game connects with. */
 export const HOST_ROLE = 'host';
 
-/** The role phone controller `n` connects with: 'phone-controller-1'..'phone-controller-4'. @param {number} n */
+/** The role phone controller `n` connects with: 'phone-controller-1'..'phone-controller-16'. @param {number} n */
 export const phoneControllerRole = (n) => 'phone-controller-' + n;
 
 /**
- * 'host' | 'phone-controller-1'..'phone-controller-4' | null. Null is a role
+ * 'host' | 'phone-controller-1'..'phone-controller-16' | null. Null is a role
  * this version doesn't know (a page from before a deploy): the relay refuses it.
  */
 export function parsePadRole(role) {
@@ -189,7 +191,7 @@ export function parsePadRole(role) {
 
 /** The number of the phone controller a role names, or 0. */
 export function phoneControllerOfRole(role) {
-  const m = /^phone-controller-([1-9])$/.exec(typeof role === 'string' ? role : '');
+  const m = /^phone-controller-([1-9][0-9]?)$/.exec(typeof role === 'string' ? role : '');
   return m && Number(m[1]) <= MAX_PHONE_CONTROLLERS ? Number(m[1]) : 0;
 }
 

@@ -104,7 +104,7 @@ test('the real date catching up shrinks the warp, then ends it', () => {
 
 test('the card line says which day it is', () => {
   assert.equal(longDayLabel('2026-11-10'), 'Tuesday, November 10');
-  assert.equal(warpLine('2026-11-10', 3), '⏳ Tuesday, November 10 · warped +3');
+  assert.equal(warpLine('2026-11-10', 3), '⏳ Tue, Nov 10 · 3 days ahead');
   assert.equal(shiftDayKey('2026-12-30', 3), '2027-01-02');
 });
 

@@ -337,6 +337,7 @@ Two devices on different networks for the M rows.
 | ED-03 | Demo Daily Ride: shut until the Tutorial and Grandma's are done, then 3 rides a day, no 4th (#641) | A | `smoke:edition`, `smoke:daily-best` |
 | ED-04 | Wishlist and invite buttons fit at 390 px | A | `smoke:ctas` |
 | ED-05 | The real demo build on Steam matches ED-01 to ED-03 | M | — |
+| ED-06 | Demo, from 35 achievements: "what's waiting" comes up once after a ride (six bikes turning, geese in their outfits), and SEE WHAT'S WAITING opens it again | A | `smoke:demo-waiting` |
 
 ## 11. Layout and readability
 

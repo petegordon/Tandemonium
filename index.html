@@ -432,6 +432,17 @@
     font-weight: 800; font-size: 13px; z-index: 10000; cursor: pointer;
   }
   #sling-pull .bar { height: 14px; margin-top: 6px; border-radius: 7px; background: rgba(0,0,0,0.5); overflow: hidden; border: 2px solid rgba(255,255,255,0.7); }
+  /* #931 · co-op: one meter each, Player 1's band on the left */
+  #sling-pull.duo > .bar, #sling-pull.duo > .sling-hint { display: none; }
+  @media not all and (orientation: landscape) and (max-height: 500px) {
+    #sling-pull.duo { top: 162px; width: min(440px, 86vw); font-size: 15px; }   /* clear of the stage strip */
+  }
+  .sling-duo-line { font-size: 16px; font-weight: 700; color: var(--uf-color-accent-2); }
+  #sling-duo[hidden] { display: none; }
+  #sling-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+  #sling-duo .sling-duo-hint { grid-column: 1 / -1; }
+  #sling-duo .sling-duo-side.released .bar { border-color: var(--uf-color-accent-2); opacity: 0.55; }
+  body.sling-mode #partner-pedal-up, body.sling-mode #partner-pedal-down, body.sling-mode #contribution-bar { display: none !important; }
   #sling-pull .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--uf-color-accent-2), #ff5a3c); }
   #sling-garage, #sling-results {
     position: fixed; inset: 0; background: rgba(0,0,0,0.85); display: none;
@@ -1611,25 +1622,35 @@
     margin-top: 1px;
     padding-left: 0;
   }
+  /* Solo and couch co-op: Grandma's | Daily Ride over Slingshot | Daily Launch; the rest take the whole row. */
+  .level-cards.level-cards-pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 360px; align-items: stretch; }
+  .level-cards-pairs > .level-card-tutorial, .level-cards-pairs > .level-card-tourist { grid-column: 1 / -1; }
+  .level-cards-pairs > .level-card-slingshot:not(:has(+ .level-card-daily-launch)):not(:has(+ .level-card-stack-launch)):not(.level-card-daily-launch) { grid-column: 1 / -1; }
+  /* thin lines: icon, name, description side by side */
+  .level-cards-pairs > .level-card-tutorial, .level-cards-pairs > .level-card-tourist { display: flex; align-items: center; gap: 10px; padding-top: 5px; padding-bottom: 5px; }
+  .level-cards-pairs > :is(.level-card-tutorial, .level-card-tourist) .level-card-top { flex: 0 0 auto; margin-bottom: 0; }
+  .level-cards-pairs > :is(.level-card-tutorial, .level-card-tourist) .level-card-desc { flex: 1 1 0; min-width: 0; margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .level-cards-pairs > :is(.level-card-tutorial, .level-card-tourist) .level-card-record:empty { display: none; }
+  .level-cards-pairs > .level-card-tourist .level-card-name-wrap { flex-direction: row; align-items: center; gap: 8px; }
+  .level-cards-pairs > .level-card-stack > .level-card { flex: 1 1 auto; }
+  .level-card-daily-launch { border-color: rgba(255, 210, 63, 0.55); }
+  .level-cards-pairs .level-card { padding: 8px; }
+  .level-cards-pairs .level-card-top { gap: 5px; }
+  .level-cards-pairs .level-card-icon { font-size: 15px; }
   /* C-2 · Daily Ride: a distinct edge so it reads as its own thing, and a
      quiet second line explaining the rule. */
   .level-card[data-level-id="daily"] {
     border-color: rgba(255, 210, 63, 0.55);
   }
-  .level-card-daily-rule {
-    display: block;
-    margin-top: 1px;
-    font-size: 9px;
-    color: rgba(255,255,255,0.32);
-  }
-  /* #611 · time warp: which day the Daily Ride card is on, and the warp row under it. */
-  .level-card-warp-day {
-    display: block;
-    font-size: 12px;
-    font-weight: 700;
-    color: #ffd23f;
-    margin-bottom: 1px;
-  }
+  /* The day, to the right of a daily card's name; under it where the card is narrow. */
+  .level-card-day { margin-left: auto; font-size: 11px; font-weight: 600; color: rgba(255,255,255,0.62); white-space: nowrap; }
+  /* The date bar above both daily cards: a label today, one big yellow way back in a time warp (#611). */
+  .daily-date-bar { grid-column: 1 / -1; min-width: 0; display: flex; }
+  .daily-date-today, .daily-date-back { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: 11px; white-space: nowrap; overflow: hidden; }
+  .daily-date-today[hidden], .daily-date-back[hidden] { display: none; }
+  .daily-date-today { color: rgba(255,255,255,0.62); }
+  .daily-date-today b { color: #fff; }
+  .daily-date-back { flex-wrap: wrap; row-gap: 0; justify-content: space-between; border: 0; border-radius: 10px; background: #ffd23f; color: #1a1a1a; font-family: var(--uf-font-ui); font-weight: 800; cursor: pointer; }
   .level-card-stack {
     display: flex;
     flex-direction: column;
@@ -4695,6 +4716,7 @@
       flex-shrink: 1;
       width: calc(160 * var(--ls));
     }
+    .level-cards.level-cards-pairs { width: calc(240 * var(--ls)); max-width: none; }
     .level-card {
       padding: calc(6 * var(--ls)) calc(12 * var(--ls));
       border-radius: calc(10 * var(--ls));
@@ -4735,12 +4757,10 @@
     .tourist-error { font-size: calc(6 * var(--ls)); min-height: calc(8 * var(--ls)); }
     .tourist-preview { font-size: calc(6.5 * var(--ls)); min-height: calc(16 * var(--ls)); }
     /* #611 · the warp day + row, readable from the couch */
-    .level-card-warp-day { font-size: calc(10 * var(--ls)); }
+    .level-card-day { font-size: calc(9 * var(--ls)); }
     .daily-warp-row { gap: calc(5 * var(--ls)); }
     .level-card-stack { gap: calc(5 * var(--ls)); }
     .daily-warp-btn { font-size: calc(9.5 * var(--ls)); padding: calc(5 * var(--ls)) calc(8 * var(--ls)); border-width: calc(1.2 * var(--ls)); }
-    /* compact: the description may hide, never the warped day */
-    .lobby-compact-3 .level-card[data-level-id="daily"] .level-card-desc:has(.level-card-warp-day) { display: block; }
 
     /* Difficulty selector */
     .difficulty-selector { max-width: none; width: calc(160 * var(--ls)); margin: 0 auto; }
@@ -5228,7 +5248,7 @@ ON</button>
 <!-- Slingshot mode · coins this run and distance to the stage goal. -->
 <div id="sling-hud"></div>
 <!-- Slingshot mode · the pull meter while the riders wind the bands. -->
-<div id="sling-pull"><div class="sling-hint">Pull back &middot; aim &middot; let go</div><div class="bar"><i></i></div><div class="sling-predict"></div></div>
+<div id="sling-pull"><div class="sling-hint">Pull back &middot; aim &middot; let go</div><div id="sling-duo" hidden><div class="sling-duo-hint">Both pull back &middot; let go together</div><div class="sling-duo-side"><span>Player 1</span><div class="bar"><i></i></div></div><div class="sling-duo-side"><span>Player 2</span><div class="bar"><i></i></div></div></div><div class="bar"><i></i></div><div class="sling-predict"></div></div>
 <div id="sling-toast"></div>
 <div id="sling-finger"></div>
 
@@ -6530,6 +6550,7 @@ ON</button>
       <uf-button id="btn-gameover-clip" style="display:none;">&#x1F3AC; SAVE CLIP</uf-button>
       <uf-button id="btn-gameover-garage" style="display:none;">GARAGE &rarr;</uf-button>
       <uf-button class="cta-btn" id="btn-daily-share-gameover" style="display:none;">&#128203; SHARE RESULT</uf-button>
+      <uf-button class="cta-btn" id="btn-waiting-gameover" style="display:none;">&#127873; SEE WHAT'S WAITING</uf-button>
       <uf-button class="cta-btn" id="btn-wishlist-gameover" style="display:none;">&#9829; WISHLIST ON STEAM</uf-button>
       <uf-button class="cta-btn" id="btn-invite-gameover" style="display:none;">&#128692; INVITE A PARTNER TO RIDE</uf-button>
     </div>
@@ -6570,6 +6591,7 @@ ON</button>
       <uf-button id="btn-victory-lobby">END RIDE TOGETHER</uf-button>
       <uf-button id="btn-victory-garage" style="display:none;">GARAGE &rarr;</uf-button>
       <uf-button class="cta-btn" id="btn-daily-share-victory" style="display:none;">&#128203; SHARE RESULT</uf-button>
+      <uf-button class="cta-btn" id="btn-waiting-victory" style="display:none;">&#127873; SEE WHAT'S WAITING</uf-button>
       <uf-button class="cta-btn" id="btn-wishlist-victory" style="display:none;">&#9829; WISHLIST ON STEAM</uf-button>
       <uf-button class="cta-btn" id="btn-invite-victory" style="display:none;">&#128692; INVITE A PARTNER TO RIDE</uf-button>
     </div>

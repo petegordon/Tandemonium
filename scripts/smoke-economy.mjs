@@ -176,9 +176,7 @@ check(went.state === 'lobby' && went.level === 'daily' && went.step !== 'none', 
 
 // 8. Daily Launch (D11b): the day's course, no goal; it pays the wallet and keeps the day's best.
 await setLS('tandemonium_slingshot', { v: 3, best: 300, runs: 2, stage: 2, daily: null });
-await page.evaluate(() => window._game._openSlingGarage());
-await waitState('slingGarage', 20000);
-await clickText('#sling-garage button, #sling-garage uf-button', /DAILY LAUNCH/);
+await page.evaluate(() => { const l = window._game.lobby; l._pendingMode = 'solo'; l._showStep(l.levelStep); l._buildLevelCards(); document.querySelector('#level-cards .level-card-daily-launch').click(); document.getElementById('btn-start-ride').click(); });
 await waitState('slingAim', 60000);
 const tl = await page.evaluate(() => ({ name: window._game.lobby.selectedLevel.name, daily: !!window._game._slingDaily,
   hud: document.querySelector('#sling-hud .sling-togo')?.textContent || '' }));

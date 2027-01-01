@@ -26,7 +26,8 @@
  *   node scripts/sync-steam-achievements.js [appId] [--dry-run] [--icons[=API_A,API_B]] [--no-icons]
  *                                           [--allow-empty] [--keep-open]
  *
- * Default appId: steam_appid.txt. 4510250 = playtest, 4482940 = main game.
+ * Default appId: steam_appid.txt. 4510250 = playtest, 4482940 = main game,
+ * 6043940 = demo (only the achievements the demo awards).
  * Nothing is live until someone presses Publish in Steamworks.
  */
 
@@ -37,6 +38,7 @@ const path = require('path');
 const { renderIcons } = require('./achievement-icons');
 
 const STEAM_ACHIEVEMENT_CAP = 100;
+const DEMO_APP_ID = '6043940';
 const PROFILE_DIR = path.join(os.homedir(), '.tandemonium-steamworks-profile');
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -49,10 +51,12 @@ const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 // ── Read achievements from the definitions module ────────────────
 // #401: all 100 (#500 added look_no_thumbs, sling_500 dropped for Steam's 100 cap). js/achievement-defs.js is ESM, so import it.
-async function parseAchievementsFromCode() {
+async function parseAchievementsFromCode(appId) {
   const { pathToFileURL } = require('url');
   const defs = await import(pathToFileURL(path.join(__dirname, '..', 'js', 'achievement-defs.js')).href);
-  const entries = defs.ACHIEVEMENTS.map(a => ({
+  // The demo's app holds only what the demo awards (js/edition.js · DEMO_ACHIEVEMENTS).
+  const list = String(appId) === DEMO_APP_ID ? defs.ACHIEVEMENTS.filter(a => a.demo) : defs.ACHIEVEMENTS;
+  const entries = list.map(a => ({
     id: a.id,
     apiName: a.id.toUpperCase(),
     displayName: a.name,
@@ -457,7 +461,7 @@ async function main() {
 
   console.log('=== Steam Achievement Sync (Bulk Import/Export) ===');
   console.log(`App ID: ${appId}${dryRun ? '   DRY RUN — nothing is uploaded' : ''}`);
-  const code = await parseAchievementsFromCode();
+  const code = await parseAchievementsFromCode(appId);
   console.log(`${code.length} achievements in code.\n`);
 
   const browser = await puppeteer.launch({

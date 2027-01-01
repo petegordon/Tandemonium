@@ -25,6 +25,8 @@ import {
 export { ACHIEVEMENTS, SECTIONS };
 
 const STORAGE_KEY = 'tandemonium_achievements';
+/** Full-game achievements earned in the demo: kept out of the list above until the full game takes them over. */
+const SAVED_KEY = 'tandemonium_achievements_saved';
 const STATS_KEY = 'tandemonium_achievement_stats';
 /** housetandem-web #37 · how much of each counter the account already has (js/account-stats.js). */
 const STATS_BASE_KEY = 'tandemonium_achievement_stats_base';
@@ -56,6 +58,7 @@ export class AchievementManager {
     // Injected identity ({ getToken() }) — lets achievements push to the
     // backend without knowing about auth. Set via setIdentity(). (#318 Step 4)
     this._identity = null;
+    this._saved = new Map();     // id → record, see SAVED_KEY
     this._load();
     this._loadStats();
     this._base = this._loadBase();
@@ -72,7 +75,7 @@ export class AchievementManager {
     }
     return this._demo;
   }
-  set demo(v) { this._demo = !!v; }
+  set demo(v) { this._demo = !!v; if (!v) this._claimSaved(); }
 
   /** #666 · is this side riding in a full-game host's room on the demo? */
   get guestPass() {
@@ -115,7 +118,7 @@ export class AchievementManager {
    * inverted so identity doesn't know achievements exist. (#318 Step 4)
    */
   async syncToServer() {
-    const ids = this.getEarnedIds();
+    const ids = [...this.getEarnedIds(), ...this._saved.keys()];   // the account keeps the saved ones too
     const token = this._identity && this._identity.getToken && this._identity.getToken();
     if (!token || !ids || ids.length === 0) return null;
     try {
@@ -143,7 +146,30 @@ export class AchievementManager {
         if (changed) this._save();
       }
     } catch (e) {}
+    try {
+      for (const a of JSON.parse(localStorage.getItem(SAVED_KEY) || '[]')) {
+        if (a && a.id && !this._earned.has(a.id)) this._saved.set(a.id, a);
+      }
+    } catch (e) {}
+    if (!this.demo) this._claimSaved();
   }
+
+  _saveSaved() {
+    try { localStorage.setItem(SAVED_KEY, JSON.stringify([...this._saved.values()])); } catch (e) {}
+  }
+
+  /** The full game: what the demo saved is earned. The welcome screen counts it (js/bike-unlocks.js). */
+  _claimSaved() {
+    if (!this._saved || this._saved.size === 0) return;
+    for (const [id, a] of this._saved) if (!this._earned.has(id)) this._earned.set(id, a);
+    this._saved.clear();
+    this._save();
+    try { localStorage.removeItem(SAVED_KEY); } catch (e) {}
+  }
+
+  /** Full-game achievements this demo has saved for the full game. */
+  savedCount() { return this._saved.size; }
+  savedIds() { return [...this._saved.keys()]; }
 
   _save() {
     try {
@@ -257,7 +283,7 @@ export class AchievementManager {
       this._saveBase();
       try { localStorage.setItem(STATS_KEY, JSON.stringify(this._stats)); } catch (e) {}
       const newlyEarned = this._evaluate({}, { quiet: true });
-      if (newlyEarned.length) this.syncToServer();
+      if (newlyEarned.length || this._savedUnsent) { this._savedUnsent = false; this.syncToServer(); }
       return { ok: true, newlyEarned };
     })();
     try {
@@ -321,6 +347,7 @@ export class AchievementManager {
   /** Re-read earned achievements and stats from localStorage (e.g. after a ride). */
   reload() {
     this._earned = new Map();
+    this._saved = new Map();
     this._load();
     this._loadStats();
   }
@@ -369,6 +396,7 @@ export class AchievementManager {
     const newlyEarned = [];
     const demo = this.demo;
     const guestPass = demo && this.guestPass;   // #666: once per check, not per achievement
+    let savedNew = false;
     // Best-so-far values (top speed, longest steady stretch, …): kept for the lobby's progress (Pete 2026-11-07).
     // Saved when a whole unit improves or at a finish, not every frame.
     const folded = foldBests(this._stats, state, new Set(this._earned.keys()));
@@ -380,10 +408,13 @@ export class AchievementManager {
     }
     for (const ach of ACHIEVEMENTS) {
       if (this._earned.has(ach.id)) continue;
-      if (demo && !ach.demo && !guestPass) continue;   // #666: a full host's room opens them (held)
+      const shut = demo && !ach.demo && !guestPass;   // #666: a full host's room opens them (held)
+      if (shut && this._saved.has(ach.id)) continue;
       try {
         if (ach.condition(state, this._stats)) {
           const record = { id: ach.id, name: ach.name, icon: ach.icon, earnedAt: Date.now() };
+          if (shut) { this._saved.set(ach.id, record); savedNew = true; continue; }   // no toast: the full game's surprise
+          savedNew = this._saved.delete(ach.id) || savedNew;
           this._earned.set(ach.id, record);
           if (!quiet) this._newThisSession.push(record);
           newlyEarned.push(record);
@@ -391,6 +422,7 @@ export class AchievementManager {
       } catch (e) {}
     }
 
+    if (savedNew) { this._saveSaved(); this._savedUnsent = true; }
     if (newlyEarned.length > 0) {
       this._save();
       // Mirror newly earned achievements to Steam (#666: never a held one to the demo's app)
@@ -607,7 +639,7 @@ export class AchievementManager {
 
   /**
    * Push all earned achievements to Steam profile (catches web/mobile unlocks).
-   * #666: the demo pushes only its own 20; the full game pushes everything,
+   * #666: the demo pushes only its own 25; the full game pushes everything,
    * which is how a guest's held achievements reach Steam once they buy.
    */
   async syncToSteam() {
@@ -625,17 +657,20 @@ export class AchievementManager {
   mergeFromServer(serverAchievements) {
     if (!Array.isArray(serverAchievements)) return;
     for (const sa of serverAchievements) {
-      if (!this._earned.has(sa.id)) {
-        this._earned.set(sa.id, sa);
-      }
+      if (this._earned.has(sa.id)) continue;
+      // The demo can't tell a friend's room from its own saved ones here: keep both quiet, the full game shows them.
+      if (this.isHeld(sa.id)) this._saved.set(sa.id, sa);
+      else this._earned.set(sa.id, sa);
     }
     this._save();
+    if (this._saved.size) this._saveSaved();
   }
 
   clear() {
     this._earned.clear();
+    this._saved.clear();
     this._newThisSession = [];
-    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(SAVED_KEY); } catch (e) {}
   }
 }
 

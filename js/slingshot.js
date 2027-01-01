@@ -204,9 +204,9 @@ export function stageBonus(stage) {
  * First guesses (Pete, 2026-10-04), pending playtest.
  */
 export const STAGE_GATES = {
-  4: { level: 'grandma', medal: 'bronze', label: "Win a 🥉 bronze on Grandma's" },
+  4: { level: 'grandma', medal: 'bronze', label: "Win a 🥉 bronze on Grandma's Ride" },
   6: { daily: true, level: 'daily', label: 'Finish a Daily Ride' },
-  7: { level: 'grandma', medal: 'gold', label: "Win a 🥇 gold on Grandma's" },
+  7: { level: 'grandma', medal: 'gold', label: "Win a 🥇 gold on Grandma's Ride" },
 };
 
 const MEDAL_RANK = { bronze: 1, silver: 2, gold: 3 };
@@ -424,6 +424,21 @@ export function scoreRun(run, save, coinMult = slingStats(save.lv).coinMult) {
 export const DAILY_LAUNCH_SALT = 101;          // private to this mode: not in daily-seed's SALT table
 export const DAILY_LAUNCH_LENGTH = 1150;       // past every stage goal, inside one 1200 m lap
 const DAILY_LAUNCH_LAYOUT_STAGE = 7;           // pot of gold on, like a late stage
+
+/**
+ * Pete, 2026-12-31: everyone flies the Daily Launch with the same slingshot, so
+ * a medal means a good launch and not a full garage. Mid-strength: clip a hay
+ * bale and it rolls ~410 m, an ordinary line ~800 m, near-perfect ~1,100 m.
+ */
+export const DAILY_LAUNCH_LV = Object.freeze({ sling: 5, wheels: 5 });
+/** Medal distances, metres. First guesses from simulation, to tune by play. */
+export const DAILY_LAUNCH_MEDALS = Object.freeze({ bronze: 400, silver: 650, gold: 900 });
+
+/** @returns {'gold'|'silver'|'bronze'|null} */
+export function launchMedal(distance) {
+  const M = DAILY_LAUNCH_MEDALS;
+  return distance >= M.gold ? 'gold' : distance >= M.silver ? 'silver' : distance >= M.bronze ? 'bronze' : null;
+}
 
 export function dailyLaunchSeed(key) {
   return deriveSeed(seedFromKey(key), DAILY_LAUNCH_SALT);

@@ -15,6 +15,10 @@ export class HouseTandemGames extends WorkerEntrypoint {
   resolveDiscord(profile) { return houseTandemGames.resolveDiscord(this.env, profile); }
   /** A House Tandem session token from a website sign-in. → { userId, name, avatar } | null */
   verifySession(token) { return houseTandemGames.verifySession(this.env, token); }
+  /** The account a sign-in is on now. → { userId, name, logins, version } | null */
+  accountOfLogin(loginId) { return houseTandemGames.accountOfLogin(this.env, loginId); }
+  /** Which of these sign-ins no longer exist. */
+  goneLogins(loginIds) { return houseTandemGames.goneLogins(this.env, loginIds); }
   /** → { earned: string[], stats } */
   gameProfile(userId, game) { return houseTandemGames.gameProfile(this.env, userId, game); }
   /** → { newlyEarned: string[] } */
