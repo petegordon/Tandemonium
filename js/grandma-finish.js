@@ -89,6 +89,30 @@ export function houseGap(along, lateral) {
 }
 
 /**
+ * #907 · how far to move a bike so that it stands outside the house: {along, lateral}, or null when it is
+ * clear. `points` are places along the bike (along, lateral), `r` its half width.
+ * @param {{along: number, lateral: number}[]} points @param {number} r
+ */
+export function housePushOut(points, r) {
+  let da = 0, dl = 0;
+  for (let i = 0; i < 6; i++) {
+    let worst = null, gap = r - 1e-3;
+    for (const p of points) {
+      const g = houseGap(p.along + da, p.lateral + dl);
+      if (g < gap) { gap = g; worst = p; }
+    }
+    if (!worst) break;
+    // straight out of the nearest wall: the direction in which the gap grows
+    const a = worst.along + da, l = worst.lateral + dl, e = 0.02;
+    let ga = houseGap(a + e, l) - houseGap(a - e, l), gl = houseGap(a, l + e) - houseGap(a, l - e);
+    const len = Math.hypot(ga, gl);
+    if (len < 1e-6) { ga = 0; gl = -1; } else { ga /= len; gl /= len; }   // dead centre: toward the road
+    da += ga * (r - gap); dl += gl * (r - gap);
+  }
+  return da || dl ? { along: da, lateral: dl } : null;
+}
+
+/**
  * #517 · her lateral `along` units from the finish on the walk: the straight
  * drift from where she stood to where she stops, pulled in toward the road
  * (never past WALK.minLateral, the verge) wherever that would bring her within

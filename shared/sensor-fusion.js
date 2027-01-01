@@ -335,6 +335,24 @@ export class SensorFusion {
   }
 
   /**
+   * Motion is back after a gap (a frozen or silent sensor): the controller may be held quite differently
+   * now, and the gravity correction would take seconds to get there, reading as a lean nobody is making.
+   * Down is taken from the accelerometer at once. The roll zero, the heading and the bias are kept. Does
+   * nothing while the hand's own acceleration is in the reading.
+   */
+  resumeFrom(rawAx, rawAy, rawAz, accelScale) {
+    const len = Math.hypot(rawAx, rawAy, rawAz);
+    const g = len * (accelScale || (1.0 / 8192.0));
+    this.rollZero.resetWindow();
+    this._rzAccelInit = false;
+    this._stillnessWindow.samples.length = 0;
+    this._stillnessWindow.stillSince = 0;
+    this._restDuration = 0;
+    if (g < 0.8 || g > 1.2) return;
+    this._gravityVec.set(-rawAx / len, -rawAy / len, -rawAz / len);
+  }
+
+  /**
    * Soft recenter: zero the *displayed* heading without disturbing the raw
    * integrated orientation, the fusion state, or the gravity-anchored
    * pitch/roll. Only yaw (heading about world-up) is offset out, so

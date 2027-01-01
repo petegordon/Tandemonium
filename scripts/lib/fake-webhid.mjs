@@ -106,6 +106,14 @@ function browserFakeHid(specs) {
     const r = rec.reports[rec.i++ % rec.reports.length];
     const u8 = r.bytes.slice();
     for (const o of rec.overrides.values()) if (o.offset < u8.length) u8[o.offset] |= o.mask;
+    // Steam Controller only (its IMU is bytes 29-44): held at a roll, and frozen the way Steam leaves it.
+    if (rec.roll != null) {
+      const put = (o, v) => { const x = Math.round(v + (Math.random() - 0.5) * 12) & 0xffff; u8[o] = x & 0xff; u8[o + 1] = x >> 8; };
+      const r = rec.roll * Math.PI / 180;
+      put(33, 16384 * Math.sin(r)); put(35, 0); put(37, 16384 * Math.cos(r)); put(39, 0); put(41, 0); put(43, 0);
+    }
+    if (rec.frozenImu) u8.set(rec.frozenImu, 29);
+    rec.lastImu = u8.slice(29, 45);
     return { reportId: r.reportId, data: new DataView(u8.buffer) };
   };
   function startStream(rec) {
@@ -175,6 +183,10 @@ function browserFakeHid(specs) {
     },
     /** The device stays connected but stops reporting (a Steam Controller body switched off on its Puck). */
     silence(key, on) { const r = recs.get(key); if (!r) return false; r.silent = !!on; return true; },
+    /** Steam Controller: hold it at this roll (degrees), with a real sensor's noise. null = the recording's own. */
+    roll(key, deg) { const r = recs.get(key); if (!r) return false; r.roll = deg; return true; },
+    /** Steam Controller: reports and buttons go on, the motion in them stops changing (#822). */
+    freezeMotion(key, on) { const r = recs.get(key); if (!r) return false; r.frozenImu = on ? r.lastImu : null; return true; },
     press(key, offset, mask, ms = 200) {
       if (!window.__fakeHid.hold(key, offset, mask, true)) return false;
       setTimeout(() => window.__fakeHid.hold(key, offset, mask, false), ms);
@@ -201,6 +213,8 @@ export function fakeHid(page) {
     hold: (key, bit, on) => call('hold', key, bit.offset, bit.mask, on),
     press: (key, bit, ms = 200) => call('press', key, bit.offset, bit.mask, ms),
     silence: (key, on) => call('silence', key, on),
+    roll: (key, deg) => call('roll', key, deg),
+    freezeMotion: (key, on) => call('freezeMotion', key, on),
     stats: (key) => call('stats', key),
     keys: () => call('keys'),
   };
