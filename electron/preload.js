@@ -71,6 +71,10 @@ contextBridge.exposeInMainWorld('steam', {
   input: {
     isAvailable: () => ipcRenderer.invoke('steam:input:isAvailable'),
     getXInputMap: () => _steamXInputMap,
+    // The Steam Input check (js/steam-input-notice.js): what Steam said at launch, and
+    // Steam's controller settings for this game (where the player turns Steam Input off).
+    getLaunch: () => ipcRenderer.invoke('steam:input:launch'),
+    openSettings: () => ipcRenderer.invoke('steam:input:openSettings'),
     getFullDiag: () => ipcRenderer.invoke('steam:input:fullDiag'),
     // #617 · Steam Controller haptics, by a Steam Input handle from getXInputMap().
     // strong / weak 0..1; main stops the vibration after ms.

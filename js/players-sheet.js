@@ -124,6 +124,7 @@ export class PlayersSheet {
     if (act === 'signin' && acc) Promise.resolve(acc.signIn(n)).catch(() => {}).then(() => this.open && this.sync());
     else if (act === 'cancel' && acc) acc.cancel(n);
     else if (act === 'signout') this.lobby.signOutSeat(n);
+    else if (act === 'steamfix') { this.sheet.close(); setTimeout(() => this.lobby.showSteamInputHelp(), 0); }
     else if (act === 'buzz' && p) {
       const look = playerLooks.get(n);
       const r = findMe(this.lobby.controllerManager, n, look.led, p.type === 'gamepad' ? p.input : null);
@@ -190,6 +191,7 @@ export class PlayersSheet {
       feel: s ? Math.round(s.feel * 100) : null,
       prompts: s ? s.prompts : null,
       note: note && note.until > Date.now() ? note.text : '',
+      steamHeld: kind === 'pad' && !!lobby.seatHeldBySteam && lobby.seatHeldBySteam(n),
     };
   }
 
@@ -279,6 +281,7 @@ export class PlayersSheet {
       ${accPanel}
       <div class="pl-pad">${pad}</div>
       ${v.note ? `<p class="pl-note">${esc(v.note)}</p>` : ''}
+      ${v.steamHeld ? `<p class="pl-steam-held"><span>Steam Input has this controller: no tilt steering.</span><uf-button size="sm" data-act="steamfix" ${fid('steamfix')}>How to fix</uf-button></p>` : ''}
       ${settings}
     </section>`;
   }
