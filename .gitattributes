@@ -8,3 +8,6 @@ shared/*.js text eol=lf
 shared/drivers/** text eol=lf
 shared/CONTROLLER_CORE_VERSION.json text eol=lf
 shared/visualizer/src/** text eol=lf
+# Shell scripts run on a Mac: LF, or bash refuses them.
+scripts/mac-build.sh text eol=lf
+scripts/make-icns.sh text eol=lf
