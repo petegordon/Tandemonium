@@ -10,10 +10,10 @@ const POOL_SIZE = 30;
 const SKULLS = 6;
 const SKULL_TRAIL = 3;
 const SPIRITS = SKULLS * SKULL_TRAIL;
-const HIT_RADIUS = 0.75;
 const VISIBLE_AHEAD = 200;
 const VISIBLE_BEHIND = 40;
 
+import { coneHit } from './cone-hit.js';
 // Seeded PRNG for deterministic placement
 import { itemSeed, SALT } from './daily-seed.js';
 
@@ -314,17 +314,15 @@ export class ObstacleManager {
    * (see knockOut). Every existing call site uses this in a boolean test, and
    * an item object is truthy, so that behaviour is unchanged.
    *
+   * #918 · any part of the bike, wheel to wheel, counts (js/cone-hit.js).
+   * @param {{position: {x: number, z: number}, heading: number, contactLength?: number}} bike
    * @returns {object|null} the struck item, or null
    */
-  checkCollision(bikePosition) {
+  checkCollision(bike) {
     for (const item of this._items) {
       if (item._hidden) continue;
       if (item._worldX === undefined) continue; // not yet positioned
-      const dx = bikePosition.x - item._worldX;
-      const dz = bikePosition.z - item._worldZ;
-      if (dx * dx + dz * dz < HIT_RADIUS * HIT_RADIUS) {
-        return item;
-      }
+      if (coneHit(bike, item._worldX, item._worldZ)) return item;
     }
     return null;
   }

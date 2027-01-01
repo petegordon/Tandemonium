@@ -226,3 +226,39 @@ test('pool: a failed hand-off makes the phone a controller again (#563)', () => 
   assert.equal(a.handedOff, false);
   assert.deepEqual(p.presentableEntries().map((e) => e.n), [2]);
 });
+
+// #916 · the phone joined, the QR closed, the phone dropped: the next QR must take it back.
+test('pool (#916): a phone that dropped while no QR was up gets its number back on the next QR', async () => {
+  const { p } = pool();
+  const reoffers = [];
+  p.setOffering(true, { last: 2 });
+  await flush();
+  const e = p.entries.get(2);
+  e.host.reoffer = (o) => { reoffers.push(o); return Promise.resolve(); };
+  e.host.connect();
+  p.setOffering(false);
+  e.host.drop();
+  assert.equal(p.pending, null);
+  p.setOffering(true, { last: 2 });
+  await flush();
+  assert.deepEqual(reoffers, [{ keepPhone: true }], 'offered again, and the old phone can still come back by itself');
+  assert.equal(p.pending, e, 'its number is free again');
+  assert.ok(p.joinLink(), 'the QR has a code');
+  e.host.connect();
+  assert.deepEqual(p.presentableEntries(), [e], 'the phone is a controller again');
+});
+
+test('pool (#916): a seated phone that dropped, and one that is here, keep their numbers', async () => {
+  const { p } = pool();
+  const reoffers = [];
+  p.setOffering(true);
+  await flush();
+  for (const n of [2, 3]) { const e = p.entries.get(n); e.host.reoffer = () => { reoffers.push(n); return Promise.resolve(); }; e.host.connect(); }
+  p.entries.get(2).attach('Player 2');
+  p.setOffering(false);
+  p.entries.get(2).host.drop();
+  p.setOffering(true);
+  await flush();
+  assert.deepEqual(reoffers, []);
+  assert.equal(p.pending.n, 4);
+});

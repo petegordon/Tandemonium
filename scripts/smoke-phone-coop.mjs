@@ -211,7 +211,39 @@ try {
   check(shared === false, 'MC-15: the phone does not pedal Player 1', shared);
   check(JSON.stringify(await places()) === JSON.stringify(['P1:gamepad']), 'MC-15: the pad is still Player 1', await places());
   await clickId(game, 'btn-ppool-done');
+
+  // ── MC-20 (#916): the QR screen was left, then the phone dropped: the next QR takes it back ──
+  console.log('MC-20 phone back after the QR screen closed');
+  const entry2 = () => game.evaluate(() => { const e = window.__phonePool.pool.entries.get(2); return { entries: [...window.__phonePool.pool.entries.keys()].join(), present: !!e?.present, kind: e?.controller?.kind || null }; });
+  const nextQr = () => game.waitForFunction(() => {
+    const l = window.__phonePool.pool.joinLink();
+    return l && document.getElementById('ppool-qr').dataset.link === l ? l : null;
+  }, { timeout: 20000 }).then((x) => x.jsonValue()).catch(() => null);
+  const isBack = () => game.waitForFunction(() => !!window.__phonePool.pool.entries.get(2)?.present, { timeout: 20000 }).then(() => true).catch(() => false);
+  const isGone = () => game.waitForFunction(() => !window.__phonePool.pool.entries.get(2)?.present, { timeout: 20000 }).then(() => true).catch(() => false);
   await phone2.close();
+  await isGone();
+  await clickId(game, 'btn-mode-phone');
+  const link2 = await nextQr();
+  check(!!link2, 'MC-20: the QR screen shows a code again (it used to say "Phone connected" with no code)', { link2, status: await game.evaluate(() => document.getElementById('ppool-status').textContent) });
+  const phone3 = link2 ? await openPhone(link2) : null;
+  check(!!phone3 && await isBack(), 'MC-20: scanning it connects the phone again, as the same Phone 2', await entry2());
+  await clickId(game, 'btn-ppool-done');
+  if (phone3) {
+    // ...and a phone that only slept or reloaded comes back by itself, with the QR screen open.
+    await phone3.evaluate(() => { const p = window.__pad; p.__code = p.ws; p.ws.onclose = null; p.ws.close(); p.ws = null; });
+    await isGone();
+    await clickId(game, 'btn-mode-phone');
+    check(!!(await nextQr()), 'MC-20: the QR is up while the phone sleeps');
+    await phone3.reload({ waitUntil: 'domcontentloaded' });
+    await phone3.click('#btn-connect');
+    check(await isBack(), 'MC-20: the phone page reloaded: it comes back by itself, without a scan', await entry2());
+    await sleep(1500);
+    const e = await entry2();
+    check(e.present && e.entries === '2', 'MC-20: and it stays', e);
+    await clickId(game, 'btn-ppool-done');
+    await phone3.close();
+  }
 
   // ── MC-15c (#909): Player 1's phone away 10 s → a phone or a controller ──
   /** A fresh game page with Player 1's phone paired (and, with `p2Pad`, a pad that pressed into P2). */

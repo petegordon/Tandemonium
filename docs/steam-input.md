@@ -77,7 +77,9 @@ candidates and handle pinning in the lobby) was deleted in #581.
    layout had gyro off and only Pete's personal layout worked. Layouts apply on
    the next launch and are per appid, not per depot branch.
 2. **Per-type Steam Input defaults** (Steamworks → Application → Steam Input):
-   PlayStation and Switch support **off** by default so those pads stay on
+   PlayStation, Switch and Any Future Devices **unticked** under "Opt Controllers into Steam
+   Input" (the playtest had all three ticked until 2027-01-01, so Steam took every DualSense and
+   its gyro was lost) so those pads stay on
    WebHID and keep our gyro. Xbox either way (no gyro); off means fewer virtual
    twins to dedupe.
 3. Players can still override per game. A DualSense with PlayStation support
