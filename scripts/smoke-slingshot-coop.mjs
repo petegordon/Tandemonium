@@ -66,7 +66,7 @@ check(s.state === 'slingAim' && !s.duo, 'SC-02: one player letting go alone does
 const bands = () => page.evaluate(() => {
   const g = window._game, r = g._slingRig, right = r._ridersRight, c = r._center;
   const across = (v) => (v.x - c.x) * right.x + (v.z - c.z) * right.z, back = (v) => -((v.x - c.x) * r._fwd.x + (v.z - c.z) * r._fwd.z);
-  return { red: r.bands.some((b) => b.visible), grips: r.duo.map((b) => ({ across: +(across(b.at) - b.off).toFixed(2), back: +back(b.at).toFixed(2), color: b.mat.color.getHexString(), halves: b.halves.length })),
+  return { red: r.bands.some((b) => b.visible) || r.pouch.visible, grips: r.duo.map((b) => ({ across: +(across(b.at) - b.off).toFixed(2), back: +back(b.at).toFixed(2), color: b.mat.color.getHexString(), halves: b.halves.length })),
     bike: +across(g.bike.position).toFixed(2), state: g.state, side: g._slingRun.side, pull: g._slingRun.pull, hint: document.querySelector('.sling-duo-hint').textContent,
     set: [...document.querySelectorAll('.sling-duo-side')].map((x) => x.classList.contains('released')), timer: document.querySelector('.sling-duo-timer').classList.contains('on') };
 });

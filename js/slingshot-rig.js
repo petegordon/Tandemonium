@@ -91,7 +91,9 @@ export class SlingshotRig {
 
     this._pouchRest = this._center.clone().add(new THREE.Vector3(0, BAND_Y, 0));
     this.duo = duoColors ? duoColors.map((c, i) => this._makeDuoBand(c, i, bandGeo)) : null;
-    if (this.duo) for (const m of this.bands) m.visible = false;   // the players' own bands stand in for the red one
+    // The players' own bands stand in for the red one, and their cords hold the bike by its rear wheel: no
+    // pouch (drawn back between two cords, the leather read as a brown box; Pete, 2027-01-01).
+    if (this.duo) for (const m of [...this.bands, this.pouch]) m.visible = false;
     this._setPouch(this._pouchRest);
     if (this.duo) this.holdDuo([{ pull: 0, side: 0 }, { pull: 0, side: 0 }]);
 
@@ -146,7 +148,7 @@ export class SlingshotRig {
 
   /**
    * #937 · one player's band: fork to handle to fork, a handle (a ball) where they hold it, and a cord from
-   * the handle to the pouch, so the pouch reads as held between the two.
+   * the handle to the bike's rear wheel, which hangs between the two.
    */
   _makeDuoBand(color, i, bandGeo) {
     const mat = this._mat(new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.25 }));
