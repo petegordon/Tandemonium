@@ -119,7 +119,7 @@ export class BalanceController {
       visualLean = Math.max(-1, Math.min(1, autoLean * assistWeight + visualLean * (1 - assistWeight)));
     }
 
-    return { leanInput, visualLean, gyroActive: this.input.gyroConnected };
+    return { leanInput, visualLean, gyroActive: this.input.gyroConnected && !this.input.motionFrozen };   // #822
   }
 
   getSteerSource() {

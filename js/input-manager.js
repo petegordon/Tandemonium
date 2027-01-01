@@ -461,6 +461,8 @@ export class InputManager {
     const slot = this._slot;
     return !!(slot && slot.fusion) && !!slot.hidDevice && slot.hidActiveSince > 0;
   }
+  /** #822 · the controller still reports, but its motion has stopped changing (Steam took the sensor over). */
+  get motionFrozen() { return !!(this._slot && this._slot.motionFrozen) && this.gyroConnected; }
   get gyroDevice() { return this._slot?.hidDevice ?? null; }
   get _gpName() { return this._slot?.controllerLabel ?? ''; }
   get _syntheticGamepad() { return this._slot?.synthetic ?? null; }
@@ -1150,6 +1152,9 @@ export class InputManager {
       // #499: Stick steering Off never zeroes Steam's gyro, which a Steam-only
       // Steam Controller delivers on this stick.
       this.gamepadLean = (this.suppressGamepadLean && !this.stickIsSteamGyro) ? 0 : stickResponse(rawX);
+      // #822: with the motion frozen, Steam has it, and its layout gives it back on the left stick of the
+      // controller's own XInput twin. That (or the player's thumb) steers until the motion returns.
+      if (this.motionFrozen) this.gamepadLean = stickResponse(this._steamTwinStick(rawX));
 
       // Pedal buttons: LB/RB (buttons[4]/[5]) or LT/RT (buttons[6]/[7])
       const THRESHOLD = 0.5;
@@ -1179,6 +1184,10 @@ export class InputManager {
     // rate-independent EMA smoothing so cadence doesn't affect feel.
     const fusion = this._slot?.fusion;
     if (!fusion) { this._wasFusionCalibrating = false; return; }
+    // #822 · frozen motion: the last lean is stale. It used to hold, so the bike kept turning that way;
+    // now it eases to level while the stick above takes over.
+    if (this.motionFrozen) { this._easeFrozenLean(); return; }
+    this._frozenPollAt = 0;
     if (fusion.calibrating) { this._wasFusionCalibrating = true; return; }
     // Auto-arm motion pipeline ONCE when calibration transitions from
     // active → done (matching the old `_finishGyroCalibration` edge).
@@ -1193,6 +1202,26 @@ export class InputManager {
     if (!this.motionEnabled) return;
 
     this._projectFusionToLean(fusion, 'hid');
+  }
+
+  /** #822 · the left stick of this Steam Controller's XInput twin, or its own if that is pushed further. */
+  _steamTwinStick(ownX) {
+    const target = this.steamRumbleTarget();
+    if (!target || target.padIndex == null || !navigator.getGamepads) return ownX;
+    const twin = navigator.getGamepads()[target.padIndex];
+    const x = (twin && twin.axes && twin.axes[0]) || 0;
+    return Math.abs(x) > Math.abs(ownX) ? x : ownX;
+  }
+
+  /** #822 · bring a stale lean back to level over about a quarter of a second. */
+  _easeFrozenLean() {
+    const now = performance.now();
+    const k = Math.pow(0.5, (now - (this._frozenPollAt || now)) / 60);
+    this._frozenPollAt = now;
+    this._smoothedLean *= k;
+    this._prevLeanRaw *= k;
+    this.motionLean *= k;
+    this.motionLeanVisual *= k;
   }
 
   /**
@@ -1337,7 +1366,7 @@ export class InputManager {
   }
 
   getGamepadLean() {
-    if (this.suppressGamepadLean && !this.stickIsSteamGyro) return 0;
+    if (this.suppressGamepadLean && !this.stickIsSteamGyro && !this.motionFrozen) return 0;
     return this.gamepadConnected ? this.gamepadLean : 0;
   }
 
