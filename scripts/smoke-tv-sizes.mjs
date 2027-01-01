@@ -70,12 +70,12 @@ const coach = await page.evaluate(() => {
   return {
     prompt: fs('#tutorial-prompt-text'), promptOnScreen: r('#tutorial-prompt-text').right <= innerWidth && r('#tutorial-prompt-text').left >= 0,
     dot: r('.tutorial-dot').width, collectText: fs('#coaching-collect-indicator .collect-text'), collectIcon: fs('#coaching-collect-indicator .collect-icon'),
-    arrow: r('#coaching-dodge-arrow svg').width,
+    arrow: fs('#coaching-dodge-arrow'), left: fs('#progress-left'),
   };
 });
 check(coach.prompt >= K.x2 - 0.5 && coach.promptOnScreen, 'TV-01 the tutorial instruction is at --uf-size-2xl and fits on screen', { ...coach, K });
 check(coach.collectText >= K.lg - 0.5 && coach.collectIcon >= K.x2 * 2, 'TV-01 the COLLECT marker (text and gift icon) is TV-sized', coach);
-check(coach.dot >= K.md * 0.6 && coach.arrow >= K.x2 * 3.5, 'TV-01 the phase dots and dodge arrow are TV-sized', coach);
+check(coach.dot >= K.md * 0.6 && coach.arrow >= K.x2 - 0.5 && coach.left >= K.lg - 0.5, 'TV-01 the phase dots, the dodge words and the road left are TV-sized', coach);
 await h.shot(page, '1-coaching');
 await page.evaluate(() => {
   for (const id of ['tutorial-prompt', 'coaching-collect-indicator', 'coaching-dodge-arrow']) document.getElementById(id).classList.remove('visible');

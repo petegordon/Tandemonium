@@ -168,6 +168,17 @@ jobs:
           tar -C builds/macos -xzf macos-artifact/tandemonium-macos.tgz
           ls builds/macos
 
+      # The official Steam Controller layout (gyro on the left stick), as in build-demo.yml: a layout
+      # and no actions, so Steam keeps giving the game an ordinary gamepad (docs/steam-input.md).
+      # It takes effect once Steamworks > Steam Input names steam_input/steam_input_manifest.vdf.
+      - name: Add the Steam Input layout
+        run: |
+          for d in builds/windows builds/macos; do
+            [ -d "$d" ] || continue
+            mkdir -p "$d/steam_input"
+            cp steam/demo_input/*.vdf "$d/steam_input/"
+          done
+
       # steamcmd runs natively on the runner. game-ci/steam-deploy's Docker
       # container started failing on 2026-10-23 before login ("Steamcmd needs to
       # be online to update"), so the upload is done by hand with the same

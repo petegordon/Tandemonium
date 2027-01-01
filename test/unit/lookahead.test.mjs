@@ -9,11 +9,11 @@ import {
 const obstacle = (d, lat = 0) => ({ absoluteD: d, lateralOffset: lat });
 
 test('lanes split the road into left, centre and right', () => {
-  assert.equal(laneOf(-2), 0);
+  assert.equal(laneOf(-2), 2, 'a negative offset is on the rider\'s right (js/road-side.js)');
   assert.equal(laneOf(0), 1);
-  assert.equal(laneOf(2), 2);
+  assert.equal(laneOf(2), 0);
   assert.equal(laneOf(-LANE_EDGE), 1, 'the boundary belongs to the centre');
-  assert.equal(laneOf(LANE_EDGE + 0.01), 2);
+  assert.equal(laneOf(LANE_EDGE + 0.01), 0);
 });
 
 test('only items in the window past the captain appear', () => {
@@ -44,7 +44,7 @@ test('every kind of thing on the road is reported, with its lane', () => {
     geese: [{ absoluteD: 130, lateralOffset: 2 }]
   }, 100);
   assert.deepEqual(strip.map(s => [s.kind, s.lane]),
-    [['obstacle', 0], ['present', 1], ['goose', 2]]);
+    [['obstacle', 2], ['present', 1], ['goose', 0]]);
 });
 
 test('collected presents and scattered geese are not called out', () => {
