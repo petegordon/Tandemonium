@@ -87,6 +87,7 @@ import { World } from './world.js';
 // asks for it, and a failure to load degrades to the normal world with a
 // message rather than a blank screen.
 import { isTouristMode, getMapsApiKey, resolveTouristOrigin, resolveOriginAt, originFromAnchor, TOURIST_TUNE, TOURIST_MAX_RADIUS_M } from './tourist-config.js';
+import { onRidersRight } from './road-side.js';
 import { formatDistance, skipLabel, headingForBearing, interpolate, bearing as bearingBetween, CAP_HALF_M, rideLevelM, shortPlace } from './tourist-route.js';
 import { TouristOdometer, OPEN_WORLD_PAY_CAP_M } from './tourist-odometer.js';
 import { EVT_TOURIST_SKIP } from './config.js';
@@ -2675,6 +2676,7 @@ class Game {
       });
     }
     this.hud.initProgress(level);
+    if (this._touristRoute && this._touristRoute.explore) this.hud.hideProgress();   // #919 · no end to measure to
     this.hud.initTimer();
     // Show initial segment budget during countdown
     const firstTarget = this.raceManager.checkpoints.length > 0 ? this.raceManager.checkpoints[0] : this.raceManager.raceDistance;
@@ -9058,7 +9060,7 @@ class Game {
     const level = this.lobby.selectedLevel;
     if (level && level.treeCollision === false) {
       // Still check pylon collision
-      const pylon = this.obstacleManager && this.obstacleManager.checkCollision(bike.position);
+      const pylon = this.obstacleManager && this.obstacleManager.checkCollision(bike);
       if (pylon) this._collide('obstacle', bike, chaseCam, hapticTargets, pylon);
       return;
     }
@@ -9070,7 +9072,7 @@ class Game {
       return;
     }
     // Pylon obstacle collision
-    const pylon = this.obstacleManager && this.obstacleManager.checkCollision(bike.position);
+    const pylon = this.obstacleManager && this.obstacleManager.checkCollision(bike);
     if (pylon) this._collide('obstacle', bike, chaseCam, hapticTargets, pylon);
   }
 
@@ -9109,7 +9111,7 @@ class Game {
       this._tutBumpAt = now;
       chaseCam.shakeAmount = 0.12;
       hapticTreeHit(hapticTargets);
-      this._showTutorialBump(pylon ? 'Steer around the pylons!' : 'Stay on the road!');
+      this._showTutorialBump(pylon ? 'Steer around the cones!' : 'Stay on the road!');
       return;
     }
     this._recordCrash(cause, bike);
@@ -11166,7 +11168,7 @@ class Game {
     if (steer) steer.innerHTML = (gyro ? 'Steer: lean the controller.'
       : tilt ? 'Steer: tilt your phone.'
       : pad ? `Steer: ${glyph('ls')} left stick.`
-      : 'Steer: <b>A</b> and <b>D</b>.') + ' Scoop up the presents and dodge the pylons.';
+      : 'Steer: <b>A</b> and <b>D</b>.') + ' Scoop up the presents and dodge the cones.';
     // #896: a Steam player's intro closed as SKIP 0.1 s after SOLO opened it, so
     // they never saw how to pedal. Nothing a person does that fast is a choice:
     // for the first INTRO_GRACE_MS, SKIP TUTORIAL, B and Esc do nothing, and the
@@ -11485,7 +11487,7 @@ class Game {
         const passResult = this.obstacleManager.updatePassTracking(dist, this.bike._lateralOffset);
         if (passResult) {
           if (!passResult.correct) {
-            this._tutorialPhaseRetry(tp, 'Weave to the other side of the pylon!');
+            this._tutorialPhaseRetry(tp, this._dodgeWords(passResult.pylonOffset) + ' around the cone!');
             return;
           } else {
             this._showPylonSuccess();
@@ -11579,8 +11581,8 @@ class Game {
         const pylonResult = this.obstacleManager.getPassResults(pi.contentStart, pi.contentEnd);
         if (pylonResult.wrongSide > 0 || pylonResult.passed < phaseObstacles.length) {
           const hint = pylonResult.wrongSide > 0
-            ? 'Stay on the correct side of each pylon!'
-            : 'Navigate past all the pylons!';
+            ? 'Go round each cone on the side it shows!'
+            : 'Ride past all the cones!';
           this._tutorialPhaseRetry(tp, hint);
           return;
         }
@@ -11726,14 +11728,9 @@ class Game {
     // Show indicator when present is within 15m ahead, hide within 2m
     if (next && aheadDist <= 15 && aheadDist > 2) {
       indicator.classList.add('visible');
-      // Point toward the present: left present → indicator left, right → right
-      if (next.lateralOffset < 0) {
-        indicator.classList.add('collect-left');
-        indicator.classList.remove('collect-right');
-      } else {
-        indicator.classList.remove('collect-left');
-        indicator.classList.add('collect-right');
-      }
+      // On the present's own side of the screen
+      indicator.classList.toggle('collect-right', onRidersRight(next.lateralOffset));
+      indicator.classList.toggle('collect-left', !onRidersRight(next.lateralOffset));
     } else {
       indicator.classList.remove('visible');
     }
@@ -11758,17 +11755,57 @@ class Game {
     // Show arrow when pylon is within range ahead, hide within 2m (already dodging)
     // Use longer range (25m) during tutorial for more reaction time
     const arrowRange = this._tutorialActive ? 25 : 15;
-    if (next && aheadDist <= arrowRange && aheadDist > 2) {
-      arrow.classList.add('visible');
-      // Pylon on left (offset < 0) → arrow points right; pylon on right → arrow points left
-      if (next.lateralOffset < 0) {
-        arrow.classList.add('arrow-right');
-      } else {
-        arrow.classList.remove('arrow-right');
-      }
+    const near = !!next && aheadDist <= arrowRange && aheadDist > 2;
+    if (near) arrow.classList.add('visible');   // (shown first: its size is needed to place it)
+    if (near && this._pinBesideCone(arrow, next)) {
+      // Cone on the left → go past it on the right; cone on the right → on the left
+      arrow.classList.toggle('arrow-right', !onRidersRight(next.lateralOffset));
+      const words = this._dodgeWords(next.lateralOffset);
+      const text = document.getElementById('coaching-dodge-text');
+      if (text && text.textContent !== words) text.textContent = words;
     } else {
       arrow.classList.remove('visible');
     }
+  }
+
+  /**
+   * #917 · what to do about a cone, in the words of what this player is holding.
+   * @param {number} coneOffset  the cone's place across the road (js/road-side.js)
+   */
+  _dodgeWords(coneOffset) {
+    const tilt = this.input.gyroConnected || this.input.motionEnabled || this.input.phonePresent || this.input._phoneTilt;
+    return (tilt ? 'Tilt ' : 'Steer ') + (onRidersRight(coneOffset) ? 'left' : 'right');
+  }
+
+  /**
+   * #917 · put the dodge words beside the cone they are about, on the side to ride to (they used to sit in
+   * the middle of the screen, over the road). False when the cone isn't in view.
+   * @param {HTMLElement} el @param {any} item
+   */
+  _pinBesideCone(el, item) {
+    if (item._worldX === undefined || !this.camera) return false;
+    const v = this._dodgeV || (this._dodgeV = new THREE.Vector3());
+    const w = window.innerWidth, h = window.innerHeight;
+    v.set(item._worldX, item._worldY + 0.8, item._worldZ);
+    const away = Math.max(1, v.distanceTo(this.camera.position));
+    v.project(this.camera);
+    if (v.z > 1 || Math.abs(v.x) > 1.1) return false;
+    const cx = (v.x * 0.5 + 0.5) * w, cy = (0.5 - v.y * 0.5) * h;
+    // the cone with its skulls is about 1.8 m across; that many pixels at this distance
+    const coneHalf = 0.9 * this.camera.projectionMatrix.elements[5] * h / 2 / away;
+    const ew = el.offsetWidth || 160, eh = el.offsetHeight || 60;
+    const right = !onRidersRight(item.lateralOffset);
+    let x = right ? cx + coneHalf + 8 : cx - coneHalf - 8 - ew;
+    x = Math.max(6, Math.min(w - ew - 6, x));
+    let y = cy - eh / 2;
+    // never under the instruction line or the SKIP button
+    for (const id of ['tutorial-prompt', 'btn-tutorial-skip']) {
+      const r = document.getElementById(id)?.getBoundingClientRect();
+      if (r && r.height && x < r.right + 6 && x + ew > r.left - 6) y = Math.max(y, r.bottom + 8);
+    }
+    el.style.left = Math.round(x) + 'px';
+    el.style.top = Math.round(Math.min(y, h * 0.7)) + 'px';
+    return true;
   }
 
   _showPylonSuccess() {

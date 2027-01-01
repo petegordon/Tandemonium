@@ -453,7 +453,15 @@ body:has(#help-modal[open], #leaderboard-modal[open], #achievements-modal[open])
   .tutorial-dot { width: calc(var(--uf-size-md) * .7); height: calc(var(--uf-size-md) * .7); }
   #coaching-collect-indicator .collect-icon { font-size: calc(var(--uf-size-2xl) * 2.2); }
   #coaching-collect-indicator .collect-text { font-size: var(--uf-size-lg); letter-spacing: .15em; }
-  #coaching-dodge-arrow svg { width: calc(var(--uf-size-2xl) * 4); height: calc(var(--uf-size-2xl) * 4); }
+  #coaching-dodge-arrow { font-size: var(--uf-size-2xl); border-width: 4px; }
+  /* #919 · the ride's length, readable from the couch */
+  #progress-bar-wrap { height: 14px; border-radius: 7px; right: calc(var(--uf-size-lg) * 6.5); top: 14px; }
+  #progress-bar-fill { border-radius: 7px; }
+  #progress-bar-bike, #progress-destination { font-size: 26px; top: -9px; }
+  .progress-checkpoint { width: 14px; height: 18px; top: 0; }
+  .progress-checkpoint::before { width: 14px; height: 14px; }
+  #progress-left { font-size: var(--uf-size-lg); left: calc(100% + 24px); }
+  #hud-top { padding-top: 40px; }
   #coaching-pylon-success { font-size: calc(var(--uf-size-2xl) * 2.5); }
   #coaching-offroad-warning { font-size: var(--uf-size-xl); }
   #tutorial-crash-text { font-size: calc(var(--uf-size-2xl) * 1.3); }

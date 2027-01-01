@@ -83,7 +83,7 @@ export function resetPhoneSynthetic(gp) {
  * @typedef {object} PhoneHostLike   the parts of a PhoneControllerHost an entry uses
  * @property {() => Promise<string|null>} open
  * @property {() => void} close
- * @property {() => Promise<void>} reoffer
+ * @property {(opts?: {keepPhone?: boolean}) => Promise<void>} reoffer
  * @property {(mode: 'menu'|'ride') => void} setMode
  * @property {(cue: string) => void} cue
  * @property {(label: string) => void} setLabel
@@ -150,8 +150,12 @@ export class PhoneEntry {
   get link() { return this.host.link; }
   get status() { return this.host.status; }
 
-  /** #848 · no phone here any more: put this phone controller back on the shared QR. */
+  /**
+   * #848 · no phone here any more: put this phone controller back on the shared QR.
+   * #916 · a phone that only went quiet can still come back by itself (one that left to play on itself can't).
+   */
   reoffer() {
+    const keepPhone = !this.handedOff;
     this._unroute();
     this._dropController();
     this.everJoined = false;
@@ -160,7 +164,7 @@ export class PhoneEntry {
     this.input.phonePresent = false;
     resetPhoneSynthetic(this.synthetic);
     this._initialPressedMask = null;
-    return this.host.reoffer();
+    return this.host.reoffer({ keepPhone });
   }
 
   /** Open this phone controller (offered with the room's shared join QR). */
@@ -357,7 +361,16 @@ export class PhonePool {
     const d = this.deps;
     let added = false;
     for (let n = FIRST_POOL_PHONE; n <= this.last; n++) {
-      if (this.entries.has(n)) continue;
+      const had = this.entries.get(n);
+      if (had) {
+        // #916 · its phone joined, then went away without a seat while no QR was up. Left as it was, the number
+        // stayed taken: the QR was withheld (co-op) or seated the returning phone as somebody else (Versus).
+        if (had.everJoined && !had.present && !had.attached) {
+          added = true;
+          had.reoffer().then(() => this._changed(), () => {});
+        }
+        continue;
+      }
       const entry = new PhoneEntry(n, {
         manager: d.manager,
         makeInput: d.makeInput,
