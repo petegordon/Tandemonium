@@ -137,110 +137,46 @@ jobs:
           name: tandemonium-macos
           path: tandemonium-macos.tgz
 
-  upload-to-steam:
-    needs: [build, build-macos]
+  # Windows goes up as soon as it is built: GitHub's macOS machines can take a long time to
+  # start (2027-01-01: none for 15 minutes, and the finished Windows build was never uploaded).
+  # Valve doesn't document what a build without the macOS depot gives Mac players, so this one
+  # says "Windows only" in Steamworks: don't set it on `default`. The next job follows with both.
+  upload-windows:
+    needs: build
     runs-on: ubuntu-latest
-    # build-macos may be skipped (macos input off); the Windows depot still goes.
-    if: >-
-      always() && needs.build.result == 'success' &&
-      (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped') &&
-      (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/steam-publishing')
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/steam-publishing'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Download Windows build artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: ./.github/actions/steam-playtest-upload
         with:
-          name: tandemonium-win32-x64
-          path: builds/windows/
+          note: '(Windows only)'
+          steam-username: ${{ secrets.STEAM_USERNAME }}
+          steam-config-vdf: ${{ secrets.STEAM_CONFIG_VDF }}
 
-      - name: Download macOS build artifact
-        if: needs.build-macos.result == 'success'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: tandemonium-macos
-          path: macos-artifact/
-
-      - name: Unpack macOS app
-        if: needs.build-macos.result == 'success'
-        run: |
-          mkdir -p builds/macos
-          tar -C builds/macos -xzf macos-artifact/tandemonium-macos.tgz
-          ls builds/macos
-
-      # The official Steam Controller layout (gyro on the left stick), as in build-demo.yml: a layout
-      # and no actions, so Steam keeps giving the game an ordinary gamepad (docs/steam-input.md).
-      # It takes effect once Steamworks > Steam Input names steam_input/steam_input_manifest.vdf.
-      - name: Add the Steam Input layout
-        run: |
-          for d in builds/windows builds/macos; do
-            [ -d "$d" ] || continue
-            mkdir -p "$d/steam_input"
-            cp steam/demo_input/*.vdf "$d/steam_input/"
-          done
-
-      # steamcmd runs natively on the runner. game-ci/steam-deploy's Docker
-      # container started failing on 2026-10-23 before login ("Steamcmd needs to
-      # be online to update"), so the upload is done by hand with the same
-      # inputs: the saved login in STEAM_CONFIG_VDF and depot 4510251 (app + 1).
-      # No continue-on-error: a failed upload (e.g. the saved Steam login
-      # expiring, about every 2 weeks) must turn the run red.
-      # Refresh it: steamcmd +login <user> (Steam Guard), then
-      # base64 -w0 <steamcmd>/config/config.vdf | gh secret set STEAM_CONFIG_VDF
-      - name: Install steamcmd
-        run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq lib32gcc-s1 lib32stdc++6 >/dev/null
-          mkdir -p "$HOME/steamcmd"
-          curl -fsSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz | tar zxf - -C "$HOME/steamcmd"
-          # First run self-updates steamcmd (retry: Valve's CDN can blip).
-          for i in 1 2 3; do "$HOME/steamcmd/steamcmd.sh" +quit && break; sleep 10; done
-
-      - name: Upload to Steam (Playtest)
+  # Once the Mac build is done: one complete build with both depots, the one to set on `default`.
+  # Skipped when the macOS build is off. If the Mac build fails, re-run the failed jobs.
+  upload-windows-and-macos:
+    needs: [build, build-macos, upload-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # A Mac build that waited a long time must not put an older game back over a newer one.
+      - name: Is this still the newest commit?
+        id: newest
         env:
-          STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
-          STEAM_CONFIG_VDF: ${{ secrets.STEAM_CONFIG_VDF }}
-          # Every upload goes to dev-private, whatever started the run. `default` is
-          # the public branch real playtesters are on: it is set by hand in
-          # Steamworks, from a build already tried on dev-private. This workflow
-          # has no way to set it.
-          STEAM_BRANCH: dev-private
-          BUILD_DESC: 'Build ${{ github.sha }} from ${{ github.ref_name }}'
+          REF: ${{ github.ref }}
         run: |
-          set -o pipefail
-          mkdir -p "$HOME/steamcmd/config" "$HOME/Steam/config"
-          echo "$STEAM_CONFIG_VDF" | base64 -d > "$HOME/steamcmd/config/config.vdf"
-          cp "$HOME/steamcmd/config/config.vdf" "$HOME/Steam/config/config.vdf"
-          VDF="$RUNNER_TEMP/app_build.vdf"
-          MAC_DEPOT=""
-          if [ -d builds/macos/Tandemonium.app ]; then
-            MAC_DEPOT='"4510252" { "FileMapping" { "LocalPath" "./macos/*" "DepotPath" "." "recursive" "1" } }'
+          tip=$(git ls-remote origin "$REF" | cut -f1)
+          test -n "$tip"
+          if [ "$tip" = "$GITHUB_SHA" ]; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::$REF has moved on to $tip, whose own run uploads it. Not uploading $GITHUB_SHA."
           fi
-          cat > "$VDF" <<VDF
-          "AppBuild"
-          {
-            "AppID" "4510250"
-            "Desc" "$BUILD_DESC"
-            "SetLive" "$STEAM_BRANCH"
-            "ContentRoot" "$GITHUB_WORKSPACE/builds"
-            "BuildOutput" "$RUNNER_TEMP/steam-output"
-            "Depots"
-            {
-              "4510251"
-              {
-                "FileMapping"
-                {
-                  "LocalPath" "./windows/*"
-                  "DepotPath" "."
-                  "recursive" "1"
-                }
-              }
-              $MAC_DEPOT
-            }
-          }
-          VDF
-          cat "$VDF"
-          "$HOME/steamcmd/steamcmd.sh" +login "$STEAM_USERNAME" +run_app_build "$VDF" +quit | tee "$RUNNER_TEMP/steamcmd.log"
-          # steamcmd can exit 0 on a failed login or build.
-          grep -q "Successfully finished AppID 4510250 build" "$RUNNER_TEMP/steamcmd.log"
+      - uses: ./.github/actions/steam-playtest-upload
+        if: steps.newest.outputs.yes == 'true'
+        with:
+          macos: 'true'
+          note: '(Windows + macOS)'
+          steam-username: ${{ secrets.STEAM_USERNAME }}
+          steam-config-vdf: ${{ secrets.STEAM_CONFIG_VDF }}
