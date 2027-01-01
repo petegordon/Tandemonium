@@ -313,7 +313,7 @@ export function showPull(pull, { predicted = 0, best = 0 } = {}) {
  * #931 · co-op: each player's own pull, side by side. null hides it.
  * @param {number[]|null} pulls  @param {boolean[]} [released]
  */
-export function showDuo(pulls, released = [false, false]) {
+export function showDuo(pulls, released = [false, false], waiting = null) {
   const box = $('sling-duo');
   if (!box) return;
   $('sling-pull').classList.toggle('duo', !!pulls);
@@ -323,6 +323,13 @@ export function showDuo(pulls, released = [false, false]) {
     s.querySelector('i').style.width = `${Math.round(pulls[i] * 100)}%`;
     s.classList.toggle('released', !!released[i]);
   });
+  // #937 · one band is set: the other player's time, counting down
+  const hint = waiting ? `Player ${waiting.id}: let go to launch!` : 'Pull your band back · aim · let go';
+  const h = box.querySelector('.sling-duo-hint');
+  if (h.textContent !== hint) h.textContent = hint;
+  const timer = box.querySelector('.sling-duo-timer');
+  timer.classList.toggle('on', !!waiting);
+  timer.querySelector('i').style.width = waiting ? `${Math.round(waiting.left * 100)}%` : '100%';
 }
 
 export function hidePull() { $('sling-pull').classList.remove('visible'); }

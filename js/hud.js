@@ -3,6 +3,7 @@
 // HUD — on-screen display
 // ============================================================
 
+import { rideLeftText } from './ride-left.js';
 import { isMobile } from './config.js';
 import { formatDelta } from './records.js';
 import { LOOKAHEAD_M } from './lookahead.js';
@@ -90,6 +91,7 @@ export class HUD {
     this.progressFill = document.getElementById('progress-bar-fill');
     this.progressBike = document.getElementById('progress-bar-bike');
     this.progressDest = document.getElementById('progress-destination');
+    this.progressLeft = document.getElementById('progress-left');
     this._checkpointEls = [];
 
     // Collectible + geese counters (both stats in the top strip)
@@ -158,6 +160,7 @@ export class HUD {
     }
     this._prevProgressPct = -1;
     this._prevPassedCount = -1;
+    if (this.progressLeft) this.progressLeft.textContent = rideLeftText(0, level.distance);   // #919 · how long the ride is, from the countdown on
   }
 
   /**
@@ -508,6 +511,8 @@ export class HUD {
       this.progressFill.style.width = pct + '%';
       this.progressBike.style.left = pct + '%';
     }
+    const left = rideLeftText(distanceTraveled, raceDistance);
+    if (this.progressLeft && left !== this._prevLeft) { this._prevLeft = left; this.progressLeft.textContent = left; }
 
     // Mark passed checkpoints — only rescan when the passed set changes.
     const passedCount = passedCheckpoints ? passedCheckpoints.size : 0;

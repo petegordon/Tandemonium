@@ -15,6 +15,8 @@
 // This module turns a list of world items into a small lane map. No DOM, no
 // three, no manager objects — just the projection, so it can be tested.
 
+import { onRidersRight } from './road-side.js';
+
 /** How far past the captain's view the stoker can see, in metres. */
 export const LOOKAHEAD_M = 40;
 
@@ -31,8 +33,7 @@ export const LANE_EDGE = 0.9;
  * @returns {0|1|2} 0 = left, 1 = centre, 2 = right
  */
 export function laneOf(lateralOffset) {
-  if (lateralOffset < -LANE_EDGE) return 0;
-  if (lateralOffset > LANE_EDGE) return 2;
+  if (Math.abs(lateralOffset) > LANE_EDGE) return onRidersRight(lateralOffset) ? 2 : 0;
   return 1;
 }
 

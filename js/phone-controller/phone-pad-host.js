@@ -265,8 +265,9 @@ export class PhoneControllerHost {
    * #562 · a phone took this free phone controller with the shared QR: it moves
    * to a secret of its own at once, so the next phone scanning the same QR
    * can't land here. (Setting keys never drops the phone.)
+   * @param {boolean} [keepKey]  #916 · it is the phone that was here before, back with its own key: the key stays
    */
-  _leaveJoinLink() {
+  _leaveJoinLink(keepKey = false) {
     this._offered = false;
     if (this.number === 1) this.usesJoinLink = false;   // #848 · Player 1's phone: its own link from here on
     const next = this._ownSecretNext;
@@ -274,7 +275,7 @@ export class PhoneControllerHost {
     if (!next) return;
     this._secret = next.secret;
     this._hash = next.hash;
-    this._phoneHash = null;
+    if (!keepKey) this._phoneHash = null;
     this._buildLink();
     this._sendKeys();
   }
@@ -282,12 +283,16 @@ export class PhoneControllerHost {
   /**
    * #848 · the phone that came in by the join link is gone: this phone controller goes back on the shared QR, and the
    * phone's old key stops working. The room stays open.
+   * @param {{keepPhone?: boolean}} [opts]  #916 · the phone may only be asleep or reloading: its own key keeps
+   *   working beside the QR, and whichever phone comes first (it, or one that scans) has this phone controller.
    */
-  async reoffer() {
+  async reoffer({ keepPhone = false } = {}) {
+    const own = keepPhone ? this._phoneHash : null;
     this.handedOff = false;
     this._dropped = false;
     this.phoneVersion = 1;
     if (!(await this._freshSecrets())) return;
+    this._phoneHash = own;
     this._sendKeys();
     this._setStatus('waiting');
   }
@@ -357,7 +362,7 @@ export class PhoneControllerHost {
   /** The relay says a phone is here as this phone controller (it joined, or our socket reconnected). @param {unknown} rawVia */
   _phoneControllerJoined(rawVia) {
     const via = rawVia === VIA_QR_KEY || rawVia === VIA_PHONE_CONTROLLER_KEY ? rawVia : null;
-    if (via === VIA_QR_KEY && this._offered) this._leaveJoinLink();
+    if (via && this._offered) this._leaveJoinLink(via === VIA_PHONE_CONTROLLER_KEY);
     else if (via === VIA_QR_KEY && this._phoneHash) this._takenOver();
     this._seen = true;
     this._via = via;

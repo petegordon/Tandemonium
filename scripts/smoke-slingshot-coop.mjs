@@ -3,6 +3,8 @@
 //   SC-01  the co-op level list offers Slingshot; START RIDE opens the garage with both seats kept
 //   SC-02  both sticks pull; one player alone cannot launch
 //   SC-03  letting go launches one tandem; both leans steer it and move their own goose
+//   SC-10  #937 · two full bands: each follows its own player, the tandem sits midway, the first to let go is
+//          frozen while the other still aims, and after a second it launches by itself
 //   SC-04  the results say how the release went and bank the pair's best, not the solo one
 //   SC-05  Player 2's A launches again
 //   SC-06  Player 2's controller dropping pauses the aim
@@ -53,12 +55,47 @@ await h.shot(page, 'sc01-aim');
 await pads.stick(0, 'LY', 1);
 await page.waitForFunction(() => window._game._slingRun.pull > 0.4, { timeout: 30000 });
 s = await st(page);
-check(Math.abs(s.pull - 0.5) < 0.03 && s.side < 0, 'SC-02: Player 1 alone is half the power, pouch to the left', s);
+check(Math.abs(s.pull - 0.5) < 0.03 && Math.abs(s.side) < 0.05, 'SC-02: Player 1 alone is half the power, straight', s);
 await pads.stick(0, 'LY', 0);
 await page.waitForFunction(() => window._game._slingRun.pull === 0, { timeout: 30000 });
 await sleep(900);
 s = await st(page);
 check(s.state === 'slingAim' && !s.duo, 'SC-02: one player letting go alone does not launch', s);
+
+// SC-10 · two bands. Player 1 pulls left, Player 2 right and less.
+const bands = () => page.evaluate(() => {
+  const g = window._game, r = g._slingRig, right = r._ridersRight, c = r._center;
+  const across = (v) => (v.x - c.x) * right.x + (v.z - c.z) * right.z, back = (v) => -((v.x - c.x) * r._fwd.x + (v.z - c.z) * r._fwd.z);
+  return { red: r.bands.some((b) => b.visible) || r.pouch.visible, grips: r.duo.map((b) => ({ across: +(across(b.at) - b.off).toFixed(2), back: +back(b.at).toFixed(2), color: b.mat.color.getHexString(), halves: b.halves.length })),
+    bike: +across(g.bike.position).toFixed(2), state: g.state, side: g._slingRun.side, pull: g._slingRun.pull, hint: document.querySelector('.sling-duo-hint').textContent,
+    set: [...document.querySelectorAll('.sling-duo-side')].map((x) => x.classList.contains('released')), timer: document.querySelector('.sling-duo-timer').classList.contains('on') };
+});
+await pads.stick(0, 'LY', 1); await pads.stick(0, 'LX', -0.9); await pads.stick(p2, 'LY', 0.55); await pads.stick(p2, 'LX', 0.9);
+await sleep(1200);
+let b = await bands();
+await h.shot(page, 'sc10-two-bands');
+check(!b.red && b.grips.every((x) => x.halves === 2) && b.grips[0].color !== b.grips[1].color, 'SC-10: each player has a whole band, fork to fork, in their own colour', b);
+check(b.grips[0].across < -0.5 && b.grips[1].across > 0.2 && b.grips[0].back > b.grips[1].back + 0.5, 'SC-10: each band follows its own player (pull and aim)', b.grips);
+check(Math.abs(b.bike - (b.grips[0].across + b.grips[1].across) / 2) < 0.06, 'SC-10: the tandem sits midway between the two', b);
+// Player 1 lets go: frozen. Hold the clock so the slow headless frames can look around inside the second.
+await page.evaluate(() => { const real = performance.now.bind(performance); window.__now = null; performance.now = () => (window.__now == null ? real() : window.__now); window.__now = real(); });
+await pads.stick(0, 'LY', 0); await pads.stick(0, 'LX', 0);
+await page.waitForFunction(() => document.querySelector('.sling-duo-timer').classList.contains('on'), { timeout: 30000 }).catch(() => {});
+await pads.stick(p2, 'LY', 1); await pads.stick(p2, 'LX', 0);
+await sleep(900);
+const f = await bands();
+await h.shot(page, 'sc10-frozen');
+check(f.state === 'slingAim' && f.set[0] && !f.set[1] && f.timer && /Player 2: let go/.test(f.hint), 'SC-10: Player 1 let go first: their band is SET, and Player 2 is told to let go', f);
+check(Math.abs(f.grips[0].across - b.grips[0].across) < 0.05 && Math.abs(f.grips[0].back - b.grips[0].back) < 0.05 && f.grips[1].back > b.grips[1].back + 0.5, 'SC-10: the set band stays put; Player 2 can still pull and aim', { before: b.grips, after: f.grips });
+await page.evaluate(() => { window.__now += 1001; });
+await waitState(page, 'playing');
+const forced = await st(page);
+check(forced.duo && forced.duo.forced && forced.duo.late === 2 && Math.abs(forced.duo.pull - f.pull) < 0.03 && Math.abs(forced.duo.side - f.side) < 0.05, 'SC-10: after a second it launches by itself, with the average of the two', forced);
+await page.evaluate(() => { window.__now = null; });
+await pads.stick(p2, 'LY', 0);
+await page.evaluate(() => window._game._armSlingRun && (window._game._endSlingRun('stall')));
+await waitState(page, 'slingResults'); await sleep(1800);
+await pads.tap(p2, 'A'); await waitState(page, 'slingAim'); await sleep(600);
 
 await pads.stick(0, 'LY', 1); await pads.stick(p2, 'LY', 1);
 await page.waitForFunction(() => window._game._slingRun.pull > 0.95, { timeout: 30000 });
@@ -84,7 +121,7 @@ await page.evaluate(() => { clearInterval(window.__hold); window._game._endSling
 await waitState(page, 'slingResults');
 await sleep(500);
 const res = await page.evaluate(() => ({ line: document.querySelector('.sling-duo-line')?.textContent, pair: JSON.parse(localStorage.getItem('tandemonium_sling_pair')), solo: JSON.parse(localStorage.getItem('tandemonium_slingshot')).best }));
-check(/together|late|held on/.test(res.line || '') && res.pair.runs === 1 && res.pair.best > 0 && res.solo === 0, "SC-04: the results explain the release; the pair's best is banked, the solo best is untouched", res);
+check(/together|let it fly|held on/.test(res.line || '') && res.pair.runs === 2 && res.pair.best > 0 && res.solo === 0, "SC-04: the results explain the release; the pair's best is banked, the solo best is untouched", res);
 await h.shot(page, 'sc04-results');
 await sleep(1500);
 await pads.tap(p2, 'A');
