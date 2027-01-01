@@ -13,6 +13,7 @@
 import * as analytics from './analytics.js';
 import * as sling from './slingshot.js';
 import * as duo from './slingshot-duo.js';   // #931 · two players, one slingshot
+import { PLAYER_COLORS } from './phone-controller/pad-protocol.js';
 import * as slingUI from './slingshot-ui.js';
 import * as walletLib from './wallet.js';
 import * as records from './records.js';
@@ -322,7 +323,7 @@ class SlingshotMode {
     this._initSlingDrag();
     this._slingAgain = null;
     this._slingDuoTr = duo.duoTracker();        // #931
-    this._slingDuoKb = [0, 0];
+    this._slingDuoKb = [{ pull: 0, side: 0 }, { pull: 0, side: 0 }];
     slingUI.showDuo(this._slingDuo() ? [0, 0] : null);
     this.bike.coast = {
       decel: (v, centerDist, airborne) => sling.coastDecel(stats, v, sling.surfaceAt(centerDist), airborne),
@@ -334,7 +335,7 @@ class SlingshotMode {
     slingUI.hideTally();
     // The slingshot itself, rebuilt with the road it stands on.
     if (this._slingRig) this._slingRig.dispose();
-    this._slingRig = new SlingshotRig(this.scene, this.world.roadPath);
+    this._slingRig = new SlingshotRig(this.scene, this.world.roadPath, this._slingDuo() ? [PLAYER_COLORS.P1, PLAYER_COLORS.P2] : null);   // #937: a band each
     this._poseSlingBike(0, 0);
     this._placeSlingCamera();
 
@@ -488,36 +489,44 @@ class SlingshotMode {
   }
 
   /**
-   * #931 · one player's pull, 0..1: the left stick down, or D-pad down / the
-   * ↓ or S key held (drawn over 1.2 s, like the solo keyboard).
+   * #931, #937 · one player's own band: the left stick (down = pull, sideways = aim, as in solo), or the
+   * D-pad / arrows / WASD: ↓ held draws it over 1.2 s, ← → aim it.
+   * @returns {{pull: number, side: number}}
    */
   _slingPullOf(im, i, dt) {
     const k = im.keyboardActive === false ? {} : (im.keys || {});
     const gp = im.getGamepadState ? im.getGamepadState() : null;
-    const held = !!(k.ArrowDown || k.KeyS || (gp && gp.buttons[13] && gp.buttons[13].pressed));
-    this._slingDuoKb[i] = held ? Math.min(1, this._slingDuoKb[i] + dt / 1.2) : 0;
+    const btn = (n) => !!(gp && gp.buttons[n] && gp.buttons[n].pressed);
+    const kb = this._slingDuoKb[i];
+    if (k.ArrowLeft || k.KeyA || btn(14)) kb.side = Math.max(-1, kb.side - dt);
+    if (k.ArrowRight || k.KeyD || btn(15)) kb.side = Math.min(1, kb.side + dt);
+    const held = !!(k.ArrowDown || k.KeyS || btn(13));
+    kb.pull = held ? Math.min(1, kb.pull + dt / 1.2) : 0;
     const DZ = 0.15;
-    const ay = gp ? gp.axes[1] || 0 : 0;
-    return Math.max(this._slingDuoKb[i], ay > DZ ? Math.min(1, (ay - DZ) / 0.8) : 0);
+    const ax = gp ? gp.axes[0] || 0 : 0, ay = gp ? gp.axes[1] || 0 : 0;
+    const stick = ay > DZ ? Math.min(1, (ay - DZ) / 0.8) : 0;
+    if (stick >= kb.pull && stick > 0) return { pull: stick, side: Math.abs(ax) > DZ ? Math.max(-1, Math.min(1, ax)) : 0 };
+    return { pull: kb.pull, side: kb.side };
   }
 
   /** #931 · both players pull and let go (rules: js/slingshot-duo.js). */
   _updateSlingDuoAim(dt) {
     const run = this._slingRun;
     const r = duo.duoUpdate(this._slingDuoTr, [this._slingPullOf(this.input, 0, dt), this._slingPullOf(this.inputP2, 1, dt)], performance.now());
-    const aim = r.shot || duo.duoAim(r.pulls[0], r.pulls[1]);
+    const aim = r.shot || duo.duoAim(r.aims[0], r.aims[1]);
     if (r.alone) slingUI.toast('Pull back together!');
-    if (this._slingRig) this._slingRig.tickAim(dt, aim.pull);
+    if (this._slingRig) { this._slingRig.tickAim(dt, aim.pull); this._slingRig.holdDuo(r.aims, r.released); }
     if (aim.pull !== run.pull || aim.side !== run.side) {
       this._slingFeel(run.pull, aim.pull);
       run.pull = aim.pull;
       run.side = aim.side;
-      this._poseSlingBike(run.pull, run.side);
+      this._poseSlingBike(run.pull, run.side);   // midway between the two bands
     }
-    slingUI.showDuo(r.pulls, r.released);
+    slingUI.showDuo(r.aims.map((x) => x.pull), r.released, r.waiting);
+    if (r.released[0] !== r.released[1] && !this._slingDuoSet) this._playChime(660, 0.18);   // the first band is set
+    this._slingDuoSet = r.released[0] !== r.released[1];
     if (!r.shot) return;
     run.duo = r.shot;
-    this.bike.heading -= r.shot.angle;   // let go apart: the late band drags the shot to its side
     this._slingGo();
     slingUI.toast(duo.duoReleaseText(r.shot));
   }
@@ -599,7 +608,7 @@ class SlingshotMode {
     const run = this._slingRun;
     if (!run || run.launched) return;
     run.launched = true;
-    this.bike.speed = sling.launchSpeed(this._slingStats, run.pull) * (run.duo ? run.duo.speed : 1);
+    this.bike.speed = sling.launchSpeed(this._slingStats, run.pull);
     slingUI.showDuo(null);
     // The snap: a crack of rubber, a jolt of the camera, dust off the pouch.
     const pouch = this._slingRig ? this._slingRig.pouch.position.clone() : null;
@@ -618,7 +627,7 @@ class SlingshotMode {
     this._playChime(1320, 0.15);
     analytics.trackEvent('slingshot_launch', {
       pull: Math.round(run.pull * 100), aim: Math.round(run.side * 100), stage: this._slingPlayStage(),
-      ...(run.duo ? { coop: true, gap_ms: Math.round(run.duo.gapMs), together: run.duo.together } : {}),
+      ...(run.duo ? { coop: true, gap_ms: Math.round(run.duo.gapMs), together: run.duo.together, forced: run.duo.forced } : {}),
     });
     this._economyEvent('slingLaunch', { stage: this._slingPlayStage(), daily: !!this._slingDaily });   // #401
   }

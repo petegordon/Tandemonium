@@ -9,7 +9,7 @@
 // pouch whips forward past the fork and wobbles to rest while the bike flies.
 
 import * as THREE from 'three';
-import { SLING_POST_D } from './slingshot.js';
+import { SLING_POST_D, aimPose } from './slingshot.js';
 
 const POST_LATERAL = 3.1;      // just off the 2.5 m half-width road
 const POST_HEIGHT = 1.4;       // trunk height; the fork tips sit above it
@@ -19,12 +19,14 @@ const REAR_OFFSET = 2.3;       // bike centre → just behind its rear wheel
 const WOOD = 0x8a5a2b;
 const BAND = 0xc0392b;
 const LEATHER = 0x5a3a1e;
+const GRIP_APART = 0.32;       // #937 · two players' handles sit this far either side of where they pull to
 
 const _up = new THREE.Vector3(0, 1, 0);
 const _dir = new THREE.Vector3();
 
 export class SlingshotRig {
-  constructor(scene, roadPath) {
+  /** @param {string[]|null} [duoColors]  #937 · two players: a whole band each, in these colours */
+  constructor(scene, roadPath, duoColors = null) {
     this.scene = scene;
     this.roadPath = roadPath;
     this.group = new THREE.Group();
@@ -37,6 +39,7 @@ export class SlingshotRig {
     this._fwd = new THREE.Vector3(Math.sin(pt.heading), 0, Math.cos(pt.heading));
     const right = new THREE.Vector3(Math.cos(pt.heading), 0, -Math.sin(pt.heading));
     this._center = new THREE.Vector3(pt.x, pt.y, pt.z);
+    this._ridersRight = right.clone().negate();   // (`right` above points to the left of somebody riding forward)
 
     const wood = this._mat(new THREE.MeshLambertMaterial({ color: WOOD }));
     const trunkGeo = this._geo(new THREE.CylinderGeometry(0.16, 0.22, POST_HEIGHT, 10));
@@ -87,7 +90,10 @@ export class SlingshotRig {
     this._t = 0;
 
     this._pouchRest = this._center.clone().add(new THREE.Vector3(0, BAND_Y, 0));
+    this.duo = duoColors ? duoColors.map((c, i) => this._makeDuoBand(c, i, bandGeo)) : null;
+    if (this.duo) for (const m of this.bands) m.visible = false;   // the players' own bands stand in for the red one
     this._setPouch(this._pouchRest);
+    if (this.duo) this.holdDuo([{ pull: 0, side: 0 }, { pull: 0, side: 0 }]);
 
     // Aim guide: a flat strip on the road ahead of the bike, longer with more pull.
     const guideGeo = this._geo(new THREE.PlaneGeometry(0.35, 1));
@@ -139,6 +145,56 @@ export class SlingshotRig {
   }
 
   /**
+   * #937 · one player's band: fork to handle to fork, a handle (a ball) where they hold it, and a cord from
+   * the handle to the pouch, so the pouch reads as held between the two.
+   */
+  _makeDuoBand(color, i, bandGeo) {
+    const mat = this._mat(new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.25 }));
+    const mesh = (geo) => { const m = new THREE.Mesh(geo, mat); this.group.add(m); return m; };
+    return {
+      mat, off: (i ? 1 : -1) * GRIP_APART, at: this._pouchRest.clone(), from: this._pouchRest.clone(),
+      halves: this.tips.map(() => mesh(bandGeo)),
+      grip: mesh(this._geo(new THREE.SphereGeometry(0.2, 14, 10))),
+      cord: mesh(this._geo(new THREE.CylinderGeometry(0.03, 0.03, 1, 5))),
+      rise: i ? -0.12 : 0.12,      // equal pulls: one band just above the other, both in sight
+    };
+  }
+
+  /** Where a player's handle is at this pull and aim: where the pouch would be if they played alone. */
+  _gripAt(aim, out) {
+    const p = aimPose(aim.pull, aim.side);
+    return out.copy(this._center)
+      .addScaledVector(this._fwd, p.d - SLING_POST_D - REAR_OFFSET)
+      .addScaledVector(this._ridersRight, p.lateral);
+  }
+
+  /**
+   * #937 · both players' bands, each at its own pull and aim. A band let go first stays where it was set, and
+   * glows to say so.
+   * @param {{pull: number, side: number}[]} aims @param {boolean[]} [released]
+   */
+  holdDuo(aims, released = [false, false]) {
+    if (!this.duo) return;
+    this.duo.forEach((b, i) => {
+      this._gripAt(aims[i], b.at);
+      b.at.y += BAND_Y + b.rise;
+      b.at.addScaledVector(this._ridersRight, b.off);
+      b.mat.emissiveIntensity = released[i] ? 0.9 : 0.25;
+      this._placeDuo(b);
+    });
+  }
+
+  _placeDuo(b) {
+    b.grip.position.copy(b.at);
+    this.tips.forEach((tip, k) => {
+      const t = (this._tipV || (this._tipV = new THREE.Vector3())).copy(tip);
+      t.y += b.rise;
+      this._placeBetween(b.halves[k], t, b.at);
+    });
+    this._placeBetween(b.cord, b.at, this.pouch.position);
+  }
+
+  /**
    * The aim camera: on the road's centre line behind the slingshot, pitched
    * down at it, so both forks, the pouch and the bike's full sideways travel
    * fit a portrait phone (horizontal half-FOV ≈ 18°; forks at ±3.1 m are
@@ -181,6 +237,7 @@ export class SlingshotRig {
     this._released = true;
     this._releaseT = 0;
     this._releaseFrom.copy(this.pouch.position);
+    if (this.duo) for (const b of this.duo) b.from.copy(b.at);
     this.guide.visible = false;
     this.guideOff.visible = false;
     this.grabRing.visible = false;
@@ -203,6 +260,15 @@ export class SlingshotRig {
     const k = Math.exp(-4.5 * t) * Math.cos(14 * t);
     const p = this._pouchRest.clone().lerp(this._releaseFrom, k);
     this._setPouch(p);
+    if (this.duo) {
+      for (const b of this.duo) {
+        b.at.copy(this._pouchRest).addScaledVector(this._ridersRight, b.off);
+        b.at.y += b.rise;
+        b.at.lerp(b.from, t > 1.5 ? 0 : k);
+        b.mat.emissiveIntensity = 0.25;
+        this._placeDuo(b);
+      }
+    }
     if (t > 1.5) { this._released = false; this._setPouch(this._pouchRest); }
   }
 
