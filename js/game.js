@@ -3004,6 +3004,26 @@ class Game {
   }
 
   // Ti1 — noise-based crash impact used for crashes and tree hits.
+  /**
+   * #822 · tell the dashboard when a controller's motion freezes (Steam took the sensor) and when it is back.
+   * The log file that says so stays on the player's own PC. At most 20 a launch.
+   */
+  _reportFrozenMotion() {
+    for (const [seat, im] of [['p1', this.input], ['p2', this.inputP2]]) {
+      if (!im) continue;
+      const frozen = !!im.motionFrozen, now = performance.now();
+      if (frozen === !!im._frozenSince || (this._freezesTold || 0) >= 20) continue;
+      if (frozen) {
+        im._frozenSince = now;
+        this._freezesTold = (this._freezesTold || 0) + 1;
+        analytics.trackEvent('motion_frozen', { seat, controller: im._gpName || null, state: this.state });
+      } else {
+        analytics.trackEvent('motion_back', { seat, ms: Math.round(now - im._frozenSince) });
+        im._frozenSince = 0;
+      }
+    }
+  }
+
   _playCrash(intensity = 1) {
     this.audioEngine.crash(intensity);
     this.phonePad?.cue('crash');
@@ -9303,6 +9323,7 @@ class Game {
     // Poll gamepad every frame before reading any input
     this.input.pollGamepad();
     if (this.inputP2) this.inputP2.pollGamepad();
+    this._reportFrozenMotion();
     if (this.versusRigs) {
       for (const rig of this.versusRigs) {
         for (const m of rig.members) {

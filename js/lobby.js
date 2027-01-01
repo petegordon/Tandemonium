@@ -3770,6 +3770,7 @@ export class Lobby {
       focus: this._stepFocus, steamInput,
       manager: () => this.controllerManager,
       log: (msg) => { try { window.electronApp?.diag?.(msg); } catch (e) {} },
+      onHeld: (types) => analytics.trackEvent('steam_input_held', { types }),
       canShow: () => !this._tapOverlay && !this._activeModal
         && document.visibilityState === 'visible'
         && this.lobbyEl?.style.display !== 'none' && this._flow.current === this.modeStep.id
