@@ -4,6 +4,7 @@
 //   RB-02  #895  the tutorial ends at its finish line, not 5 m before it
 //   RB-03  #895  a bike that went back past the start line still finishes at the line
 //   RB-04  #907  Grandma's house is solid: in the ride and in the finish slow motion
+//   RB-06         finishing on a phone: no error, and the end screen's buttons ignore a stray tap at first
 //   RB-05  #822  a Steam Controller whose motion freezes: the lean eases off, Steam's tilt on the twin pad
 //                steers, and the controller's own tilt takes over again when it is back
 import { startHarness, sleep, waitState } from './lib/smoke-harness.mjs';
@@ -117,6 +118,19 @@ console.log('RB-01 D-pad');
   const v = await page.evaluate(() => { clearInterval(window.__hold); return { cine: window.__cine, in: +window.__in.toFixed(2) }; });
   check(v.cine && v.in < 0.6, 'RB-04: aimed at the house through the finish slow motion, it stays outside', v);
   await h.shot(page, 'rb04-finish');
+  await page.close();
+}
+
+console.log('RB-06 finish on a phone');
+{
+  const before = h.errors.length;
+  const page = await h.gamePage({ storage: DONE, viewport: { width: 390, height: 844, isMobile: true, hasTouch: true }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  await page.evaluate(() => { const g = window._game; g.lobby.selectedLevel = g.lobby.selectedLevel || { id: 'grandma' }; g._showVictory(false); });
+  await sleep(150);
+  const guard = await page.evaluate(() => getComputedStyle(document.getElementById('victory-sheet')).pointerEvents);
+  await sleep(2200);
+  const open = await page.evaluate(() => getComputedStyle(document.getElementById('victory-sheet')).pointerEvents);
+  check(h.errors.length === before && guard === 'none' && open !== 'none', 'RB-06: the end screen opens without an error; its buttons wake after a moment', { errors: h.errors.slice(before), guard, open });
   await page.close();
 }
 

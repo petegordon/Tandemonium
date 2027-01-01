@@ -7021,9 +7021,11 @@ class Game {
     // prevents misfires. On desktop/TV, pedal inputs (triggers/keys) are
     // separate from selection inputs (A button/mouse), so no cooldown needed.
     if (isMobile) {
-      this._overlayCooldownUntil = performance.now() + 5000;
-      victoryBtns.forEach(b => b.style.pointerEvents = 'none');
-      setTimeout(() => victoryBtns.forEach(b => b.style.pointerEvents = ''), 5000);
+      // (the finish slow motion comes first now, so a short guard is enough; its list of buttons went missing in
+      // #498, and every finish on a phone stopped here with an error: "victoryBtns is not defined")
+      const sheet = document.getElementById('victory-sheet');
+      this._overlayCooldownUntil = performance.now() + 1500;
+      if (sheet) { sheet.style.pointerEvents = 'none'; setTimeout(() => { sheet.style.pointerEvents = ''; }, 1500); }
     }
 
     // Show purchase CTA for unlicensed stokers after victory
