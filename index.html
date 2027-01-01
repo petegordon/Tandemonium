@@ -441,7 +441,14 @@
   #sling-duo[hidden] { display: none; }
   #sling-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
   #sling-duo .sling-duo-hint { grid-column: 1 / -1; }
-  #sling-duo .sling-duo-side.released .bar { border-color: var(--uf-color-accent-2); opacity: 0.55; }
+  /* #937 · each meter in its player's colour, like their band; let go first = set, frozen where it was */
+  #sling-duo .sling-duo-side .bar i { background: #44ff66; }
+  #sling-duo .sling-duo-side:last-child .bar i { background: #ff4560; }
+  #sling-duo .sling-duo-side.released .bar { border-color: #fff; }
+  #sling-duo .sling-duo-side.released span::after { content: ' \2713  SET'; font-weight: 800; }
+  #sling-duo .sling-duo-timer { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: rgba(0,0,0,0.5); overflow: hidden; visibility: hidden; }
+  #sling-duo .sling-duo-timer.on { visibility: visible; }
+  #sling-duo .sling-duo-timer i { display: block; height: 100%; background: var(--uf-color-accent-2); }
   body.sling-mode #partner-pedal-up, body.sling-mode #partner-pedal-down, body.sling-mode #contribution-bar { display: none !important; }
   #sling-pull .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--uf-color-accent-2), #ff5a3c); }
   #sling-garage, #sling-results {
@@ -5277,7 +5284,7 @@ ON</button>
 <!-- Slingshot mode · coins this run and distance to the stage goal. -->
 <div id="sling-hud"></div>
 <!-- Slingshot mode · the pull meter while the riders wind the bands. -->
-<div id="sling-pull"><div class="sling-hint">Pull back &middot; aim &middot; let go</div><div id="sling-duo" hidden><div class="sling-duo-hint">Both pull back &middot; let go together</div><div class="sling-duo-side"><span>Player 1</span><div class="bar"><i></i></div></div><div class="sling-duo-side"><span>Player 2</span><div class="bar"><i></i></div></div></div><div class="bar"><i></i></div><div class="sling-predict"></div></div>
+<div id="sling-pull"><div class="sling-hint">Pull back &middot; aim &middot; let go</div><div id="sling-duo" hidden><div class="sling-duo-hint">Pull your band back &middot; aim &middot; let go</div><div class="sling-duo-timer"><i></i></div><div class="sling-duo-side"><span>Player 1</span><div class="bar"><i></i></div></div><div class="sling-duo-side"><span>Player 2</span><div class="bar"><i></i></div></div></div><div class="bar"><i></i></div><div class="sling-predict"></div></div>
 <div id="sling-toast"></div>
 <div id="sling-finger"></div>
 
