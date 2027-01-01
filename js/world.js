@@ -10,7 +10,8 @@ import { RoadChunkManager } from './road-chunks.js';
 import { isLowPower } from './config.js';
 import { deriveSeed, SALT } from './daily-seed.js';
 import { buildArchPuffs, archTime } from './arch-puffs.js';
-import { buildGrandmaFinish, HOUSE_SPOT } from './grandma-finish.js';
+import { buildGrandmaFinish, HOUSE_SPOT, housePushOut } from './grandma-finish.js';
+import { bikeSegment, BIKE_CONTACT_RADIUS } from './versus/bike-contact.js';
 import { buildGrandmaHouse, HOUSE } from './props-3d.js';
 import { buildTutorialBoard, boardPose, BOARD_PLACES } from './tutorial-board.js';
 import { tutorialPhaseGates } from './race-config.js';
@@ -1203,6 +1204,27 @@ export class World {
     house.visible = false;
     this.scene.add(house);
     return { mesh: house, roadD: destD, type: 'destination', house: true };
+  }
+
+  /**
+   * #907 · how far to move this bike so it isn't inside Grandma's house, or null (no house on this road, or clear of it).
+   * @param {{position: {x: number, z: number}, heading: number, contactLength?: number}} bike
+   * @returns {{x: number, z: number}|null}
+   */
+  housePush(bike) {
+    const m = this._raceMarkers.find((k) => k.house);
+    if (!m) return null;
+    const pt = this.roadPath.getPointAtDistance(m.roadD);
+    const dx = bike.position.x - pt.x, dz = bike.position.z - pt.z;
+    if (dx * dx + dz * dz > 225) return null;
+    const fx = Math.sin(pt.heading), fz = Math.cos(pt.heading);   // along the road; "right" (the house's side) is (fz, -fx)
+    const s = bikeSegment(bike);
+    const points = [0, 0.25, 0.5, 0.75, 1].map((k) => {
+      const x = s.ax + (s.bx - s.ax) * k - pt.x, z = s.az + (s.bz - s.az) * k - pt.z;
+      return { along: x * fx + z * fz, lateral: x * fz - z * fx };
+    });
+    const p = housePushOut(points, BIKE_CONTACT_RADIUS);
+    return p ? { x: p.along * fx + p.lateral * fz, z: p.along * fz - p.lateral * fx } : null;
   }
 
   /**

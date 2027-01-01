@@ -298,8 +298,13 @@ export function gamepadHasButtonPress(gp) {
 // whatever direction was being held.
 const IMU_ZERO_TIMEOUT_MS = 500;
 const MAX_IMU_REINIT = 2;
+// Frozen motion (Tandemonium #822): reports keep coming, buttons and all, but the six motion values
+// stop changing. Steam does this to a controller it has taken over. Real motion data always has noise
+// in it, so this long, over this many reports, without one value moving is never a controller at rest.
+const IMU_FROZEN_MS = 250;
+const IMU_FROZEN_REPORTS = 10;
 
-class HidEntry {
+export class HidEntry {
   constructor(device, driver, fusion) {
     this.device = device;
     this.driver = driver;
@@ -337,6 +342,12 @@ class HidEntry {
     this._imuZeroSince = 0;
     this._imuReinitAttempts = 0;
     this._imuReinitInFlight = false;
+    // Frozen motion: the last values, when they last changed, and how many reports repeated them.
+    this._imuLast = null;
+    this._imuChangedAt = 0;
+    this._imuRepeats = 0;
+    /** True while reports arrive with motion that has stopped changing: its lean is stale, don't steer by it. */
+    this.motionFrozen = false;
     // One-time accel magnitude sanity check (diagnostic log only). Confirms
     // the driver is parsing accel bytes at the expected scale (~1g at rest)
     // — if a new driver's parseReport is wrong, mag would be off by 10×+
@@ -427,7 +438,10 @@ class HidEntry {
           console.log(`Accel verified (${this.driver.entry?.name || '?'}): mag=${mag.toFixed(0)} expected ~${expectedG.toFixed(0)}`);
         }
       }
-      this.fusion.ingest(
+      // A frozen value is not a sample: integrated it turns forever, and to a calibration it looks like
+      // the stillest controller ever seen, a zero nothing could later replace.
+      const a3 = a ? [rawAx, rawAy, rawAz] : null;
+      if (!this._trackFrozenMotion(rawGx, rawGy, rawGz, a3, parsed.accelScale)) this.fusion.ingest(
         rawGx, rawGy, rawGz,
         a ? rawAx : null, a ? rawAy : null, a ? rawAz : null,
         parsed.gyroScale || (2000 / 32768),
@@ -438,6 +452,35 @@ class HidEntry {
       );
     }
     if (this.slot) this.slot._emit('hid-report', parsed);
+  }
+
+  /**
+   * Has this controller's motion stopped changing? Sets `motionFrozen`. A calibration under way starts
+   * its window again, and when motion is back the fusion goes straight to how the controller is held now.
+   * @returns {boolean} motionFrozen
+   */
+  _trackFrozenMotion(gx, gy, gz, accel, accelScale) {
+    const now = performance.now();
+    const v = accel ? [gx, gy, gz, accel[0], accel[1], accel[2]] : [gx, gy, gz];
+    const same = !!this._imuLast && this._imuLast.length === v.length && v.every((x, i) => x === this._imuLast[i]);
+    if (!same) {
+      if (this.motionFrozen) {
+        this.motionFrozen = false;
+        console.warn(`Motion is back after ${Math.round(now - this._imuChangedAt)} ms frozen (${this.driver?.entry?.name || '?'})`);
+        if (accel) this.fusion.resumeFrom?.(accel[0], accel[1], accel[2], accelScale || (1 / 8192));
+      }
+      this._imuLast = v;
+      this._imuChangedAt = now;
+      this._imuRepeats = 0;
+      return false;
+    }
+    this._imuRepeats++;
+    if (!this.motionFrozen && this._imuRepeats >= IMU_FROZEN_REPORTS && now - this._imuChangedAt >= IMU_FROZEN_MS) {
+      this.motionFrozen = true;
+      console.warn(`Motion froze (${this.driver?.entry?.name || '?'}): reports still arrive, motion values stopped changing`);
+      if (this.fusion.calibrating) this.fusion.startCalibration(this.driver?.connectionType);
+    }
+    return this.motionFrozen;
   }
 
   _checkStuckImu(gx, gy, gz, ax, ay, az) {
@@ -647,6 +690,8 @@ export class PlayerControllerSlot {
   get fusion()         { return this._live?.fusion || null; }
   get synthetic()      { return this._live?.synthetic || null; }
   get hidActiveSince() { return this._live?.hidActiveSince || 0; }
+  /** Reports still arrive but the motion in them has stopped changing: its lean is stale (Tandemonium #822). */
+  get motionFrozen()   { return !!this._live?.motionFrozen; }
   get gamepadIndex()   { return this._live ? this._live.gamepadIndex : null; }
   get controllerId()   { return this._live ? this._live.controllerId : null; }
   get controllerType() { return this._live ? this._live.controllerType : null; }
@@ -759,6 +804,7 @@ class Place {
   get fusion()          { return this._hidEntry?.fusion || null; }
   get synthetic()       { return this._hidEntry?.synthetic || null; }
   get hidActiveSince()  { return this._hidEntry?.hidActiveSince || 0; }
+  get motionFrozen()    { return !!this._hidEntry?.motionFrozen; }
   get _synthHasButtons() { return this._hidEntry?.hasButtons || false; }
 
   on(fn) {

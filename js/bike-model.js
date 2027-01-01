@@ -95,6 +95,7 @@ export class BikeModel {
     this._hitShakeT = 0;
     this.speed = 0;
     this.distanceTraveled = 0;
+    this._behindStart = 0;      // #895 · metres behind the start line (0 once past it)
     this.crankAngle = 0;
 
     // A-3 · the crank follows YOUR taps: crankAngle gains a quarter turn per
@@ -1124,7 +1125,11 @@ export class BikeModel {
         let roadDelta = this.roadD - prevRoadD;
         if (roadDelta > L / 2) roadDelta -= L;
         if (roadDelta < -L / 2) roadDelta += L;
-        this.distanceTraveled = Math.max(0, this.distanceTraveled + roadDelta);
+        // #895: a bike that went back past the start line has that road to ride again before it counts.
+        // Dropping it put the counted distance ahead of the road, and the ride ended short of the line.
+        const ridden = this.distanceTraveled - this._behindStart + roadDelta;
+        this._behindStart = Math.max(0, -ridden);
+        this.distanceTraveled = Math.max(0, ridden);
 
         this._lateralOffset = info.lateralOffset;
 
@@ -1375,6 +1380,7 @@ export class BikeModel {
     }
 
     this.distanceTraveled = distance;
+    this._behindStart = 0;
     this.crankAngle = 0;
     this.smoothSpokeFade = 0;
     for (const spoke of this.spokeMeshes) {

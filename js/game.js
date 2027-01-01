@@ -6644,6 +6644,7 @@ class Game {
       const neutralPedal = { crankAngle: this.bike.crankAngle, braking: false, acceleration: 0, wobble: 0 };
       const neutralBalance = { leanInput: 0, gyroActive: false };
       this.bike.update(neutralPedal, neutralBalance, slowDt, true, false);
+      this._keepOutOfHouse(this.bike, slowDt);   // #907
     }
 
     // Keep the world streaming so terrain/scenery don't pop while the
@@ -8688,8 +8689,8 @@ class Game {
     const l3 = !!((gp.buttons[10] && gp.buttons[10].pressed) || (gp.buttons[11] && gp.buttons[11].pressed));
 
     // E-3 · X is the talk button: tap it to call a sprint, or hold it and flick
-    // the d-pad to send an emote. The d-pad's four normal jobs (safety, speed,
-    // reset, lobby) are untouched — they simply do not fire while X is held,
+    // the d-pad to send an emote. The d-pad's normal jobs (safety, speed) are
+    // untouched — they simply do not fire while X is held,
     // so one spare button buys the whole vocabulary with no conflicts.
     const x = gp.buttons[2] && gp.buttons[2].pressed;
     if (x && !this._gpPrevX) this._emoteSentThisHold = false;   // fresh press
@@ -8710,8 +8711,8 @@ class Game {
 
     if (up && !this._dpadPrevUp) this.safetyBtn.click();
     if (down && !this._dpadPrevDown) this.speedBtn.click();
-    if (right && !this._dpadPrevRight) document.getElementById('reset-btn').click();
-    if (left && !this._dpadPrevLeft) this._lobbyBtn.click();
+    // #881: ← ended the ride and → restarted it from the checkpoint, on one press with no confirm, right beside
+    // the stick people steer with. Both are in the pause menu (END RIDE, CHECKPOINT RESTART) and nowhere else.
     // #459 item 6: in a solo tutorial Y / △ is SKIP TUTORIAL (the on-screen button's glyph).
     if (y && !this._gpPrevY && hostY === null) {
       const skip = document.getElementById('btn-tutorial-skip');
@@ -9054,6 +9055,19 @@ class Game {
     );
   }
 
+  /**
+   * #907 · Grandma's house is solid: a bike that reaches it is held at the wall and slides along it, losing
+   * speed, through the finish slow motion too.
+   */
+  _keepOutOfHouse(bike, dt) {
+    const push = bike && this.world && this.world.housePush ? this.world.housePush(bike) : null;
+    if (!push) return;
+    bike.position.x += push.x;
+    bike.position.z += push.z;
+    bike.speed *= Math.pow(0.5, dt / 0.25);
+    bike._applyTransform();
+  }
+
   _checkTreeCollision(bike = this.bike, chaseCam = this.chaseCamera, hapticTargets = null) {
     if (bike.fallen || bike.speed < 0.5) return;
     // Skip tree collision when level config disables it — only pylons matter
@@ -9376,7 +9390,7 @@ class Game {
         try { analytics.trackEvent('quality_auto_up', { tier: autoUp }); } catch (e) {}
       }
 
-      // D-pad actions (safety/speed/reset/lobby) — singleton-bike shortcuts,
+      // D-pad actions (safety/speed) — singleton-bike shortcuts,
       // skipped in versus (reset/safety would only act on the parked bike).
       // Disconnect pause: a dropped controller / partner freezes the ride.
       if (this.mode !== 'versus' && this._tickDropPause()) {
@@ -9535,6 +9549,7 @@ class Game {
 
     const wasFallen = this.bike.fallen;
     this.bike.update(pedalResult, balanceResult, dt, this.safetyMode, this._rideSystemOn('cruise') ? this.autoSpeed : false);
+    this._keepOutOfHouse(this.bike, dt);   // #907
     this._checkTreeCollision();
 
     this._recordBalanceCrashIfNew(wasFallen);
@@ -9642,6 +9657,7 @@ class Game {
 
     const wasFallen = this.bike.fallen;
     this.bike.update(pedalResult, balanceResult, dt, this.safetyMode, this.autoSpeed);
+    this._keepOutOfHouse(this.bike, dt);   // #907
     this._checkTreeCollision();
 
     this._recordBalanceCrashIfNew(wasFallen);
@@ -10171,6 +10187,7 @@ class Game {
         distance: bike.distanceTraveled, raceDistance: rig.raceManager.raceDistance }) * 1.06;
       if (bike.speed > cap) bike.speed = Math.max(cap, bike.speed - 5 * dt);
     }
+    this._keepOutOfHouse(bike, dt);   // #907
     this._checkTreeCollision(bike, rig.chaseCamera, rig.inputs);
 
     // Any new fall (balance or collision) counts against the team. Crash
@@ -10398,6 +10415,7 @@ class Game {
       const neutralPedal = { crankAngle: bike.crankAngle, braking: false, acceleration: 0, wobble: 0 };
       const neutralBalance = { leanInput: 0, gyroActive: false };
       bike.update(neutralPedal, neutralBalance, slowDt, true, false);
+      this._keepOutOfHouse(bike, slowDt);   // #907
     }
 
     this.world.update(
@@ -11587,6 +11605,10 @@ class Game {
           return;
         }
       }
+
+      // #895: the last phase is done, but the tutorial ends at its finish line (it used to end here, 5 m short).
+      const line = this.raceManager ? this.raceManager.raceDistance : pi.contentEnd;
+      if (tp === TUTORIAL_LAST_PHASE && dist < line) return;
 
       // Phase passed! Checkpoint flash + chime
       this._showCheckpointFlash();
