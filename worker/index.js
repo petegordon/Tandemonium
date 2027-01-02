@@ -27,6 +27,8 @@ export class HouseTandemGames extends WorkerEntrypoint {
   recordGame(userId, game, delta, earned, loginId) { return houseTandemGames.recordGame(this.env, userId, game, delta, earned, loginId); }
   /** Active seconds played since the last report (a delta; capped to real time). → { seconds, sessions, firstPlayed, lastPlayed, added } */
   recordPlay(userId, game, seconds, loginId) { return houseTandemGames.recordPlay(this.env, userId, game, seconds, loginId); }
+  /** A carnival game's analytics, passed on by its own Worker: see carnival.js. `who`: { country, ip, userId, loginId } */
+  carnival(op, who, body) { return houseTandemGames.carnival(this.env, op, who, body); }
   /** How big the House Tandem Discord is. → { members, online } | null */
   discordCounts() { return discordCounts(this.env); }
 }

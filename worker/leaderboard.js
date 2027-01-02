@@ -36,8 +36,10 @@ import { loginsOf, registerAccountTables } from './accounts/combine.js';
 import { publicPlayerIds, ensurePublicId, userIdForPublicId, isPublicPlayerId } from './accounts/public-id.js';
 import { pruneAnalytics } from './retention.js';
 import { isAchievementId } from './achievement-ids.js';
-import { handleConsentRegion, handleConsentRecord, handleAccountConsent, consentMissing, CONSENT_ACCOUNT_TABLES } from './accounts/consent.js';
+import { handleConsentRegion, handleConsentRecord, handleAccountConsent, consentMissing, requestCountry, CONSENT_ACCOUNT_TABLES } from './accounts/consent.js';
 import { gameProfile, recordGame, handleMeGames, handleGameSync, recordPlay, GAME_ACCOUNT_TABLES } from './games.js';
+import { carnival } from './carnival.js';
+import { handleSaberRun, SABER_ACHIEVEMENTS } from './carnival-saber.js';
 import { handleShareRoute } from './share.js';   // #657
 import { partnerFromProofAs, isWireRole, guestKey, isGuestKey } from './room-proof.js';   // 2026-11-17 · who rode together
 
@@ -95,6 +97,8 @@ export const houseTandemGames = {
   // else its first sign-in.
   recordGame: async (env, userId, game, delta, earned, loginId) =>
     recordGame(env, userId, game, delta, earned, await rpcLogin(env, userId, loginId)),
+  /** The Tandem Carnival games' analytics and the question that comes first. */
+  carnival: (env, op, who, body) => carnival(env, op, who || {}, body),
   /** housetandem-web #37 · active seconds in a game (a delta, capped to real time). */
   recordPlay: async (env, userId, game, seconds, loginId) =>
     recordPlay(env, userId, game, seconds, Date.now(), await rpcLogin(env, userId, loginId)),
@@ -310,6 +314,29 @@ export default {
         if (path === '/erase/cancel') return handleEraseCancel(request, env, corsOrigin, deps);
       }
       if (path === '/achievements/sync' && request.method === 'POST') return withAuth(request, env, corsOrigin, syncAchievements);
+      // Carnival Saber has no server of its own: its list, and a finished run (worker/carnival-saber.js).
+      if (path === '/games/saber/achievements' && request.method === 'GET') {
+        return new Response(JSON.stringify({ game: 'saber', achievements: SABER_ACHIEVEMENTS }), {
+          headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=300' },
+        });
+      }
+      if (path === '/games/saber/run' && request.method === 'POST') {
+        const text = await readBodyLimited(request, 8192);
+        if (text === null) return jsonResponse({ error: 'Too large' }, 413, corsOrigin);
+        return handleSaberRun(env, corsOrigin, text, { jsonResponse, sessionFromToken, gameProfile, recordGame });
+      }
+      // Tandem Carnival analytics from a web page (worker/carnival.js).
+      const carnivalOp = path.match(/^\/carnival\/(status|answer|visit)$/);
+      if (carnivalOp && request.method === 'POST') {
+        const text = await readBodyLimited(request, 8192);
+        if (text === null) return jsonResponse({ error: 'Too large' }, 413, corsOrigin);
+        let body = null;
+        try { body = JSON.parse(text); } catch { /* answered below */ }
+        if (!body || typeof body !== 'object') return jsonResponse({ error: 'Invalid body' }, 400, corsOrigin);
+        const who = typeof body.token === 'string' && body.token.length < 4096 ? await sessionFromToken(body.token, env) : null;
+        const { status = 200, ...out } = await carnival(env, carnivalOp[1], { country: requestCountry(request), ip: clientIP, userId: who ? who.userId : null, loginId: who ? who.loginId : null }, body);
+        return jsonResponse(out, status, corsOrigin);
+      }
       // housetandem-web #37 · time in game (every game) and Tandemonium's lifetime stats, as deltas.
       const gameSync = path.match(/^\/games\/([a-z][a-z0-9_-]{0,19})\/sync$/);
       if (gameSync && request.method === 'POST') {

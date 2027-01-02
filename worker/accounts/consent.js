@@ -95,25 +95,33 @@ export async function handleConsentRecord(request, env, corsOrigin, text, client
 
   let userId = null;
   let loginId = null;
-  let username = null;
   if (typeof body.account_token === 'string' && env.JWT_SECRET) {
     const who = await deps.sessionFromToken(body.account_token, env);
     const n = parseInt((who && who.userId) ?? '', 10);
     if (n > 0) {
       userId = n;
       loginId = Number.isInteger(who.loginId) ? who.loginId : null;
-      // A yes is kept with the name it was given under. A no keeps the account only (so it holds everywhere).
-      if (choice === 'accept') {
-        const row = await env.DB.prepare('SELECT display_name FROM users WHERE id = ?').bind(userId).first();
-        username = row && typeof row.display_name === 'string' ? row.display_name.slice(0, 80) : null;
-      }
     }
   }
+  const r = await recordConsent(env, { id, choice, version, userId, loginId, country: requestCountry(request), ip: clientIP });
+  if (r.error) return deps.jsonResponse({ error: r.error }, r.status, corsOrigin);
+  return deps.jsonResponse({ ok: true, consent: r.consent }, 200, corsOrigin);
+}
+
+/** Keep a checked answer (see handleConsentRecord). `who`: { id, choice, version, userId, loginId, country, ip }. → { consent } or { error, status } */
+export async function recordConsent(env, who) {
+  const { choice, version, userId = null, loginId = null, country = null } = who;
+  const id = who.id.toLowerCase();
   const now = Math.floor(Date.now() / 1000);
-  const country = requestCountry(request);
-  const ip = choice === 'accept' && clientIP && clientIP !== 'unknown' ? clientIP : null;
+  // A yes is kept with the name it was given under. A no keeps the account only (so it holds everywhere).
+  let username = null;
+  if (userId && choice === 'accept') {
+    const row = await env.DB.prepare('SELECT display_name FROM users WHERE id = ?').bind(userId).first();
+    username = row && typeof row.display_name === 'string' ? row.display_name.slice(0, 80) : null;
+  }
+  const ip = choice === 'accept' && who.ip && who.ip !== 'unknown' ? who.ip : null;
   const q = (sql, ...args) => env.DB.prepare(sql).bind(...args);
-  const answer = async () => deps.jsonResponse({ ok: true, consent: userId ? await accountConsent(env, userId) : null }, 200, corsOrigin);
+  const answer = async () => ({ consent: userId ? await accountConsent(env, userId) : null });
 
   const prior = await q('SELECT choice, policy_version, user_id FROM consents WHERE id = ?', id).first();
   if (!prior) {
@@ -126,7 +134,7 @@ export async function handleConsentRecord(request, env, corsOrigin, text, client
     return answer();
   }
   // The same answer again. An answer is never rewritten into a different one (a new choice is a new id).
-  if (prior.choice !== choice || prior.policy_version !== version) return deps.jsonResponse({ error: 'Already recorded' }, 409, corsOrigin);
+  if (prior.choice !== choice || prior.policy_version !== version) return { error: 'Already recorded', status: 409 };
   if (userId && prior.user_id == null) {
     const has = await q('SELECT 1 AS x FROM consents WHERE user_id = ? LIMIT 1', userId).first();
     // Given before signing in. The account already has its answer: that one stands.
