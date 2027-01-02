@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // smoke-time-warp-mode.mjs — #611 / #644 · time warp mode on the Daily Ride card.
 //
-//   TM-01  Locked (no Time Warp reward): no warp row on the Daily Ride card.
+//   TM-01  Locked (no Time Warp reward): Warp to tomorrow is there, locked, and says what unlocks it.
 //   TM-02  Unlocked: "Warp to tomorrow" moves one day per press, the card says
 //          which day ("⏳ Tue, Nov 10 · 3 days ahead"), and at +7 the
 //          button stops; an eighth press changes nothing.
@@ -116,7 +116,7 @@ const mockBoard = (page) => page.evaluate(() => {
 const locked = await h.gamePage({ storage: BASE });
 await toLevels(locked);
 const lockedState = await cardState(locked);
-check(!lockedState.row && !/⏳/.test(lockedState.desc || ''), 'TM-01 locked: no warp row on the Daily Ride card', lockedState);
+check(lockedState.row && /🔒 Warp to tomorrow · Unlocks with the Time Warp bike/.test(lockedState.fwdText) && !lockedState.backShown && !/⏳/.test(lockedState.desc || ''), 'TM-01 locked: the warp button is locked and says what unlocks it', lockedState);
 await locked.close();
 
 // ── TM-02..06 · unlocked, the 7-day run ─────────────────────────────────────

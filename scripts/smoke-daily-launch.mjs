@@ -5,7 +5,8 @@
 //   DL-03  START RIDE goes straight to the slingshot; a full garage flies no farther than an empty one
 //   DL-04  the results show the medal and the next one, no garage; the card remembers the day's best
 //   DL-05  Time Warp moves the Daily Launch a day and back without changing the pick
-//   DL-06  the demo has it too, solo and couch, beside Slingshot, without the warp; it flies, and gives a medal
+//   DL-06  the demo has it too, solo and couch, beside Slingshot; it flies, and gives a medal
+//   DL-07  Warp to tomorrow shows locked until the Time Warp bike (always in the demo); pressing it shows the bike and never warps
 import { startHarness, sleep, clickId, waitState } from './lib/smoke-harness.mjs';
 import { installFakeGamepads, fakePads } from './lib/fake-gamepads.mjs';
 const h = await startHarness({ port: 8988, outDir: 'tandemonium-daily-launch' });
@@ -120,7 +121,8 @@ for (const [name, viewport] of [['tv', { width: 1920, height: 1080 }], ['laptop'
     await page.evaluate((who) => { const l = window._game.lobby; l._pendingMode = who; l._timeWarpUnlocked = () => true; l._buildLevelCards(); l._showStep(l.levelStep); }, who);
     await sleep(600);
     const b = await boxes(page);
-    check(b.l && b.s.y === b.l.y && b.d.x === b.l.x && b.g.x === b.s.x && !b.wp && !b.m && !b.l.clip, `DL-06: the demo has the Daily Launch beside Slingshot, no warp (${who})`, b);
+    check(b.l && b.s.y === b.l.y && b.d.x === b.l.x && b.g.x === b.s.x && !b.m && !b.l.clip, `DL-06: the demo has the Daily Launch beside Slingshot (${who})`, b);
+    check(b.wp && b.wp.x === b.g.x && b.wp.r === b.d.r && b.wp.y >= b.l.b && !b.wp.clip && b.start.b <= b.bar, `DL-07: the demo: the locked warp has the last row (${who})`, b);
     await h.shot(page, 'dl06-demo-' + who);
   }
   await page.evaluate(() => document.querySelector('.level-card-daily-launch').click());
@@ -133,6 +135,38 @@ for (const [name, viewport] of [['tv', { width: 1920, height: 1080 }], ['laptop'
   const r = await page.evaluate(() => ({ daily: !!window._game._slingDaily, text: document.getElementById('sling-results').textContent }));
   check(r.daily && /SILVER/.test(r.text) && /900 m/.test(r.text), 'DL-06: it flies in the demo and gives a medal', r);
   await h.shot(page, 'dl06-demo-results');
+  await page.close();
+}
+const lockedWarp = async (page, pads, name) => {
+  const before = await page.evaluate(async () => (await import('/js/time-warp.js')).warpDays());
+  const text = await page.evaluate(() => document.getElementById('btn-warp-forward').textContent);
+  await page.evaluate(() => { const f = window._game.lobby._stepFocus; f.focusedEl?.classList.remove(f.focusClass); f.focusedEl = document.querySelector('.level-card-daily-launch'); });
+  await pads.tap(0, 'DOWN'); await sleep(350);
+  const at = await page.evaluate(() => window._game.lobby._stepFocus.focused?.id);
+  await pads.tap(0, 'A'); await sleep(2500);
+  const open = await page.evaluate(() => ({ open: window._game.lobby.bikeCelebration.isOpen, text: document.getElementById('new-bike-sheet')?.textContent, wish: !!document.getElementById('warp-wishlist') }));
+  await h.shot(page, 'dl07-sheet-' + name);
+  await pads.tap(0, 'B'); await sleep(600);
+  const end = await page.evaluate(async () => ({ open: window._game.lobby.bikeCelebration.isOpen, days: (await import('/js/time-warp.js')).warpDays(), at: window._game.lobby._stepFocus.focused?.id }));
+  return { before, text, at, open, end };
+};
+for (const [name, query] of [['full', ''], ['demo', '?demo=1']]) {
+  const page = await h.gamePage({ query, storage: { tandemonium_tutorial_done: 'smoke' }, before: (p) => installFakeGamepads(p, { atBoot: ['xbox'] }) });
+  const pads = fakePads(page);
+  await sleep(1000); await levels(page); await sleep(800);
+  const w = await lockedWarp(page, pads, name);
+  const words = name === 'demo' ? /Warp to tomorrow.*Unlocks with the full game’s Time Warp bike/ : /Warp to tomorrow.*Unlocks with the Time Warp bike/;
+  check(words.test(w.text) && !/\d/.test(w.text) && w.at === 'btn-warp-forward', `DL-07: ${name}: the button says what unlocks it, and the controller reaches it`, w);
+  check(w.open.open && /Time Warp/.test(w.open.text) && w.open.wish === (name === 'demo') && !w.end.open && w.end.days === w.before && w.end.at === 'btn-warp-forward', `DL-07: ${name}: pressing it shows the bike, B closes it, nothing warps`, w);
+  await page.close();
+}
+for (const [name, viewport] of [['tv', { width: 1920, height: 1080 }], ['laptop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844, isMobile: true, hasTouch: true }]]) for (const query of ['', '?demo=1']) {
+  const page = await h.gamePage({ viewport, query, storage: { tandemonium_tutorial_done: 'smoke' } });
+  await page.evaluate((demo) => { const l = window._game.lobby; l._pendingMode = 'solo'; if (!demo) l._touristAvailable = () => true; l._buildLevelCards(); l._showStep(l.levelStep); }, !!query);
+  await sleep(600);
+  const b = await boxes(page);
+  check(b.wp && !b.wp.clip && b.wp.y >= b.l.b && (query || (b.m.y === b.wp.y && b.m.b === b.wp.b && b.wp.x === b.d.x)) && (name === 'phone' || b.start.b <= b.bar), `DL-07: ${name}${query ? ', demo' : ''}: the locked button is whole and START RIDE is on screen`, b);
+  await h.shot(page, `dl07-${name}${query ? '-demo' : ''}`);
   await page.close();
 }
 check(h.errors.length === 0, 'no page errors', h.errors);

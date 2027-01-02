@@ -153,6 +153,7 @@ uf-system-bar#lobby-bar { display: none; }
   #lobby .level-cards-pairs > .daily-warp-row .daily-warp-btn { border-radius: 999px; white-space: nowrap; }
   #lobby .level-cards-pairs > .level-card-tourist .level-card-desc { flex: 1 1 0 !important; white-space: nowrap !important; }
   #lobby .level-cards-pairs .daily-warp-btn { flex: 1 1 0; padding: var(--uf-space-2) var(--uf-space-3); font-size: var(--uf-size-sm); }
+  #lobby .level-cards-pairs .daily-warp-row.is-locked .daily-warp-btn { font-size: var(--uf-size-md); padding-top: var(--uf-space-1); padding-bottom: var(--uf-space-1); }
   #lobby .difficulty-selector { margin-top: var(--uf-space-5) !important; font-size: var(--uf-size-md) !important; }
   #lobby .level-cards-pairs ~ .difficulty-selector { margin-top: var(--uf-space-3) !important; }
   /* a laptop with everything on (Map Tourist and the warp row): keep START RIDE above the bar */

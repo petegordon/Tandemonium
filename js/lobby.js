@@ -2256,15 +2256,19 @@ export class Lobby {
     return timeWarpProgress(ids).unlocked;
   }
 
-  /** The row under the Daily Ride card: Warp to tomorrow · Back to today. */
+  /**
+   * Warp to tomorrow, under the daily cards. Until the Time Warp bike is earned (never, in the demo) the
+   * button is there but locked, and says what opens it (Pete, 2027-01-01); pressing it shows the bike.
+   */
   _buildWarpRow() {
+    const locked = getEditionRules().isDemo || !this._timeWarpUnlocked();
     const row = document.createElement('div');
-    row.className = 'daily-warp-row';
+    row.className = 'daily-warp-row' + (locked ? ' is-locked' : '');
     row.id = 'daily-warp-row';
     const fwd = document.createElement('button');
     fwd.className = 'daily-warp-btn daily-warp-fwd';
     fwd.id = 'btn-warp-forward';
-    fwd.addEventListener('click', () => this._warpPress(true));
+    fwd.addEventListener('click', () => (locked ? this._showTimeWarp() : this._warpPress(true)));
     row.append(fwd);
     this._paintWarpRow(row);
     return { row, buttons: [fwd] };
@@ -2306,11 +2310,25 @@ export class Lobby {
     this._paintDateBar();
     if (!row) return;
     const fwd = row.querySelector('.daily-warp-fwd');
+    if (row.classList.contains('is-locked')) {
+      fwd.innerHTML = '<span>\u{1F512} Warp to tomorrow</span> <small>\u00B7 Unlocks with the '
+        + (getEditionRules().isDemo ? 'full game\u2019s ' : '') + 'Time Warp bike</small>';
+      return;
+    }
     const more = canWarpForward();
     // Not `disabled`: a disabled button would drop the controller's highlight.
     fwd.setAttribute('aria-disabled', more ? 'false' : 'true');
     fwd.classList.toggle('is-disabled', !more);
     fwd.textContent = more ? '\u23E9 Warp to tomorrow' : '\u23F3 Limit: ' + MAX_WARP_DAYS + ' days ahead';
+  }
+
+  /** The locked Warp button: the bike that opens it, and what it's for. */
+  _showTimeWarp() {
+    const isDemo = getEditionRules().isDemo;
+    this.bikeCelebration.showTimeWarp({ isDemo, focus: this._stepFocus, onWishlist: isDemo ? () => {
+      try { analytics.trackWishlistClick('demo_time_warp'); } catch { /* not counted */ }
+      window.open('https://store.steampowered.com/app/4482940/Tandemonium/', '_blank', 'noopener');
+    } : null });
   }
 
   /** The Daily Launch card: its day, and your best on it with the next medal. */
@@ -2636,7 +2654,7 @@ export class Lobby {
     }
     // The last row: Tourist on the left, Warp to tomorrow on the right, so the four
     // main cards are two even pairs above it (Pete, 2027-01-01).
-    if (pairs && !rules.isDemo && container.querySelector('.level-card-daily-launch') && this._timeWarpUnlocked()) {
+    if (pairs && container.querySelector('.level-card-daily-launch')) {
       const warp = this._buildWarpRow();
       container.appendChild(warp.row);
       buttons.push(...warp.buttons);
