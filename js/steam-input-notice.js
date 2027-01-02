@@ -54,8 +54,10 @@ export class SteamInputNotice {
    * @param {() => any} deps.manager the ControllerManager (or null before it exists)
    * @param {any} deps.steamInput window.steam.input
    * @param {(msg: string) => void} [deps.log] a line into tandemonium-diag.log
+   * @param {(types: string[]) => void} [deps.onHeld] the first time in a launch that Steam is seen holding a motion controller
    */
-  constructor({ sheet, body, toggle, open, later, focus, canShow, manager, steamInput, log }) {
+  constructor({ sheet, body, toggle, open, later, focus, canShow, manager, steamInput, log, onHeld }) {
+    this.onHeld = onHeld || null;
     this.sheet = sheet;
     this.body = body;
     this.openBtn = open;
@@ -105,6 +107,11 @@ export class SteamInputNotice {
     // One line per distinct finding in the diag log: what a playtester sends back.
     const text = steamInputCheckText(report);
     if (report.underSteam && text !== this._logged) { this._logged = text; this.log('[SteamInput check] ' + text.replace(/\n/g, ' | ')); }
+    if (report.verdict === 'steam-holds-gyro' && this.onHeld) {
+      const tell = this.onHeld;
+      this.onHeld = null;
+      tell((report.held || []).map((/** @type {any} */ h) => String(h.name || h.type || '')).slice(0, 4));
+    }
     return report;
   }
 

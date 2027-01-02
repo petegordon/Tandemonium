@@ -168,6 +168,9 @@ console.log('RB-05 frozen motion');
   s = await until((x) => x.frozen && Math.abs(x.motion) < 0.01);
   check(s.frozen && Math.abs(s.motion) < 0.01, 'RB-05: motion froze while tilted: the lean eases to level instead of sticking', s);
   check(s.stick < -0.3, "RB-05: Steam's tilt on the twin pad steers meanwhile", s);
+  const told = () => page.evaluate(async () => { const g = window._game, a = await import('/js/analytics.js'); void a; g._reportFrozenMotion(); return { n: g._freezesTold || 0, since: g.input._frozenSince || 0 }; });
+  let t = await told();
+  check(t.n === 1 && t.since > 0, 'RB-05: the freeze is reported, once', t);
   const bias = s.bias;
   await page.evaluate(() => window._game.input.calibrateGyro());   // what a ride start does
   await sleep(1500);
@@ -175,6 +178,8 @@ console.log('RB-05 frozen motion');
   await hid.freezeMotion('body', false);
   s = await until((x) => !x.frozen && Math.sign(x.motion) === -way && Math.abs(x.motion) > 0.04);
   check(!s.frozen && Math.sign(s.motion) === -way && Math.abs(s.motion) > 0.04 && s.stick === 0, 'RB-05: motion is back: the controller steers again, from how it is held now', s);
+  t = await told();
+  check(t.n === 1 && t.since === 0, 'RB-05: and its end', t);
   check(s.bias < bias + 20, 'RB-05: a calibration during the freeze learned nothing from it', { before: bias, after: s.bias });
   await page.close();
 }
