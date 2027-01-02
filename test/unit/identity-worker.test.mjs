@@ -1106,6 +1106,13 @@ test('the Workshop: whose a sign-in is now, through a link, a sign-out everywher
     const both = await houseTandemGames.accountOfLogin(env, loginId);
     assert.equal(both.userId, alone.userId);
     assert.equal(both.logins.length, 2);
+    // The name and the picture come from the same login (Discord first), whichever signed in last.
+    await steamTicket(env);
+    const shown = await houseTandemGames.verifySession(env, steam.token);
+    const discord = db.prepare("SELECT display_name AS name, avatar_url AS avatar FROM user_logins WHERE provider = 'discord'").get();
+    assert.notEqual(db.prepare('SELECT display_name AS n FROM users WHERE id = ?').get(both.userId).n, discord.name);
+    assert.deepEqual([shown.name, shown.avatar], [discord.name, discord.avatar]);
+    assert.equal((await houseTandemGames.accountOfLogin(env, loginId)).name, discord.name);
     for (const l of both.logins) assert.equal((await houseTandemGames.accountOfLogin(env, l)).userId, alone.userId);
     assert.deepEqual(await houseTandemGames.goneLogins(env, [...both.logins, 99999]), [99999]);
 

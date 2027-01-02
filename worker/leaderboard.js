@@ -25,6 +25,7 @@ import {
   resolveSession, firstLogin, ensureDeviceLogin, signInErrorPage,
   handleAuthExchange, handleSignOutEverywhere, freshEnough, needFreshSignIn, realSignInClaims, fetchSteamProfile,
   allowedReturnTo,
+  accountFace,
 } from './accounts/identity.js';
 import {
   handleEraseStart, handleEraseSignIn, handleEraseAttach, handleEraseStatus, handleEraseConfirm, handleEraseCancel,
@@ -64,8 +65,7 @@ export const houseTandemGames = {
     const user = await env.DB.prepare('SELECT id, display_name, avatar_url FROM users WHERE id = ?').bind(payload.sub).first();
     if (!user) return null;
     const ids = await listIdentities(env, user.id);
-    const avatar = (ids.discord && ids.discord.avatar) || user.avatar_url;
-    return { userId: user.id, loginId: payload.lid, name: user.display_name, avatar };
+    return { userId: user.id, loginId: payload.lid, ...accountFace(ids, user) };
   },
   /**
    * The account a sign-in is on now, for House Tandem Workshop: it keeps what a player made by sign-in, so
@@ -76,9 +76,9 @@ export const houseTandemGames = {
     if (!Number.isInteger(loginId)) return null;
     // (SELECT *: token_version arrives with migration 0022.)
     const login = await env.DB.prepare('SELECT * FROM user_logins WHERE login_id = ?').bind(loginId).first();
-    const user = login && await env.DB.prepare('SELECT id, display_name FROM users WHERE id = ?').bind(login.user_id).first();
+    const user = login && await env.DB.prepare('SELECT id, display_name, avatar_url FROM users WHERE id = ?').bind(login.user_id).first();
     if (!user) return null;
-    return { userId: user.id, name: user.display_name, logins: await loginsOf(env, user.id), version: Number(login.token_version) || 0 };
+    return { userId: user.id, name: accountFace(await listIdentities(env, user.id), user).name, logins: await loginsOf(env, user.id), version: Number(login.token_version) || 0 };
   },
   /** Which of these sign-ins are gone (their account was deleted), so what was kept for them can go too. At most 90. */
   async goneLogins(env, loginIds) {
