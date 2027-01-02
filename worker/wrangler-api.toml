@@ -19,6 +19,9 @@ database_id = "e5d28c62-6e2e-4dd2-aceb-cd8254ac5736"
 CORS_ORIGIN = "https://tandemonium.housetandem.com,https://housetandem.com,https://www.housetandem.com,https://dice.housetandem.com,https://coins.housetandem.com,https://party.housetandem.com,https://workshop.housetandem.com,https://dashboard.housetandem.com"
 # #612: House Tandem Discord application (sign-in). DISCORD_CLIENT_SECRET is a secret.
 DISCORD_CLIENT_ID = "1568461616578699348"
+# House Tandem's itch.io OAuth application (sign-in). Public: itch.io uses PKCE and has no secret.
+# Its one callback is production's, so staging has none and answers "not set up yet".
+ITCH_CLIENT_ID = "701954219ac63a8825a1623c8300b5cd"
 # #612 · the House Tandem players' Discord: membership shows on the account page (needs the
 # DISCORD_BOT_TOKEN secret and the House Tandem bot in the server).
 DISCORD_GUILD_ID = "1560085412838379560"
