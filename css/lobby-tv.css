@@ -146,6 +146,12 @@ uf-system-bar#lobby-bar { display: none; }
   #lobby .level-cards-pairs > .level-card-tutorial :is(.level-card-icon, .level-card-name), #lobby .level-cards-pairs > .level-card-tourist :is(.level-card-icon, .level-card-name) { font-size: var(--uf-size-lg) !important; }
   #lobby .level-cards-pairs > .level-card-tutorial .level-card-desc, #lobby .level-cards-pairs > .level-card-tourist .level-card-desc { margin-top: 0 !important; }
   #lobby .level-cards-pairs .daily-warp-row { flex-direction: row; }
+  #lobby .level-cards-pairs > .level-card-tourist { flex-wrap: nowrap !important; }
+  #lobby .level-cards-pairs > .level-card-tourist .level-card-top { flex: 0 0 auto !important; flex-wrap: nowrap !important; }
+  #lobby .level-cards-pairs > .level-card-tourist .level-card-name-wrap { display: flex !important; flex-direction: row !important; align-items: center !important; gap: 8px !important; }
+  #lobby .level-cards-pairs > .level-card-tourist .level-card-experimental { flex: 0 0 auto !important; font-size: calc(9 * var(--ls)) !important; }
+  #lobby .level-cards-pairs > .daily-warp-row .daily-warp-btn { border-radius: 999px; white-space: nowrap; }
+  #lobby .level-cards-pairs > .level-card-tourist .level-card-desc { flex: 1 1 0 !important; white-space: nowrap !important; }
   #lobby .level-cards-pairs .daily-warp-btn { flex: 1 1 0; padding: var(--uf-space-2) var(--uf-space-3); font-size: var(--uf-size-sm); }
   #lobby .difficulty-selector { margin-top: var(--uf-space-5) !important; font-size: var(--uf-size-md) !important; }
   #lobby .level-cards-pairs ~ .difficulty-selector { margin-top: var(--uf-space-3) !important; }

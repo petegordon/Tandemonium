@@ -1660,13 +1660,23 @@
   /* Solo and couch co-op: Grandma's | Daily Ride over Slingshot | Daily Launch; the rest take the whole row. */
   .level-cards.level-cards-pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 360px; align-items: stretch; }
   .level-cards-pairs > .level-card-tutorial, .level-cards-pairs > .level-card-tourist { grid-column: 1 / -1; }
-  .level-cards-pairs > .level-card-slingshot:not(:has(+ .level-card-daily-launch)):not(:has(+ .level-card-stack-launch)):not(.level-card-daily-launch) { grid-column: 1 / -1; }
+  .level-cards-pairs > .level-card-slingshot:not(:has(+ .level-card-daily-launch)):not(.level-card-daily-launch) { grid-column: 1 / -1; }
+  /* the last row: Tourist on the left, Warp to tomorrow on the right; Tourist has it all when there's no warp */
+  .level-cards-pairs > .level-card-tourist:has(+ .daily-warp-row) { grid-column: 1; }
+  .level-cards-pairs > .daily-warp-row { grid-column: 2; }
   /* thin lines: icon, name, description side by side */
   .level-cards-pairs > .level-card-tutorial, .level-cards-pairs > .level-card-tourist { display: flex; align-items: center; gap: 10px; padding-top: 5px; padding-bottom: 5px; }
   .level-cards-pairs > :is(.level-card-tutorial, .level-card-tourist) .level-card-top { flex: 0 0 auto; margin-bottom: 0; }
   .level-cards-pairs > :is(.level-card-tutorial, .level-card-tourist) .level-card-desc { flex: 1 1 0; min-width: 0; margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .level-cards-pairs > :is(.level-card-tutorial, .level-card-tourist) .level-card-record:empty { display: none; }
   .level-cards-pairs > .level-card-tourist .level-card-name-wrap { flex-direction: row; align-items: center; gap: 8px; }
+  /* half the row on a phone: name, Experimental and the words under each other (one line again in lobby-tv.css) */
+  .level-cards-pairs > .level-card-tourist:has(+ .daily-warp-row) { flex-wrap: wrap; row-gap: 2px; }
+  .level-cards-pairs > .level-card-tourist:has(+ .daily-warp-row) .level-card-top { flex: 1 1 100%; flex-wrap: wrap; row-gap: 0; }
+  .level-cards-pairs > .level-card-tourist:has(+ .daily-warp-row) .level-card-name-wrap { display: contents; }
+  .level-cards-pairs > .level-card-tourist:has(+ .daily-warp-row) .level-card-experimental { flex: 1 1 100%; margin-top: 0; font-size: 11px; }
+  .level-cards-pairs > .daily-warp-row .daily-warp-btn { border-radius: 10px; white-space: normal; }
+  .level-cards-pairs > .level-card-tourist:has(+ .daily-warp-row) .level-card-desc { flex: 1 1 100%; white-space: normal; }
   .level-cards-pairs > .level-card-stack > .level-card { flex: 1 1 auto; }
   .level-card-daily-launch { border-color: rgba(255, 210, 63, 0.55); }
   .level-cards-pairs .level-card { padding: 8px; }
