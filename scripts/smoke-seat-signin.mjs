@@ -317,8 +317,8 @@ const cardClick = (page, n, sel) => page.evaluate(([k, s]) => { const b = docume
   const c1 = await card(page, 1);
   check(c1.state === 'signed-in' && c1.pics.join() === 'steam' && c1.buttons.includes('Link Discord') && !c1.buttons.includes('Not me'), "SS-05: P1's card on Steam: Steam picture + Link Discord (no Not me)", c1);
   const drP1 = await person(page, '#dr-cards .dr-card[data-n="1"] .dr-who');
-  const p1Name = await page.evaluate(() => window._game.lobby.auth.getUser().name);
-  check(drP1 && drP1.name === p1Name && drP1.source === 'steam' && drP1.badge === 'Steam', "SS-05: P1's card title on Steam: the Steam picture and badge, under the account's name", { drP1, p1Name });
+  const p1Name = await page.evaluate(() => window._game.lobby.auth.getUser().identities.steam.name);
+  check(drP1 && drP1.name === p1Name && drP1.source === 'steam' && drP1.badge === 'Steam', "SS-05: P1's card title on Steam: the Steam picture and badge, with the Steam name", { drP1, p1Name });
   // Steam + Discord both linked: the Steam app still leads with Steam; the web would lead with Discord.
   const lead = await page.evaluate(() => {
     const l = window._game.lobby; const u = l.auth.user; const was = u.identities;

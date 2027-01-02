@@ -17,7 +17,7 @@
 // Both need a sign-in on the page from the last hour (HANDOFF_FRESH_S), like any hand-off.
 
 import {
-  b64url, randomId, randomCode, sha256, nowS, sessionClaims, freshEnough, needFreshSignIn, basisOf, sessionFor,
+  b64url, randomId, randomCode, sha256, nowS, sessionClaims, freshEnough, needFreshSignIn, basisOf, sessionFor, accountFace,
   allowedReturnTo, cleanNonceHash, cleanDeviceId, updateRequired, requestingDevice, liveRequest, claimGuestPairs,
   REQUEST_TTL_S, HANDOFF_FRESH_S,
 } from './identity.js';
@@ -133,7 +133,8 @@ export async function handleHouseFinish(request, env, corsOrigin, userId, deps, 
   await env.DB.prepare("UPDATE auth_requests SET status = 'done', result_json = ?, profile_json = NULL WHERE id = ?")
     .bind(JSON.stringify(result), row.id).run();
   deps.writeMetric && deps.writeMetric(env, 'auth_house_device');
-  return deps.jsonResponse({ done: true, name: result.user.name }, 200, corsOrigin);
+  const { identities, name, avatar } = result.user;
+  return deps.jsonResponse({ done: true, name: accountFace(identities, { display_name: name, avatar_url: avatar }).name }, 200, corsOrigin);
 }
 
 /** POST /auth/exchange for a request this page finished: the session it passed on. */

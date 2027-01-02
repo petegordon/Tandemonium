@@ -123,6 +123,15 @@ export async function listIdentities(env, userId) {
 }
 
 /** The account a sign-in belongs to (or null). */
+/**
+ * The name and picture other games show for an account: both from the same sign-in, the first it has of
+ * Discord, Steam, itch.io (the order `loginPictures` uses in @usersfirst/identity). `user` is its users row.
+ */
+export function accountFace(identities, user) {
+  const first = ['discord', 'steam', 'itch'].map((p) => identities[p]).find((i) => i && i.avatar);
+  return first ? { name: first.name || user.display_name, avatar: first.avatar } : { name: user.display_name, avatar: user.avatar_url };
+}
+
 async function identityOwner(env, provider, providerId, name = null, avatar = null) {
   providerId = String(providerId);
   const existing = await env.DB.prepare(

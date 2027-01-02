@@ -2957,7 +2957,8 @@ export class Lobby {
         this.toggleProfile.classList.add('active');
         this.toggleLeaderboard.classList.add('active');
         const pics = identityPictures(user);
-        popupName.textContent = user.name || '';
+        const shown = this.seatPerson(1);   // the name that goes with the first picture
+        popupName.textContent = (shown && shown.name) || user.name || '';
         // One line per login: Discord always (a missing one is the Link Discord button: a Steam
         // player can add it, and it puts both on one House Tandem account), Steam when it is
         // linked or this is the Steam build. Pictures come from the avatar cache when it has them.
@@ -9448,7 +9449,7 @@ export class Lobby {
   /**
    * #612 · who sits in seat n, for the picture and name next to their controller: Player 1 is
    * the game's own account (its Steam sign-in first in the Steam app, else Discord), seats 2–4
-   * their own Discord sign-ins. The name is the account's (what the rest of the game calls them).
+   * their own sign-ins. The name is the one that goes with the picture.
    * { name, pic, source } or null when nobody is signed in.
    */
   seatPerson(n) {
@@ -9457,9 +9458,9 @@ export class Lobby {
     else { try { const a = this.seatAccounts.get(n); user = a && a.user; } catch (e) {} }
     if (!user) return null;
     const ids = user.identities || {};
-    const order = n === 1 && this._isSteam ? ['steam', 'discord'] : ['discord', 'steam'];
+    const order = n === 1 && this._isSteam ? ['steam', 'discord', 'itch'] : ['discord', 'steam', 'itch'];
     for (const p of order) {
-      if (ids[p] && (ids[p].avatar || ids[p].name)) return { name: user.name || ids[p].name || 'Player ' + n, pic: ids[p].avatar || '', source: p };
+      if (ids[p] && (ids[p].avatar || ids[p].name)) return { name: ids[p].name || user.name || 'Player ' + n, pic: ids[p].avatar || '', source: p };
     }
     const src = user.provider === 'steam' || user.provider === 'discord' ? user.provider : '';
     return { name: user.name || 'Player ' + n, pic: user.avatar || '', source: src };
