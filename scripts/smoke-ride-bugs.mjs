@@ -4,6 +4,7 @@
 //   RB-02  #895  the tutorial ends at its finish line, not 5 m before it
 //   RB-03  #895  a bike that went back past the start line still finishes at the line
 //   RB-04  #907  Grandma's house is solid: in the ride and in the finish slow motion
+//   RB-06         finishing on a phone: no error, and the end screen's buttons ignore a stray tap at first
 //   RB-05  #822  a Steam Controller whose motion freezes: the lean eases off, Steam's tilt on the twin pad
 //                steers, and the controller's own tilt takes over again when it is back
 import { startHarness, sleep, waitState } from './lib/smoke-harness.mjs';
@@ -120,6 +121,19 @@ console.log('RB-01 D-pad');
   await page.close();
 }
 
+console.log('RB-06 finish on a phone');
+{
+  const before = h.errors.length;
+  const page = await h.gamePage({ storage: DONE, viewport: { width: 390, height: 844, isMobile: true, hasTouch: true }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  await page.evaluate(() => { const g = window._game; g.lobby.selectedLevel = g.lobby.selectedLevel || { id: 'grandma' }; g._showVictory(false); });
+  await sleep(150);
+  const guard = await page.evaluate(() => getComputedStyle(document.getElementById('victory-sheet')).pointerEvents);
+  await sleep(2200);
+  const open = await page.evaluate(() => getComputedStyle(document.getElementById('victory-sheet')).pointerEvents);
+  check(h.errors.length === before && guard === 'none' && open !== 'none', 'RB-06: the end screen opens without an error; its buttons wake after a moment', { errors: h.errors.slice(before), guard, open });
+  await page.close();
+}
+
 console.log('RB-05 frozen motion');
 {
   const page = await h.gamePage({ storage: DONE, before: async (p) => {
@@ -154,6 +168,9 @@ console.log('RB-05 frozen motion');
   s = await until((x) => x.frozen && Math.abs(x.motion) < 0.01);
   check(s.frozen && Math.abs(s.motion) < 0.01, 'RB-05: motion froze while tilted: the lean eases to level instead of sticking', s);
   check(s.stick < -0.3, "RB-05: Steam's tilt on the twin pad steers meanwhile", s);
+  const told = () => page.evaluate(async () => { const g = window._game, a = await import('/js/analytics.js'); void a; g._reportFrozenMotion(); return { n: g._freezesTold || 0, since: g.input._frozenSince || 0 }; });
+  let t = await told();
+  check(t.n === 1 && t.since > 0, 'RB-05: the freeze is reported, once', t);
   const bias = s.bias;
   await page.evaluate(() => window._game.input.calibrateGyro());   // what a ride start does
   await sleep(1500);
@@ -161,6 +178,8 @@ console.log('RB-05 frozen motion');
   await hid.freezeMotion('body', false);
   s = await until((x) => !x.frozen && Math.sign(x.motion) === -way && Math.abs(x.motion) > 0.04);
   check(!s.frozen && Math.sign(s.motion) === -way && Math.abs(s.motion) > 0.04 && s.stick === 0, 'RB-05: motion is back: the controller steers again, from how it is held now', s);
+  t = await told();
+  check(t.n === 1 && t.since === 0, 'RB-05: and its end', t);
   check(s.bias < bias + 20, 'RB-05: a calibration during the freeze learned nothing from it', { before: bias, after: s.bias });
   await page.close();
 }

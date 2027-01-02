@@ -3004,6 +3004,26 @@ class Game {
   }
 
   // Ti1 — noise-based crash impact used for crashes and tree hits.
+  /**
+   * #822 · tell the dashboard when a controller's motion freezes (Steam took the sensor) and when it is back.
+   * The log file that says so stays on the player's own PC. At most 20 a launch.
+   */
+  _reportFrozenMotion() {
+    for (const [seat, im] of [['p1', this.input], ['p2', this.inputP2]]) {
+      if (!im) continue;
+      const frozen = !!im.motionFrozen, now = performance.now();
+      if (frozen === !!im._frozenSince || (this._freezesTold || 0) >= 20) continue;
+      if (frozen) {
+        im._frozenSince = now;
+        this._freezesTold = (this._freezesTold || 0) + 1;
+        analytics.trackEvent('motion_frozen', { seat, controller: im._gpName || null, state: this.state });
+      } else {
+        analytics.trackEvent('motion_back', { seat, ms: Math.round(now - im._frozenSince) });
+        im._frozenSince = 0;
+      }
+    }
+  }
+
   _playCrash(intensity = 1) {
     this.audioEngine.crash(intensity);
     this.phonePad?.cue('crash');
@@ -7021,9 +7041,11 @@ class Game {
     // prevents misfires. On desktop/TV, pedal inputs (triggers/keys) are
     // separate from selection inputs (A button/mouse), so no cooldown needed.
     if (isMobile) {
-      this._overlayCooldownUntil = performance.now() + 5000;
-      victoryBtns.forEach(b => b.style.pointerEvents = 'none');
-      setTimeout(() => victoryBtns.forEach(b => b.style.pointerEvents = ''), 5000);
+      // (the finish slow motion comes first now, so a short guard is enough; its list of buttons went missing in
+      // #498, and every finish on a phone stopped here with an error: "victoryBtns is not defined")
+      const sheet = document.getElementById('victory-sheet');
+      this._overlayCooldownUntil = performance.now() + 1500;
+      if (sheet) { sheet.style.pointerEvents = 'none'; setTimeout(() => { sheet.style.pointerEvents = ''; }, 1500); }
     }
 
     // Show purchase CTA for unlicensed stokers after victory
@@ -9301,6 +9323,7 @@ class Game {
     // Poll gamepad every frame before reading any input
     this.input.pollGamepad();
     if (this.inputP2) this.inputP2.pollGamepad();
+    this._reportFrozenMotion();
     if (this.versusRigs) {
       for (const rig of this.versusRigs) {
         for (const m of rig.members) {
