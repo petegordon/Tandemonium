@@ -59,7 +59,7 @@ export const DEMO_NUDGE_AT = 35;
 /**
  * The demo (#641, Pete 2026-11-07, replacing #400's Weekly Ride): Tutorial,
  * Grandma's, the real Daily Ride (3 rides a day, opened by finishing the
- * Tutorial and Grandma's), and the Slingshot to stage 3. Co-op stays; Versus,
+ * Tutorial and Grandma's), the Slingshot to stage 3 and the Daily Launch. Co-op stays; Versus,
  * Tourist, five bike colours and 80 achievements are the full game's.
  */
 export const DEMO_RULES = Object.freeze({

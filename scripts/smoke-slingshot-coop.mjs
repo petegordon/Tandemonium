@@ -10,7 +10,7 @@
 //   SC-05  Player 2's A launches again
 //   SC-06  Player 2's controller dropping pauses the aim
 //   SC-07  leaving through the lobby clears co-op; solo Slingshot is solo again
-//   SC-08  the demo has two-player Slingshot too, up to its stage 3, without the Daily Launch
+//   SC-08  the demo has two-player Slingshot too, up to its stage 3, and the Daily Launch
 //   SC-09  the Daily Launch in co-op: the fixed slingshot, medals, and the pair's own best of the day
 import { startHarness, sleep, clickId, waitState } from './lib/smoke-harness.mjs';
 import { installFakeGamepads, fakePads } from './lib/fake-gamepads.mjs';
@@ -185,7 +185,7 @@ await page.close();
 {
   const demo = await coopLevels('?demo=1');
   check(await hasCard(demo.page), "SC-08: the demo's co-op list has Slingshot");
-  check(await demo.page.evaluate(() => !document.querySelector('#level-cards .level-card-daily-launch')), 'SC-08: the Daily Launch stays in the full game');
+  check(await demo.page.evaluate(() => !!document.querySelector('#level-cards .level-card-daily-launch')), 'SC-08: and the Daily Launch');
   await h.shot(demo.page, 'sc08-demo-list');
   await demo.page.evaluate(() => document.querySelector('#level-cards .level-card-slingshot').click());
   await clickId(demo.page, 'btn-start-ride');
