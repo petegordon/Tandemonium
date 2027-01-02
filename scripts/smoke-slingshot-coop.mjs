@@ -5,6 +5,7 @@
 //   SC-03  letting go launches one tandem; both leans steer it and move their own goose
 //   SC-10  #937 · two full bands: each follows its own player, the tandem sits midway, the first to let go is
 //          frozen while the other still aims, and after a second it launches by itself
+//   SC-11  a round stick held down-and-aside takes either player's band all the way back and all the way over
 //   SC-04  the results say how the release went and bank the pair's best, not the solo one
 //   SC-05  Player 2's A launches again
 //   SC-06  Player 2's controller dropping pauses the aim
@@ -66,10 +67,30 @@ check(s.state === 'slingAim' && !s.duo, 'SC-02: one player letting go alone does
 const bands = () => page.evaluate(() => {
   const g = window._game, r = g._slingRig, right = r._ridersRight, c = r._center;
   const across = (v) => (v.x - c.x) * right.x + (v.z - c.z) * right.z, back = (v) => -((v.x - c.x) * r._fwd.x + (v.z - c.z) * r._fwd.z);
-  return { red: r.bands.some((b) => b.visible) || r.pouch.visible, grips: r.duo.map((b) => ({ across: +(across(b.at) - b.off).toFixed(2), back: +back(b.at).toFixed(2), color: b.mat.color.getHexString(), halves: b.halves.length })),
+  return { red: r.bands.some((b) => b.visible) || r.pouch.visible, grips: r.duo.map((b) => ({ across: +(across(b.at) - b.apart).toFixed(2), seen: +across(b.at).toFixed(2), back: +back(b.at).toFixed(2), color: b.mat.color.getHexString(), halves: b.halves.length })),
     bike: +across(g.bike.position).toFixed(2), state: g.state, side: g._slingRun.side, pull: g._slingRun.pull, hint: document.querySelector('.sling-duo-hint').textContent,
     set: [...document.querySelectorAll('.sling-duo-side')].map((x) => x.classList.contains('released')), timer: document.querySelector('.sling-duo-timer').classList.contains('on') };
 });
+// SC-11 · both sticks at the rim of their circle, down and aside; then the other way round.
+for (const [name, one] of [['apart', -1], ['crossed', 1]]) {
+  const r = Math.SQRT1_2;
+  await pads.stick(0, 'LY', r); await pads.stick(p2, 'LY', r); await pads.stick(0, 'LX', one * r); await pads.stick(p2, 'LX', -one * r);
+  await sleep(900);
+  const w = await bands();
+  await h.shot(page, 'sc11-' + name);
+  check(w.grips.every((g, i) => Math.abs(g.seen - (i ? -one : one) * 1.4) < 0.03 && Math.abs(g.back - w.grips[0].back) < 0.03) && w.pull > 0.99, 'SC-11: both bands all the way back and all the way over (' + name + ')', w);
+}
+// …and each player alone reaches exactly as far left as right, on screen. (Nobody's stick goes home here: that would be letting go.)
+for (const [who, other] of [[0, p2], [p2, 0]]) {
+  const seen = [], r = Math.SQRT1_2;
+  await pads.stick(other, 'LY', 1); await pads.stick(other, 'LX', 0);
+  for (const dir of [-1, 1]) {
+    await pads.stick(who, 'LY', r); await pads.stick(who, 'LX', dir * r);
+    await sleep(600);
+    seen.push((await bands()).grips[who === 0 ? 0 : 1].seen);
+  }
+  check(Math.abs(seen[0] + 1.4) < 0.03 && Math.abs(seen[1] - 1.4) < 0.03, `SC-11: Player ${who === 0 ? 1 : 2} reaches as far left as right`, seen);
+}
 await pads.stick(0, 'LY', 1); await pads.stick(0, 'LX', -0.9); await pads.stick(p2, 'LY', 0.55); await pads.stick(p2, 'LX', 0.9);
 await sleep(1200);
 let b = await bands();

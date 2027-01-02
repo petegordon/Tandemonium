@@ -502,10 +502,8 @@ class SlingshotMode {
     if (k.ArrowRight || k.KeyD || btn(15)) kb.side = Math.min(1, kb.side + dt);
     const held = !!(k.ArrowDown || k.KeyS || btn(13));
     kb.pull = held ? Math.min(1, kb.pull + dt / 1.2) : 0;
-    const DZ = 0.15;
-    const ax = gp ? gp.axes[0] || 0 : 0, ay = gp ? gp.axes[1] || 0 : 0;
-    const stick = ay > DZ ? Math.min(1, (ay - DZ) / 0.8) : 0;
-    if (stick >= kb.pull && stick > 0) return { pull: stick, side: Math.abs(ax) > DZ ? Math.max(-1, Math.min(1, ax)) : 0 };
+    const stick = duo.stickAim(gp ? gp.axes[0] : 0, gp ? gp.axes[1] : 0);
+    if (stick.pull >= kb.pull && stick.pull > 0) return stick;
     return { pull: kb.pull, side: kb.side };
   }
 

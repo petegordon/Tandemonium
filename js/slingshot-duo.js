@@ -39,6 +39,22 @@ export function duoAim(p1, p2) {
   return { pull: (a + b) / 2, side: (a * clamp(p1.side || 0, -1, 1) + b * clamp(p2.side || 0, -1, 1)) / (a + b) };
 }
 
+/**
+ * A player's left stick as their pull and aim. A stick moves in a circle: pushed down and to the side it
+ * reads only about 0.7 each way, which kept a band to half of its reach. So the circle is stretched to a
+ * square: straight down is a full pull, and down-left or down-right is a full pull AND full aside.
+ * @param {number} ax @param {number} ay  -1..1, +y = pulled back @returns {Aim}
+ */
+export function stickAim(ax, ay) {
+  const DZ = 0.15, FULL = 0.95;                      // (a worn stick may not quite reach 1)
+  const x = ax || 0, y = ay || 0, far = Math.max(Math.abs(x), Math.abs(y));
+  if (!far) return { pull: 0, side: 0 };
+  const stretch = Math.hypot(x, y) / far;
+  const axis = (v) => clamp((Math.abs(v * stretch) - DZ) / (FULL - DZ), 0, 1);
+  const pull = y > 0 ? axis(y) : 0;
+  return { pull, side: pull > 0 && axis(x) > 0 ? Math.sign(x) * axis(x) : 0 };
+}
+
 const SLACK = Object.freeze({ pull: 0, side: 0 });
 const newSide = () => ({ recent: /** @type {{t: number, pull: number, side: number}[]} */ ([]), now: /** @type {Aim} */ (SLACK), shot: /** @type {Aim|null} */ (null), at: 0 });
 

@@ -1,7 +1,7 @@
 // #931, #937 · two players, two bands, one slingshot (js/slingshot-duo.js)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DUO, duoAim, duoTracker, duoUpdate, duoReleaseText, loadPair, bankPair, bankPairDaily } from '../../js/slingshot-duo.js';
+import { DUO, stickAim, duoAim, duoTracker, duoUpdate, duoReleaseText, loadPair, bankPair, bankPairDaily } from '../../js/slingshot-duo.js';
 import { aimPose } from '../../js/slingshot.js';
 
 const store = () => { const m = new Map(); return { get: (k) => m.get(k) ?? null, set: (k, v) => m.set(k, v) }; };
@@ -12,6 +12,20 @@ function feed(rows) {
   for (const [t, a, b] of rows) { last = duoUpdate(tr, [aim(a), aim(b)], t); shot = shot || last.shot; alone = alone || last.alone; }
   return { shot, alone, last };
 }
+
+test('a round stick reaches the whole of a band: full pull and full aside together', () => {
+  const at = (deg) => stickAim(Math.sin(deg * Math.PI / 180), Math.cos(deg * Math.PI / 180));   // 0 = straight back
+  assert.deepEqual(at(0), { pull: 1, side: 0 });
+  assert.deepEqual(at(45), { pull: 1, side: 1 });
+  assert.deepEqual(at(-45), { pull: 1, side: -1 });
+  for (let d = 0, was = -1; d <= 45; d += 5) { const a = at(d); assert.equal(a.pull, 1); assert.ok(a.side >= was); was = a.side; }
+  assert.equal(at(90).pull, 0);
+  assert.deepEqual(stickAim(0.1, 0.1), { pull: 0, side: 0 }, 'a resting stick is slack');
+  assert.deepEqual(stickAim(0, -1), { pull: 0, side: 0 }, 'pushing forward is not a pull');
+  const half = stickAim(0, 0.55);
+  assert.ok(Math.abs(half.pull - 0.5) < 0.01, 'half way back is half the pull');
+  assert.deepEqual(stickAim(undefined, undefined), { pull: 0, side: 0 });
+});
 
 test('the two bands are averaged: the tandem sits midway between them', () => {
   assert.deepEqual(duoAim(aim(1), aim(1)), { pull: 1, side: 0 });
