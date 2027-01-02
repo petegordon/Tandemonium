@@ -5,6 +5,7 @@
 //   SC-03  letting go launches one tandem; both leans steer it and move their own goose
 //   SC-10  #937 · two full bands: each follows its own player, the tandem sits midway, the first to let go is
 //          frozen while the other still aims, and after a second it launches by itself
+//   SC-11  a round stick held down-and-aside takes either player's band all the way back and all the way over
 //   SC-04  the results say how the release went and bank the pair's best, not the solo one
 //   SC-05  Player 2's A launches again
 //   SC-06  Player 2's controller dropping pauses the aim
@@ -70,6 +71,15 @@ const bands = () => page.evaluate(() => {
     bike: +across(g.bike.position).toFixed(2), state: g.state, side: g._slingRun.side, pull: g._slingRun.pull, hint: document.querySelector('.sling-duo-hint').textContent,
     set: [...document.querySelectorAll('.sling-duo-side')].map((x) => x.classList.contains('released')), timer: document.querySelector('.sling-duo-timer').classList.contains('on') };
 });
+// SC-11 · both sticks at the rim of their circle, down and aside; then the other way round.
+for (const [name, one] of [['apart', -1], ['crossed', 1]]) {
+  const r = Math.SQRT1_2;
+  await pads.stick(0, 'LY', r); await pads.stick(p2, 'LY', r); await pads.stick(0, 'LX', one * r); await pads.stick(p2, 'LX', -one * r);
+  await sleep(900);
+  const w = await bands();
+  await h.shot(page, 'sc11-' + name);
+  check(w.grips.every((g, i) => Math.abs(g.across - (i ? -one : one) * 1.4) < 0.03 && Math.abs(g.back - w.grips[0].back) < 0.03) && w.pull > 0.99, 'SC-11: both bands all the way back and all the way over (' + name + ')', w);
+}
 await pads.stick(0, 'LY', 1); await pads.stick(0, 'LX', -0.9); await pads.stick(p2, 'LY', 0.55); await pads.stick(p2, 'LX', 0.9);
 await sleep(1200);
 let b = await bands();
