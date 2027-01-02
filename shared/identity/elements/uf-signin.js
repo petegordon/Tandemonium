@@ -1,11 +1,16 @@
 // @ts-check
 // ============================================================
-// <uf-signin> — "Sign in with Discord", "Sign in with Steam"
+// <uf-signin> — "Sign in with House Tandem", or one button per login
 // ============================================================
 //
-//   <uf-signin providers="discord steam"></uf-signin>
+//   <uf-signin providers="house"></uf-signin>
+// "Sign in with House Tandem" (0.8): what a game shows. One button; the page it opens
+// (housetandem.com/signin) offers every login, so a new one never needs a change in a game.
+//
+//   <uf-signin providers="discord steam"></uf-signin>   one button per login: that page, and the account pages
 //   el.addEventListener('uf-signin', (e) => client.signInRedirect(e.detail.provider));
 //
+// itch.io is offered only where the host asks for it: providers="discord steam itch".
 // One button per provider, each in that provider's own colours with its mark. A browser on
 // the same device; a TV or a desktop build uses <uf-device-signin>.
 //
@@ -24,7 +29,7 @@
 //   style="font-size: …"   any other size
 //   block                  the buttons fill the width of the element (a narrow popup, a phone)
 //
-// Parts (stable names; el.named(name), or el.button(provider)): signin-discord, signin-steam, error.
+// Parts (stable names; el.named(name), or el.button(provider)): signin-house, signin-discord, signin-steam, signin-itch, error.
 // el.buttons() lists the buttons top to bottom for a host that keeps its own focus list.
 // Setting busy, error or links keeps the same button nodes, so focus stays where it was.
 
@@ -32,7 +37,8 @@ import { IdentityElement, esc } from './base.js';
 import { TEXT } from '../text.js';
 import { providerIcon } from './icons.js';
 
-const KNOWN = ['discord', 'steam'];
+const KNOWN = ['house', 'discord', 'steam', 'itch'];
+const DEFAULT = ['discord', 'steam'];
 
 export class UfSignin extends IdentityElement {
   /** @override */ static tag = 'uf-signin';
@@ -50,10 +56,16 @@ export class UfSignin extends IdentityElement {
     uf-signin[block] { align-items: stretch; }
     /* (less side padding: in a narrow box the words must stay on one line) */
     uf-signin[block] .uf-id-provider { min-width: 0; width: 100%; padding-left: .75em; padding-right: .75em; }
+    uf-signin .uf-id-provider[data-provider="house"] { background: #0a0a0f; border-color: #2ef33c; }
+    uf-signin .uf-id-provider[data-provider="house"]:hover { background: #16321a; }
+    uf-signin .uf-id-provider[data-provider="house"] { padding-left: .9em; padding-right: .9em; }
+    uf-signin .uf-id-provider .uf-id-icon[data-mark="house"] { width: 3em; height: 1.02em; }
     uf-signin .uf-id-provider[data-provider="discord"] { background: #5865f2; }
     uf-signin .uf-id-provider[data-provider="discord"]:hover { background: #4752c4; }
     uf-signin .uf-id-provider[data-provider="steam"] { background: #171a21; border-color: #66c0f4; }
     uf-signin .uf-id-provider[data-provider="steam"]:hover { background: #2a475e; }
+    uf-signin .uf-id-provider[data-provider="itch"] { background: #171a21; border-color: #fa5c5c; }
+    uf-signin .uf-id-provider[data-provider="itch"]:hover { background: #4f2529; }
     uf-signin .uf-id-provider:focus-visible, uf-signin .uf-id-provider.uf-focus { outline: 3px solid var(--uf-color-focus, #ffd36b); outline-offset: 2px; }
     uf-signin .uf-id-provider[aria-disabled="true"], uf-signin .uf-id-provider[disabled] { opacity: .6; cursor: wait; }
     uf-signin .uf-id-error { margin: 0; color: var(--uf-color-danger, #ff9b8a); font: 600 .875em/1.4 var(--uf-font-ui, system-ui, sans-serif); text-align: center; }
@@ -75,7 +87,7 @@ export class UfSignin extends IdentityElement {
   /** The providers to offer, in order (attribute `providers`, default "discord steam"). */
   get providers() {
     const list = String(this.getAttribute('providers') || 'discord steam').split(/[\s,]+/).filter((p) => KNOWN.includes(p));
-    return list.length ? list : KNOWN;
+    return list.length ? list : DEFAULT;
   }
 
   get links() { return this._links; }

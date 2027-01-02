@@ -4255,12 +4255,12 @@
   @media (prefers-reduced-motion: reduce) { .dr-rows { animation: none; } }
   .dr-preview--static { display: grid; place-content: center; box-sizing: border-box; text-align: center; font: 700 var(--uf-size-xl)/1.3 var(--uf-font-ui); color: var(--uf-color-fg); }
   .dr-summary { margin: 0; font: var(--uf-size-sm)/1.35 var(--uf-font-ui); color: var(--uf-color-fg-muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  /* #612 · the card's account row: Sign in with Discord / QR + code / picture, name, Not me */
+  /* #612 · the card's account row: Sign in with House Tandem / QR + code / picture, name, Not me */
   .dr-account { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; font: var(--uf-size-sm)/1.35 var(--uf-font-ui); }
   .dr-account[hidden] { display: none; }
   .dr-account .opt-btn { width: auto; flex: 0 1 auto; }
-  .dr-acc-discord { background: #5865f2 !important; border-color: #5865f2 !important; color: #fff !important; }
-  .dr-acc-discord:disabled { opacity: 0.4; cursor: default; }
+  .dr-acc-house { background: #0a0a0f !important; border-color: #2ef33c !important; color: #fff !important; }
+  .dr-acc-house:disabled { opacity: 0.4; cursor: default; }
   .dr-acc-wait { flex-basis: 100%; }
   /* A code showing: make room for the QR (the look summary and the stick hint step aside). */
   .dr-card:has(.dr-account[data-state="pending"]) .dr-summary,
@@ -5648,7 +5648,7 @@ ON</button>
 <div id="lobby">
   <div id="lobby-top-bar">
     <div id="lobby-auth" style="display:none;">
-      <button class="lobby-auth-btn" id="btn-sign-in">Sign in with Discord</button>
+      <button class="lobby-auth-btn" id="btn-sign-in">Sign in with House Tandem</button>
       <div id="user-info" style="display:none;">
         <img id="user-avatar" class="user-avatar" style="display:none;" alt="">
         <span id="user-name"></span>
@@ -5709,15 +5709,15 @@ ON</button>
             <uf-profile-card id="profile-popup-card" providers="discord" size="sm" block signout="danger"></uf-profile-card>
             <button class="profile-popup-back" id="profile-popup-back">CLOSE</button>
           </div>
-          <!-- #612: Discord replaces Google. Same device: the button goes to
-               Discord and back. TV / desktop app: scan the QR with a phone (or the
+          <!-- Sign in with House Tandem (housetandem-web #90). Same device: the button goes to
+               housetandem.com/signin and back. TV / desktop app: scan the QR with a phone (or the
                desktop app opens your browser), sign in, type the code. -->
           <div id="profile-popup-signin" style="display:none;">
             <div class="profile-popup-title">Sign in to House Tandem</div>
             <div class="profile-popup-sub">Save your scores, achievements and Tandem Tokens everywhere you play.</div>
             <!-- The shared <uf-signin> (lab #146). The Steam build adds Steam first: it signs
                  back in with this PC's Steam account (the ticket). -->
-            <uf-signin id="profile-popup-providers" providers="discord" size="sm" block></uf-signin>
+            <uf-signin id="profile-popup-providers" providers="house" size="sm" block></uf-signin>
             <button class="profile-popup-back" id="profile-popup-signin-back">CLOSE</button>
           </div>
           <!-- The device-code steps; lobby.js moves this into whichever section is showing. -->
@@ -5725,7 +5725,7 @@ ON</button>
             <div class="profile-popup-qr" id="profile-popup-qr"></div>
             <ol class="profile-popup-steps">
               <li>Scan with your phone&rsquo;s camera</li>
-              <li>Sign in with Discord</li>
+              <li>Sign in</li>
               <li>Type this code on your phone <b class="profile-popup-code" id="profile-popup-code"></b></li>
             </ol>
             <div class="profile-popup-device-status" id="profile-popup-device-status" role="status"></div>
@@ -6347,7 +6347,7 @@ ON</button>
       </div>
       <div class="help-toggle-row">
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="7" r="3.5"/><path d="M3 18c0-3.5 3-6 7-6s7 2.5 7 6"/></svg>
-        <span><span class="help-toggle-name">Profile</span> <span class="help-toggle-desc" id="help-profile-desc">— Sign in with Discord to save scores everywhere you play</span></span>
+        <span><span class="help-toggle-name">Profile</span> <span class="help-toggle-desc" id="help-profile-desc">— Sign in with House Tandem to save scores everywhere you play</span></span>
       </div>
       <div class="help-toggle-row">
         <span class="help-icon help-icon-all" style="font-size:10px;font-weight:700">ALL</span>

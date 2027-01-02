@@ -4,7 +4,7 @@
 // API is faked in the page (window.fetch), so no network.
 //
 //   SS-01  local co-op, P2 seated on a DualSense: each Wardrobe card has an account row
-//          (Sign in with Discord), reachable by that card's own pad
+//          (Sign in with House Tandem), reachable by that card's own pad
 //   SS-02  P2's Sign in shows a QR + 4-letter code on P2's card only; P1 stays signed out;
 //          when the phone finishes, P2's card shows Sam's picture + name + Not me, and the
 //          stoker seat card says Sam
@@ -43,7 +43,7 @@ function fakeApi() {
     if (!/tandemonium-api|workers\.dev/.test(url)) return real(input, init);
     const p = new URL(url).pathname;
     const auth = init.headers && (init.headers.Authorization || init.headers.authorization);
-    if (p === '/auth/discord/begin') { window.__api.begins.push({ authed: !!auth }); window.__api.polls = 0; return json({ id: 'd' + window.__api.begins.length, secret: 's', code: 'Q4MZ', url: 'https://tandemonium-api.example.workers.dev/auth/discord/go?r=d1', expires_in: 600 }); }
+    if (p === '/auth/house/begin') { window.__api.begins.push({ authed: !!auth }); window.__api.polls = 0; return json({ id: 'd' + window.__api.begins.length, secret: 's', code: 'Q4MZ', url: 'https://housetandem.com/signin?r=d1', expires_in: 600 }); }
     if (p === '/auth/poll') {
       window.__api.polls++;
       if (window.__api.polls < 2) return json({ status: 'pending' });
@@ -169,8 +169,8 @@ const cardClick = (page, n, sel) => page.evaluate(([k, s]) => { const b = docume
   await page.evaluate(() => window._game.lobby._openDressingRoom(2));
   await until(page, () => !!document.querySelector('#dr-cards .dr-card[data-n="2"] .dr-account button'));
   let c1 = await card(page, 1), c2 = await card(page, 2);
-  check(c1 && c1.state === 'signed-out' && c1.buttons[0] === 'Sign in with Discord', "SS-01: P1's card: Sign in with Discord", c1);
-  check(c2 && c2.state === 'signed-out' && c2.buttons[0] === 'Sign in with Discord', "SS-01: P2's card: Sign in with Discord", c2);
+  check(c1 && c1.state === 'signed-out' && c1.buttons[0] === 'Sign in with House Tandem', "SS-01: P1's card: Sign in with House Tandem", c1);
+  check(c2 && c2.state === 'signed-out' && c2.buttons[0] === 'Sign in with House Tandem', "SS-01: P2's card: Sign in with House Tandem", c2);
   const reach = await page.evaluate(() => { const r = window._game.lobby._room; const c = r.cards.get(2); return r._items(c).some((b) => b.dataset.act === 'acc-signin'); });
   check(reach, "SS-01: P2's own pad can reach their Sign in button");
   await h.shot(page, 'ss01-cards');
@@ -185,7 +185,7 @@ const cardClick = (page, n, sel) => page.evaluate(([k, s]) => { const b = docume
   c1 = await card(page, 1); c2 = await card(page, 2);
   check(c2.state === 'pending' && c2.qr && c2.code === 'Q4MZ', "SS-02: P2's card shows its own QR + code", c2);
   check(c1.state === 'signed-out' && !c1.qr, "SS-02: P1's card is untouched", c1);
-  check(c1.disabled.includes('Sign in with Discord') && /Waiting for P2 to sign in/.test(c1.status), "SS-02: one QR at a time: P1's Sign in waits, with a note", c1);
+  check(c1.disabled.includes('Sign in with House Tandem') && /Waiting for P2 to sign in/.test(c1.status), "SS-02: one QR at a time: P1's Sign in waits, with a note", c1);
   const p1Reach = await page.evaluate(() => { const r = window._game.lobby._room; return r._items(r.cards.get(1)).some((b) => b.dataset.act === 'acc-signin'); });
   check(!p1Reach, "SS-02: P1's pad skips the greyed Sign in");
   check(c2.buttons.includes('Hide'), "SS-02: the open card's button is Hide", c2.buttons);
@@ -276,7 +276,7 @@ const cardClick = (page, n, sel) => page.evaluate(([k, s]) => { const b = docume
   await cardClick(page, 1, '[data-act="acc-signin"]');
   await until(page, () => document.querySelector('#dr-cards .dr-card[data-n="1"] .dr-account')?.dataset.state === 'pending');
   const waiting = await card(page, 2);
-  check(waiting.disabled.includes('Sign in with Discord') && /Waiting for P1/.test(waiting.status), "SS-04: P1's code open → P2 waits", waiting);
+  check(waiting.disabled.includes('Sign in with House Tandem') && /Waiting for P1/.test(waiting.status), "SS-04: P1's code open → P2 waits", waiting);
   await h.shot(page, 'ss04-one-qr');
   await cardClick(page, 1, '[data-act="acc-cancel"]');
   await until(page, () => document.querySelector('#dr-cards .dr-card[data-n="1"] .dr-account')?.dataset.state === 'signed-out');

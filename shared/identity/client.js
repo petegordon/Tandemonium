@@ -3,7 +3,7 @@
 // IdentityClient — a House Tandem session, in any game or site
 // ============================================================
 //
-// One account, several logins (Discord, Steam, Google). This is the client half
+// One account, several logins (Discord, Steam, itch.io, Google). This is the client half
 // of the account system every House Tandem game shares (the server half lives in
 // Tandemonium's API, worker/accounts/). It has no DOM and no game in it: a game
 // gives it an API address and somewhere to keep the session, and gets
@@ -125,12 +125,12 @@ export function takeRedirect(loc = globalThis.location, hist = globalThis.histor
   return out.result || out.link ? out : null;
 }
 
-/** The logins to picture, left to right: Discord, then Steam, then anything else. */
+/** The logins to picture, left to right: Discord, then Steam, then itch.io. */
 export function loginPictures(user) {
   if (!user) return [];
   const ids = user.identities || {};
   const out = [];
-  for (const p of ['discord', 'steam']) {
+  for (const p of ['discord', 'steam', 'itch']) {
     if (ids[p] && ids[p].avatar) out.push({ provider: p, avatar: ids[p].avatar, name: ids[p].name });
   }
   if (!out.length && user.avatar) out.push({ provider: user.provider || 'account', avatar: user.avatar, name: user.name });
@@ -297,12 +297,15 @@ export class IdentityClient {
    * `scopes`: the Discord permissions chosen. An empty list is a choice too (none of them).
    * `anyTab`: the provider may come back in a new tab of this browser (a prepared link that
    * opens the Discord app on a phone), so the sign-in's value is kept for the browser.
-   * @param {'discord'|'steam'} provider
+   * `'house'` is "Sign in with House Tandem" (0.8): housetandem.com/signin offers every login
+   * and comes back the same way. It may come back in a new tab, so `anyTab` is on for it.
+   * @param {'house'|'discord'|'steam'|'itch'} provider
    * @param {{ mode?: 'redirect'|'device', link?: boolean, returnTo?: string, joinServer?: boolean, scopes?: string[], anyTab?: boolean }} [o]
    */
-  async begin(provider, { mode = 'redirect', link = false, returnTo, joinServer, scopes, anyTab = false } = {}) {
+  async begin(provider, { mode = 'redirect', link = false, returnTo, joinServer, scopes, anyTab = provider === 'house' } = {}) {
     /** @type {Record<string, any>} */
     const body = { device_id: this._deviceId() };
+    if (provider === 'house') body.mode = mode;
     if (provider === 'discord') {
       body.mode = mode;
       if (joinServer) body.join_server = true;
@@ -485,7 +488,7 @@ export class IdentityClient {
 
   /**
    * Device code: a sign-in finished on another device. Resolves { url, code, expiresAt } for
-   * the QR, then polls. `onStatus('confirming')`: they are on their phone typing the code.
+   * the QR (housetandem.com/signin, which offers every login), then polls. `onStatus('confirming')`: they are on their phone typing the code.
    * `onDone(user, { linked, merged })` or `onDone(null, { error })` with error
    * 'expired' | 'cancelled' | 'has_account' | 'declined'. One at a time.
    * Adding a login to an account is done in a browser (linkRedirect), never by device code:
@@ -500,7 +503,7 @@ export class IdentityClient {
       return this._device;
     }
     this.cancelDevice();
-    const req = await this.begin('discord', { mode: 'device', link });
+    const req = await this.begin('house', { mode: 'device', link });
     const dev = {
       id: req.id, secret: req.secret, url: req.url, code: req.code, link,
       expiresAt: this._now() + (req.expires_in || 600) * 1000,
@@ -520,7 +523,8 @@ export class IdentityClient {
             this._finishDevice(dev, null, { error: 'declined' });
             return;
           }
-          this.apply(r.data.token, r.data.user, same ? { keep: true } : { provider: 'discord' }, same ? 'link' : 'signin');
+          const via = next && typeof next.via === 'string' ? next.via.split(':')[0] : 'discord';
+          this.apply(r.data.token, r.data.user, same ? { keep: true } : { provider: via }, same ? 'link' : 'signin');
           this._finishDevice(dev, this.user, { linked: !!r.data.linked, merged: !!r.data.merged });
           return;
         }

@@ -10,7 +10,7 @@
 //   });
 //   el.url = dev.url; el.code = dev.code;
 //
-// The player scans the QR with their phone, signs in with Discord there, and TYPES the code
+// The player scans the QR with their phone, signs in there (housetandem.com/signin: Discord, Steam or itch.io), and TYPES the code
 // this screen shows (the phone never shows it: a link someone sent them can't sign a
 // stranger's screen in). `open-here` adds a button for a desktop build that can open the
 // system browser instead; it emits `uf-open-here`.

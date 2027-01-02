@@ -13,7 +13,7 @@
 //      the account has Discord, the toast shows, Discord is on the left and Steam
 //      on the right. Then: signed out in the same popup, the device-code steps
 //      (with the code) are back.
-//   C. Phone browser: the Discord button goes to Discord and back (a redirect);
+//   C. Phone browser: Sign in with House Tandem goes to its page and back (a redirect);
 //      coming back with #ht_result=<id>.<code>, the page swaps the code and the
 //      value this tab kept for the session (/auth/exchange), and the code leaves
 //      the URL. A session token in the address (#ht_auth) signs nobody in and is
@@ -46,14 +46,14 @@ function fakeApi({ discordPic, steamPic, origin, scenario = '' }) {
     if (!/tandemonium-api|workers\.dev|housetandem/.test(url)) return realFetch(input, init);
     const p = new URL(url).pathname;
     const authed = !!(init.headers && (init.headers.Authorization || init.headers.authorization));
-    if (p === '/auth/discord/begin') {
+    if (p === '/auth/house/begin') {
       const body = JSON.parse(init.body || '{}');
       state.begins.push({ mode: body.mode, authed, return_to: body.return_to || null, nonce_hash: body.nonce_hash || null });
       save();
       // A redirect: the provider comes back to return_to with a short single-use code. (The
       // real one leaves the site and loads the page again; ?back=1 makes this one a page load.)
       if (body.mode === 'redirect') return json({ id: 'r1', code: null, url: origin + '/index.html?back=1#ht_result=r1.c0de', expires_in: 600 });
-      return json({ id: 'd1', secret: 's', code: 'K7QF', url: 'https://tandemonium-api.example.workers.dev/auth/discord/go?r=d1', expires_in: 600 });
+      return json({ id: 'd1', secret: 's', code: 'K7QF', url: 'https://housetandem.com/signin?r=d1', expires_in: 600 });
     }
     if (p === '/auth/exchange') {
       // The code is swapped for the session only with the value the beginning tab kept.
@@ -117,7 +117,7 @@ const popupState = (page) => page.evaluate(() => {
   const vis = (id) => visEl(document.getElementById(id));
   const text = (e) => (visEl(e) ? e.textContent.trim() : '');
   // lab #146 · the sign-in buttons, the login lines, Link and Sign out are the shared elements'
-  const signin = document.querySelector('#profile-popup-providers [data-provider="discord"]'), link = document.querySelector('#profile-popup-card button[data-act="link"][data-provider="discord"]');
+  const signin = document.querySelector('#profile-popup-providers [data-provider="house"]'), link = document.querySelector('#profile-popup-card button[data-act="link"][data-provider="discord"]');
   const steam = document.querySelector('#profile-popup-providers [data-provider="steam"]');
   const out = document.querySelector('#profile-popup-card button[data-act="signout"]');
   const focus = document.querySelector('#profile-popup .gamepad-focus');
@@ -149,7 +149,7 @@ const popupState = (page) => page.evaluate(() => {
   let s = await popupState(page);
   check(s.open && s.qr && !s.discordBtn && !s.linkBtn, 'A: on a TV the QR stands in for SIGN IN WITH DISCORD (no Google, no duplicate button)', s);
   check(s.qr && s.code === 'K7QF', 'A: the QR steps and the code show on a TV', s);
-  check(s.steps.length === 3 && s.steps[1] === 'Sign in with Discord' && s.steps[2] === 'Type this code on your phone K7QF', 'A: the steps say to sign in with Discord and type the code on the phone', s.steps);
+  check(s.steps.length === 3 && s.steps[1] === 'Sign in' && s.steps[2] === 'Type this code on your phone K7QF', 'A: the steps say to sign in and type the code on the phone', s.steps);
   const beginsA = await page.evaluate(() => window.__api.begins);
   check(beginsA.length === 1 && beginsA[0].mode === 'device' && !beginsA[0].authed, 'A: signed out, the sign-in begins as a device code', beginsA);
   check(await page.evaluate(() => !document.querySelector('script[src*="accounts.google.com"]') && !document.getElementById('gsi-button-container')), 'A: no Google sign-in left on the page');
@@ -242,9 +242,9 @@ const popupState = (page) => page.evaluate(() => {
   await page.evaluate(() => document.getElementById('bar-profile').click());
   await page.waitForFunction(() => (document.getElementById('profile-popup-code') || {}).textContent === 'K7QF', { timeout: 10000 }).catch(() => {});
   s = await popupState(page);
-  check(s.open && s.qr && JSON.stringify(s.steps) === JSON.stringify(['Scan with your phone’s camera', 'Sign in with Discord', 'Type this code on your phone K7QF']),
+  check(s.open && s.qr && JSON.stringify(s.steps) === JSON.stringify(['Scan with your phone’s camera', 'Sign in', 'Type this code on your phone K7QF']),
     'B: signed out, the same popup shows the device-code steps again, with the code', s);
-  check(s.status === 'Waiting for Discord…', 'B: and its status line is the sign-in one', s.status);
+  check(s.status === 'Waiting for your phone…', 'B: and its status line is the sign-in one', s.status);
   const beginsB = await page.evaluate(() => window.__api.begins);
   check(beginsB.length === 1 && beginsB[0].mode === 'device' && !beginsB[0].authed, 'B: that sign-in is a device code begun signed out', beginsB);
   await h.shot(page, 'B4-steam-signed-out-code');
@@ -274,15 +274,15 @@ const popupState = (page) => page.evaluate(() => {
   await page.evaluate(() => document.getElementById('toggle-profile').click());
   await sleep(300);
   const s = await popupState(page);
-  check(s.open && s.discordBtn && s.discordText === 'Sign in with Discord' && !s.steamText && !s.qr, 'C: a phone gets the Sign in with Discord button, no Steam button, no QR', s);
+  check(s.open && s.discordBtn && s.discordText === 'Sign in with House Tandem' && !s.steamText && !s.qr, 'C: a phone gets the Sign in with House Tandem button, no Steam button, no QR', s);
   const fits = await page.evaluate(() => {
-    const p = document.getElementById('profile-popup').getBoundingClientRect(), b = document.querySelector('#profile-popup-providers [data-provider="discord"]').getBoundingClientRect();
+    const p = document.getElementById('profile-popup').getBoundingClientRect(), b = document.querySelector('#profile-popup-providers [data-provider="house"]').getBoundingClientRect();
     return { popup: [Math.round(p.left), Math.round(p.right)], button: [Math.round(b.left), Math.round(b.right)], height: Math.round(b.height), vw: innerWidth };
   });
   check(fits.popup[0] >= 0 && fits.popup[1] <= fits.vw && fits.button[0] >= fits.popup[0] && fits.button[1] <= fits.popup[1] && fits.height >= 32, 'C: the button sits inside the popup, the popup inside the screen, and it is tall enough to tap', fits);
   await h.shot(page, 'C1-phone-signin');
   const nav = page.waitForNavigation({ timeout: 15000 }).catch(() => null);
-  await page.evaluate(() => document.querySelector('#profile-popup-providers [data-provider="discord"]').click());
+  await page.evaluate(() => document.querySelector('#profile-popup-providers [data-provider="house"]').click());
   await nav;
   await page.waitForFunction(() => !!window._game && !!window._game.lobby, { timeout: 90000 });
   await page.waitForFunction(() => { try { return !!localStorage.getItem('tandemonium_auth_token') && !!JSON.parse(localStorage.getItem('tandemonium_auth_user')).identities.discord; } catch { return false; } }, { timeout: 15000 }).catch(() => {});
