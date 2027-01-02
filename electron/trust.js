@@ -51,6 +51,8 @@ function isSignInUrl(url) {
   try {
     const u = new URL(String(url));
     if (u.protocol === 'https:' && u.hostname === 'housetandem.com' && u.pathname === '/account' && !u.search && !u.hash && !u.username && !u.port) return true;
+    // The sign-in page every game uses (housetandem-web #90): only a request's id goes with it.
+    if (u.protocol === 'https:' && u.hostname === 'housetandem.com' && u.pathname === '/signin' && /^\?r=[\w-]{1,64}$/.test(u.search) && !u.hash && !u.username && !u.port) return true;
     return u.protocol === 'https:' && isOurHost(u.hostname) && u.pathname.startsWith('/auth/');
   } catch (e) { return false; }
 }

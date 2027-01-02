@@ -30,30 +30,31 @@
 import { combineAccounts, separateAccount, splitLogin, absorbLogin } from './combine.js';
 import { originListed } from './origins.js';
 import { ensurePublicId } from './public-id.js';
+import { houseExchange } from './house.js';
 
-const REQUEST_TTL_S = 600;
+export const REQUEST_TTL_S = 600;
 const DISCORD_API = 'https://discord.com/api';
 // No 0/O/1/I/L: the code is read off a TV across a room.
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
-function b64url(bytes) {
+export function b64url(bytes) {
   return btoa(String.fromCharCode(...bytes)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
-function randomId(n) {
+export function randomId(n) {
   return b64url(crypto.getRandomValues(new Uint8Array(n)));
 }
-function randomCode(n = 4) {
+export function randomCode(n = 4) {
   const bytes = crypto.getRandomValues(new Uint8Array(n));
   return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
 }
-async function sha256(text) {
+export async function sha256(text) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return b64url(new Uint8Array(d));
 }
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
-const nowS = () => Math.floor(Date.now() / 1000);
+export const nowS = () => Math.floor(Date.now() / 1000);
 
 /**
  * #678 · the game's device id (js/analytics.js getDeviceId), sent with a
@@ -259,14 +260,14 @@ export async function upsertIdentity(env, { provider, providerId, name, avatar }
 const LINK_FRESH_S = 600;
 // Opening another House Tandem site signed in: a longer window than a link, since a
 // session that is too old only means the other site asks the player to sign in.
-const HANDOFF_FRESH_S = 3600;
+export const HANDOFF_FRESH_S = 3600;
 // However a session is passed on, it ends this long after the real sign-in behind it.
 const SESSION_MAX_S = 30 * 86400;
 const UNDO_DAYS = 7;
 const PROVIDER_NAMES = { discord: 'Discord', steam: 'Steam', itch: 'itch.io', google: 'Google' };
 
 /** The session's claims, or null. */
-async function sessionClaims(request, env, deps) {
+export async function sessionClaims(request, env, deps) {
   if (deps.claimsFromRequest) return deps.claimsFromRequest(request, env);
   const sub = await deps.getUserFromRequest(request, env);
   return sub ? { sub } : null;
@@ -289,7 +290,7 @@ export function needFreshSignIn(deps, corsOrigin, doing = 'linking another accou
 }
 
 /** What a new token keeps from the session it continues. */
-function basisOf(claims) {
+export function basisOf(claims) {
   return { authTime: claims.auth_time, dev: claims.dev ? 1 : 0, exp: claims.exp };
 }
 /** The claims a provider sign-in puts on its session: when it happened, and the login's version. */
@@ -578,10 +579,10 @@ export async function handleDiscordBegin(request, env, url, corsOrigin, deps) {
 }
 
 /** The hash of the value a browser keeps for its sign-in (base64url SHA-256), or null. */
-function cleanNonceHash(v) {
+export function cleanNonceHash(v) {
   return typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v) ? v : null;
 }
-function updateRequired(deps, corsOrigin) {
+export function updateRequired(deps, corsOrigin) {
   return deps.jsonResponse({ error: 'Reload this page, then sign in again.', code: 'update_required' }, 400, corsOrigin);
 }
 function linkNeedsBrowser(deps, corsOrigin) {
@@ -593,7 +594,7 @@ function linkNeedsBrowser(deps, corsOrigin) {
  * list (the header is the requester's to write, so none of it is shown as sent) and
  * Cloudflare's idea of where it is.
  */
-function requestingDevice(request) {
+export function requestingDevice(request) {
   const ua = String(request.headers.get('User-Agent') || '');
   const kind = /Valve Steam|SteamDeck|Electron/i.test(ua) ? 'the Steam game'
     : /SMART-TV|SmartTV|Tizen|Web0S|BRAVIA|AFT[A-Z]|Android TV|CrKey/i.test(ua) ? 'a TV'
@@ -609,7 +610,7 @@ function requestingDevice(request) {
   return { kind, place };
 }
 
-async function liveRequest(env, id) {
+export async function liveRequest(env, id) {
   if (!id) return null;
   const row = await env.DB.prepare('SELECT * FROM auth_requests WHERE id = ?').bind(id).first();
   if (!row || row.created_at < nowS() - REQUEST_TTL_S) return null;
@@ -827,6 +828,11 @@ export async function handleAuthExchange(request, env, corsOrigin, deps) {
   if ((await sha256(body.nonce)) !== held.nonceHash) {
     deps.writeMetric && deps.writeMetric(env, 'auth_exchange_mismatch');
     return deps.jsonResponse({ error: 'This sign-in was started in another browser or tab. Start it again here.', code: 'signin_mismatch' }, 403, corsOrigin);
+  }
+  // Passed on by the sign-in page (house.js): a session already, not a provider's answer.
+  if (held.session) {
+    const passed = await houseExchange(env, held, deps);
+    return passed ? deps.jsonResponse(passed, 200, corsOrigin) : gone();
   }
   const { steam_has_account: hasSteam, ...result } = await finish(env, row, held.profile, deps, cleanDeviceId(held.deviceId), held.extras);
   return deps.jsonResponse({ ...result, server: held.server || undefined, steam: hasSteam ? 'has_account' : undefined }, 200, corsOrigin);
@@ -1127,8 +1133,8 @@ export async function handleAuthPoll(request, env, corsOrigin, deps) {
   if (!row || row.mode !== 'device' || !body.secret || (await sha256(String(body.secret))) !== row.secret_hash) {
     return deps.jsonResponse({ status: 'expired' }, 404, corsOrigin);
   }
-  if (row.status === 'pending' || row.status === 'confirm') {
-    return deps.jsonResponse({ status: row.status === 'confirm' ? 'confirming' : 'pending' }, 200, corsOrigin);
+  if (row.status === 'pending' || row.status === 'confirm' || row.status === 'finishing') {
+    return deps.jsonResponse({ status: row.status === 'pending' ? 'pending' : 'confirming' }, 200, corsOrigin);
   }
   await env.DB.prepare('DELETE FROM auth_requests WHERE id = ?').bind(row.id).run();
   let result = {};

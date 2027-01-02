@@ -30,6 +30,7 @@ import {
   handleEraseStart, handleEraseSignIn, handleEraseAttach, handleEraseStatus, handleEraseConfirm, handleEraseCancel,
   signInsToConfirm,
 } from './accounts/data-delete.js';
+import { handleHouseBegin, handleHouseInfo, handleHouseFinish } from './accounts/house.js';
 import { loginsOf, registerAccountTables } from './accounts/combine.js';
 import { publicPlayerIds, ensurePublicId, userIdForPublicId, isPublicPlayerId } from './accounts/public-id.js';
 import { pruneAnalytics } from './retention.js';
@@ -228,6 +229,16 @@ export default {
       }
       if (path === '/auth/steam/callback' && request.method === 'GET') {
         return handleSteamWebCallback(request, env, url, identityDeps());
+      }
+      // Sign in with House Tandem: one page for every game (worker/accounts/house.js)
+      if (path === '/auth/house/begin' && request.method === 'POST') {
+        return handleHouseBegin(request, env, corsOrigin, identityDeps());
+      }
+      if (path === '/auth/house/finish' && request.method === 'POST') {
+        return withAuth(request, env, corsOrigin, (req, e, c, uid, lid) => handleHouseFinish(req, e, c, uid, identityDeps(), lid));
+      }
+      if (path === '/auth/house/info' && request.method === 'POST') {
+        return handleHouseInfo(request, env, corsOrigin, identityDeps());
       }
       // itch.io on the web
       if (path === '/auth/itch/begin' && request.method === 'POST') {
@@ -1518,7 +1529,7 @@ async function verifyGoogleIdToken(token, expectedAud) {
 export const PLAYER_LIMIT = 30;
 export const IP_LIMIT = 300;
 const SIGNIN_PATHS = new Set(['/auth/google', '/auth/steam', '/auth/discord/begin', '/auth/discord/callback',
-  '/auth/discord/confirm', '/auth/steam/begin', '/auth/steam/callback', '/auth/itch/begin', '/auth/itch/callback', '/auth/handoff', '/auth/handoff/redeem', '/me/delete',
+  '/auth/discord/confirm', '/auth/steam/begin', '/auth/steam/callback', '/auth/itch/begin', '/auth/itch/callback', '/auth/house/begin', '/auth/house/info', '/auth/house/finish', '/auth/handoff', '/auth/handoff/redeem', '/me/delete',
   '/auth/link/complete', '/auth/link/combine', '/me/notices/undo', '/auth/exchange', '/me/signout-all',
   '/erase/start', '/erase/signin', '/erase/attach', '/erase/confirm']);
 // The sign-in routes a browser is sent to (not called by a script): a failure shows a page.
