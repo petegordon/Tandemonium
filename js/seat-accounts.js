@@ -1,11 +1,11 @@
 // @ts-check
 // ============================================================
-// SEAT ACCOUNTS (#612 item 5) — players 2–4 sign in with Discord from the Wardrobe
+// SEAT ACCOUNTS (#612 item 5) — players 2–4 sign in from the Wardrobe
 // ============================================================
 //
 // Player 1 is the game's own account (js/auth.js). Every other seat can sign
 // in to its own House Tandem account with a device code (QR + 4-letter code,
-// the same flow as the TV sign-in). A seat's session never touches Player 1's.
+// the same flow as the TV sign-in, with any login). A seat's session never touches Player 1's.
 //
 // Remembering: the account is saved against the controller's key. A serial key
 // ('serial:…', the desktop app can read one) names the unit, so it is kept in
@@ -148,17 +148,17 @@ export class SeatAccounts {
   /**
    * Start a device-code sign-in for seat n. Resolves { code, url } for the
    * QR; polling carries on and the account lands on the seat's controller.
-   * Rejects with the server's message when Discord sign-in is unavailable.
+   * Rejects with the server's message when sign-in is unavailable.
    */
   async startSignIn(n) {
     const live = this._devices.get(n);
     if (live && live.expiresAt > Date.now() + 30000) return live;
     this.cancel(n);
-    const res = await this._fetch(`${this._api}/auth/discord/begin`, {
+    const res = await this._fetch(`${this._api}/auth/house/begin`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'device' }),
     });
     const req = await res.json().catch(() => ({}));
-    if (!res.ok || !req.id) throw new Error(req.error || 'Discord sign-in is unavailable');
+    if (!res.ok || !req.id) throw new Error(req.error || 'Sign-in is unavailable right now');
     const dev = {
       n, id: req.id, secret: req.secret, url: req.url, code: req.code, status: 'pending', error: null,
       expiresAt: Date.now() + (req.expires_in || 600) * 1000, timer: 0, stopped: false,

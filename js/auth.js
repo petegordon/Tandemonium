@@ -1,9 +1,10 @@
 // ============================================================
-// AUTH — House Tandem account: Discord + Steam (#612)
+// AUTH — House Tandem account (#612)
 // ============================================================
 //
 // One account, several sign-ins. The Steam build signs in by Steam ticket on
-// its own; anyone can sign in (or a Steam player can link) with Discord.
+// its own; anyone else signs in with House Tandem: one page for every game
+// (housetandem.com/signin, housetandem-web #90) that offers every login.
 // Google is no longer offered (2026-11-06); a stored Google session keeps
 // working until it expires.
 //
@@ -13,9 +14,9 @@
 // is Tandemonium's own: where the session is stored, the Steam ticket, the
 // shape the lobby expects of `user`, and the game's API calls.
 //
-// Discord sign-in:
+// Sign in with House Tandem:
 //   - same device (a browser with a mouse or touch): a full-page redirect to
-//     Discord and back; the session comes back in the URL fragment.
+//     that page and back, with a single-use code in the URL fragment.
 //   - device code (TV, Steam build): the game shows a QR + a 4-letter code; the
 //     player finishes in a browser (their phone, or the system browser the Steam
 //     build opens) and types the code. The game polls the API with a secret only
@@ -28,6 +29,7 @@ import { API_BASE } from './config.js';
 import { getDeviceId, getSessionId, attachAccount } from './analytics.js';
 import { IdentityClient, loginPictures } from '../shared/identity/client.js';
 import { askInPage } from '../shared/identity/elements/ask-switch.js';
+import { providerName } from '../shared/identity/text.js';
 import { wireRoleOf } from './net/wire-role.js';   // a relay token names the wire's role (rooms wire version 2)
 
 /**
@@ -51,6 +53,9 @@ const STORAGE_TOKEN = 'tandemonium_auth_token';
 export const ACCOUNT_PAGE_URL = 'https://housetandem.com/account';
 const LINK_POLL_MS = 4000;
 const LINK_WAIT_MS = 10 * 60 * 1000;
+
+/** The first step on the account page: which login to use there. */
+export const signInStep = (provider) => `Sign in with ${providerName(provider || 'steam')}`;
 
 /** The sign-ins to picture, left to right: Discord, then Steam (then anything else). */
 export const identityPictures = loginPictures;
@@ -151,7 +156,7 @@ export class AuthManager {
   }
 
   /**
-   * Back from a Discord redirect? Then sign in with the token it carried.
+   * Back from the sign-in page? Then sign in with the token it carried.
    * Called once the lobby has registered onLogin. Returns true when it did.
    */
   async resumeFromRedirect() {
@@ -170,10 +175,10 @@ export class AuthManager {
     return this.identity.refresh();
   }
 
-  /** Same device: go to Discord and come back here signed in. */
-  async signInWithDiscordRedirect() {
+  /** Same device: go to the House Tandem sign-in page and come back here signed in. */
+  async signInRedirect() {
     try {
-      await this.identity.signInRedirect('discord');
+      await this.identity.signInRedirect('house');
       return true;
     } catch (e) {
       this.lastAuthError = e.message;
@@ -188,7 +193,7 @@ export class AuthManager {
    * Resolves { url, code, expiresAt } for the QR, then keeps polling; `onDone`
    * gets (user, { linked, merged }) or (null, { error }). One at a time.
    */
-  async startDiscordDevice({ onDone, onStatus } = {}) {
+  async startDeviceSignIn({ onDone, onStatus } = {}) {
     if (this.isLoggedIn() && !this.isTokenExpired()) return this._watchForDiscordLink({ onDone });
     try {
       return await this.identity.startDevice({
@@ -213,7 +218,7 @@ export class AuthManager {
    */
   _watchForDiscordLink({ onDone } = {}) {
     this._stopLinkWatch();
-    const watch = { stopped: false, timer: null, until: Date.now() + LINK_WAIT_MS, url: ACCOUNT_PAGE_URL, code: '', linkPage: true };
+    const watch = { stopped: false, login: (this.user && this.user.provider) || 'steam', timer: null, until: Date.now() + LINK_WAIT_MS, url: ACCOUNT_PAGE_URL, code: '', linkPage: true };
     this._linkWatch = watch;
     const tick = async () => {
       if (watch.stopped) return;
@@ -232,7 +237,7 @@ export class AuthManager {
       watch.timer = setTimeout(tick, LINK_POLL_MS);
     };
     watch.timer = setTimeout(tick, LINK_POLL_MS);
-    return { url: ACCOUNT_PAGE_URL, code: '', linkPage: true, expiresAt: watch.until };
+    return { url: ACCOUNT_PAGE_URL, code: '', linkPage: true, login: watch.login, expiresAt: watch.until };
   }
 
   _stopLinkWatch() {
@@ -244,7 +249,7 @@ export class AuthManager {
   }
 
   /** Stop polling (the popup closed). The browser side simply expires. */
-  cancelDiscordDevice() {
+  cancelDeviceSignIn() {
     this._stopLinkWatch();
     this.identity.cancelDevice();
   }

@@ -11,6 +11,7 @@
 // One line per login the account can have (attribute `providers`, default "discord steam"):
 //   linked      the provider's mark, the name there, and its picture
 //   not linked  a "Link Steam" button
+// itch.io is shown only where the host asks for it: providers="discord steam itch".
 // Plain lines, not pills: a linked login is not a button. `signout` adds Sign out.
 //
 //   el.busy = 'steam'      that Link button is waiting on the server (aria-disabled: it keeps its focus)
@@ -34,7 +35,7 @@ import { IdentityElement, esc } from './base.js';
 import { TEXT, providerName } from '../text.js';
 import { providerIcon, PROVIDER_COLORS } from './icons.js';
 
-const KNOWN = ['discord', 'steam', 'google'];
+const KNOWN = ['discord', 'steam', 'itch', 'google'];
 
 export class UfProfileCard extends IdentityElement {
   /** @override */ static tag = 'uf-profile-card';

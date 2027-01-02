@@ -20,7 +20,7 @@ function fakeApi(user, { pendingPolls = 1 } = {}) {
   const f = async (url, init) => {
     calls.push({ url, init });
     const path = new URL(url).pathname;
-    if (path === '/auth/discord/begin') return Response.json({ id: 'r1', secret: 's1', code: 'K7QF', url: 'https://api.test/auth/discord/go?r=r1', expires_in: 600 });
+    if (path === '/auth/house/begin') return Response.json({ id: 'r1', secret: 's1', code: 'K7QF', url: 'https://housetandem.com/signin?r=r1', expires_in: 600 });
     if (path === '/auth/poll') {
       polls++;
       if (polls <= pendingPolls) return Response.json({ status: 'pending' });
@@ -51,7 +51,7 @@ test('a seat signs in with a device code; Player 1 is never touched; the begin i
   assert.equal(seats.get(2).user.name, 'Sam');
   assert.equal(seats.pending(2), null);
   assert.ok(changes.includes(2));
-  const begin = api.calls.find((c) => c.url.endsWith('/auth/discord/begin'));
+  const begin = api.calls.find((c) => c.url.endsWith('/auth/house/begin'));
   assert.equal(begin.init.headers.Authorization, undefined, 'a seat sign-in carries no session, so it can never link into Player 1');
   assert.deepEqual(Object.keys(seats.tokens([2, 3])), ['2']);
 });

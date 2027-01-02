@@ -5,7 +5,7 @@
 //
 // Replaces the Controls sheet (bar pill → <uf-sheet id="players-sheet">). One row per player on
 // THIS screen (P1–P4; an online partner stays on the room screen):
-//   who        signed in (picture + name) or Guest · Sign in with Discord / Sign out
+//   who        signed in (picture + name) or Guest · Sign in with House Tandem / Sign out
 //              (Steam build P1: no Sign out, they launched from their own Steam library)
 //   controller the bound pad's model, its light colour, Buzz (rumble + flash, js/player-led.js)
 //   settings   that controller's Stick steering, Gyro steering (+ Steering feel, Recalibrate) and
@@ -244,15 +244,15 @@ export class PlayersSheet {
       let qr = '';
       try { const q = qrcode(0, 'M'); q.addData(a.url); q.make(); qr = q.createSvgTag({ cellSize: 3, margin: 1 }); } catch (e) {}
       accPanel = `<div class="pl-acc-panel"><div class="pl-acc-qr">${qr}</div>
-        <ol class="pl-acc-steps"><li>Scan with your phone</li><li>Sign in with Discord</li><li>Type this code on your phone <b class="pl-acc-code">${esc(a.code)}</b></li></ol>
-        <p class="pl-acc-status">${a.status === 'confirming' ? 'Type the code on your phone…' : 'Waiting for Discord…'}</p></div>`;
+        <ol class="pl-acc-steps"><li>Scan with your phone</li><li>Sign in</li><li>Type this code on your phone <b class="pl-acc-code">${esc(a.code)}</b></li></ol>
+        <p class="pl-acc-status">${a.status === 'confirming' ? 'Type the code on your phone…' : 'Waiting for your phone…'}</p></div>`;
       accBtns = `<uf-button size="sm" data-act="cancel" ${fid('cancel')}>Hide</uf-button>`;
     } else if (v.person) {
       accBtns = v.canSignOut ? `<uf-button size="sm" data-act="signout" ${fid('signout')}>Sign out</uf-button>`
         : (v.steamP1 ? `<span class="pl-acc-note">Steam account</span>` : '');
     } else if (a) {
       const wait = a.blockedBy ? ' disabled' : '';
-      accBtns = `<uf-button size="sm" variant="accent" data-act="signin" ${fid('signin')}${wait}>Sign in with Discord</uf-button>`;
+      accBtns = `<uf-button size="sm" variant="accent" data-act="signin" ${fid('signin')}${wait}>Sign in with House Tandem</uf-button>`;
       const msg = a.blockedBy ? `Waiting for P${a.blockedBy} to sign in…` : a.error;
       if (msg) accPanel = `<p class="pl-acc-status">${esc(msg)}</p>`;
     }

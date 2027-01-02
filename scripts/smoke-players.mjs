@@ -44,7 +44,7 @@ function fakeApi() {
     const url = String(input && input.url ? input.url : input);
     if (!/tandemonium-api|workers\.dev/.test(url)) return real(input, init);
     const p = new URL(url).pathname;
-    if (p === '/auth/discord/begin') { window.__api.polls = 0; return json({ id: 'd1', secret: 's', code: 'Q4MZ', url: 'https://tandemonium-api.example.workers.dev/auth/discord/go?r=d1', expires_in: 600 }); }
+    if (p === '/auth/house/begin') { window.__api.polls = 0; return json({ id: 'd1', secret: 's', code: 'Q4MZ', url: 'https://housetandem.com/signin?r=d1', expires_in: 600 }); }
     if (p === '/auth/poll') {
       window.__api.polls++;
       if (window.__api.polls < 2) return json({ status: 'pending' });

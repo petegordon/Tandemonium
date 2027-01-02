@@ -7935,7 +7935,7 @@ class Game {
       if (note) note.textContent = !configured
         ? 'Posting to the House Tandem Discord is not available right now'
         : linked ? 'Post my Daily Ride results to the House Tandem Discord'
-          : 'Post my Daily Ride results to the House Tandem Discord · sign in with Discord first';
+          : 'Post my Daily Ride results to the House Tandem Discord · link Discord to your account first';
     };
     paint(this._shareDiscordConfigured === true);
     fetchShareConfig({ apiBase: API_BASE }).then(({ discord }) => { this._shareDiscordConfigured = discord; paint(discord); });

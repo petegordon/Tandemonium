@@ -20,11 +20,12 @@
 // so the room can never stick. A phone-seated player drives their card from the phone's menu pad
 // (D-pad, OK = A, Back = B) like any controller (#617); the phone has no wardrobe screen of its own.
 //
-// #612 · each card has an account row: Sign in with Discord (its own QR + 4-letter code, so a
+// #612 · each card has an account row: Sign in with House Tandem (its own QR + 4-letter code, so a
 // phone can't sign into the wrong seat), or the player's picture and name with Not me. Player 1's
 // row is the game's own account (Link Discord on Steam); seats 2–4 sign in to their own
 // (js/seat-accounts.js). The lobby supplies the row's state through `accounts`.
 
+import { signInStep } from './auth.js';
 import { ManualInput } from '../shared/ui/inputs.js';
 import { personTag } from '../shared/ui/elements/uf-person.js';
 import { RowFocusController as FocusController } from './row-focus.js';
@@ -318,9 +319,9 @@ export class DressingRoom {
       try { const q = qrcode(0, 'M'); q.addData(v.url); q.make(); qr = q.createSvgTag({ cellSize: 3, margin: 1 }); } catch (e) {}
       html = `<div class="dr-acc-qr">${qr}</div>
         ${v.code
-    ? `<ol class="dr-acc-steps"><li>Scan with your phone</li><li>Sign in with Discord</li><li>Type this code on your phone <b class="dr-acc-code">${esc(v.code)}</b></li></ol>
-        <p class="dr-acc-status">${v.status === 'confirming' ? 'Type the code on your phone…' : 'Waiting for Discord…'}</p>`
-    : `<ol class="dr-acc-steps"><li>Scan with your phone</li><li>Sign in with Steam</li><li>Choose <b>Link Discord</b></li></ol>
+    ? `<ol class="dr-acc-steps"><li>Scan with your phone</li><li>Sign in</li><li>Type this code on your phone <b class="dr-acc-code">${esc(v.code)}</b></li></ol>
+        <p class="dr-acc-status">${v.status === 'confirming' ? 'Type the code on your phone…' : 'Waiting for your phone…'}</p>`
+    : `<ol class="dr-acc-steps"><li>Scan with your phone</li><li>${signInStep(v.login)}</li><li>Choose <b>Link Discord</b></li></ol>
         <p class="dr-acc-status">This screen updates when Discord is linked.</p>`}
         <button class="opt-btn dr-acc-btn" data-act="acc-cancel">Hide</button>`;
     } else {
@@ -333,7 +334,7 @@ export class DressingRoom {
           + (v.canSignOut ? `<button class="opt-btn dr-acc-btn" data-act="acc-signout">Not me</button>` : '')
           + (v.linkable ? note : '');
       } else {
-        html = `<button class="opt-btn dr-acc-btn dr-acc-discord" data-act="acc-signin"${wait}>Sign in with Discord</button>`
+        html = `<button class="opt-btn dr-acc-btn dr-acc-house" data-act="acc-signin"${wait}>Sign in with House Tandem</button>`
           + (note || (v.error ? `<p class="dr-acc-status">${esc(v.error)}</p>` : ''));
       }
     }

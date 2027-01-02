@@ -4,7 +4,7 @@
 // plain words; a controller is "hooked up" and a phone is "paired", never "plugged in".
 
 /** @type {Record<string, string>} */
-export const PROVIDER_NAMES = { discord: 'Discord', steam: 'Steam', google: 'Google' };
+export const PROVIDER_NAMES = { house: 'House Tandem', discord: 'Discord', steam: 'Steam', itch: 'itch.io', google: 'Google' };
 
 export const providerName = (/** @type {string} */ p) => PROVIDER_NAMES[p] || 'sign-in';
 
@@ -48,9 +48,9 @@ export const TEXT = Object.freeze({
   signInAgainWith: (/** @type {string} */ p) => `Sign in again with ${providerName(p)}`,
   freshWhy: 'For your safety, sign in again before linking another account.',
   // device sign-in (TV, desktop build)
-  deviceSteps: ['Scan with your phone', 'Sign in with Discord', 'Type this code on your phone'],
+  deviceSteps: ['Scan with your phone', 'Sign in', 'Type this code on your phone'],
   deviceGetting: 'Getting a sign-in code…',
-  deviceWaiting: 'Waiting for Discord…',
+  deviceWaiting: 'Waiting for your phone…',
   deviceConfirming: 'Type the code on your phone…',
   deviceExpired: 'That code expired. Here is a new one.',
   deviceCancelled: 'Cancelled. Scan again to sign in.',

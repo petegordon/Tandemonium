@@ -86,7 +86,7 @@ import {
 } from './daily-ride.js';
 import * as records from './records.js';
 import { isTutorialDone, tutorialStore } from './tutorial-progress.js';
-import { AuthManager, identityPictures } from './auth.js';
+import { AuthManager, identityPictures, signInStep, ACCOUNT_PAGE_URL } from './auth.js';
 // lab #146 · the Profile card's sign-in buttons and login lines are the shared elements
 import '../shared/identity/elements/uf-signin.js';
 import '../shared/identity/elements/uf-profile-card.js';
@@ -2917,7 +2917,7 @@ export class Lobby {
     const signin = /** @type {any} */ (document.getElementById('profile-popup-providers'));
 
     // Initialize auth: Steam signs in by itself; everyone else can sign in
-    // with Discord from the Profile popup (#612; Google is no longer offered).
+    // with House Tandem from the Profile popup (#612, housetandem-web #90).
     if (this._isSteam) this.auth.loginWithSteam();
 
     // Steam identity is automatic, so there's no meaningful logout on Steam (#332).
@@ -3080,8 +3080,14 @@ export class Lobby {
       this._rebuildLevelCards();
     };
     card.addEventListener('uf-profile-signout', () => this._signOut());
-    // A Steam player links Discord: always the device code (QR, or this computer's browser).
-    card.addEventListener('uf-profile-link', (e) => { if (e.detail && e.detail.provider === 'discord') this._showProfileDevice(); });
+    // Adding Discord to the account: the account page, by QR (or this computer's browser) from a TV and the desktop app.
+    // In a phone or laptop browser the account page opens here instead; this page re-reads the account when it's back.
+    card.addEventListener('uf-profile-link', (e) => {
+      if (!e.detail || e.detail.provider !== 'discord') return;
+      if (this._hasDesktopBrowser() || (this._tvQuery && this._tvQuery.matches)) { this._showProfileDevice(); return; }
+      window.open(ACCOUNT_PAGE_URL, '_blank', 'noopener');
+      window.addEventListener('focus', () => { this.auth.refreshProfile().then((u) => { if (u) updateUI(u); }).catch(() => {}); }, { once: true });
+    });
     this._bindAccountNotice(updateUI);
 
     signin.addEventListener('uf-signin', async (e) => {
@@ -3097,14 +3103,14 @@ export class Lobby {
         this.profilePopup.classList.remove('visible');
         return;
       }
-      if (provider !== 'discord') return;
-      // #612 · Sign in with Discord. On this device: go to Discord and back. In
+      if (provider !== 'house') return;
+      // Sign in with House Tandem. On this device: go to its page and back. In
       // the desktop app: the device code, QR first (a phone from the couch), with
       // OPEN ON THIS COMPUTER under it for a player at the desk. The browser no
       // longer opens by itself: on a TV it opened out of sight.
       if (this._hasDesktopBrowser()) { await this._showProfileDevice(); return; }
-      const ok = await this.auth.signInWithDiscordRedirect();
-      if (!ok) this._showProfileError(this.auth.lastAuthError || 'Discord sign-in is unavailable');
+      const ok = await this.auth.signInRedirect();
+      if (!ok) this._showProfileError(this.auth.lastAuthError || 'Sign-in is unavailable right now');
     });
 
     // Back buttons close the popup
@@ -3120,8 +3126,8 @@ export class Lobby {
       if (this._profileDevUrl && this._hasDesktopBrowser()) window.electronApp.openSignIn(this._profileDevUrl);
     });
 
-    // Back from a Discord redirect: sign in with what it brought.
-    this.auth.resumeFromRedirect().catch((e) => console.warn('AUTH: Discord redirect sign-in failed', e));
+    // Back from the sign-in page: sign in with what it brought.
+    this.auth.resumeFromRedirect().catch((e) => console.warn('AUTH: redirect sign-in failed', e));
     // Pick up sign-ins linked elsewhere (Discord linked from the Steam build shows on the web).
     if (this.auth.isLoggedIn() && !this.auth.isTokenExpired()) {
       this.auth.refreshProfile().then((u) => { if (u) updateUI(u); this._checkAccountNotices(); }).catch(() => {});
@@ -4390,14 +4396,14 @@ export class Lobby {
     const card = /** @type {any} */ (document.getElementById('profile-popup-card'));
     const signin = /** @type {any} */ (document.getElementById('profile-popup-providers'));
     if (signin) {
-      const want = this._isSteam ? 'steam discord' : 'discord';
+      const want = this._isSteam ? 'steam house' : 'house';
       if (signin.getAttribute('providers') !== want) { signin.setAttribute('providers', want); if (signin.requestUpdate) signin.requestUpdate(); }
     }
     if (card) {
       const had = card.hasAttribute('signout');
       if (this._isSteam) card.removeAttribute('signout'); else card.setAttribute('signout', 'danger');
       const known = ids || (card.user && card.user.identities) || {};
-      const want = (known.steam || this._isSteam) ? 'discord steam' : 'discord';
+      const want = ['discord', (known.steam || this._isSteam) && 'steam', known.itch && 'itch'].filter(Boolean).join(' ');
       const changed = card.getAttribute('providers') !== want;
       if (changed) card.setAttribute('providers', want);
       if ((changed || had !== card.hasAttribute('signout')) && card.requestUpdate) card.requestUpdate();
@@ -4419,7 +4425,7 @@ export class Lobby {
     const byId = (id) => document.getElementById(id);
     const items = this.auth.isLoggedIn()
       ? [byId('profile-popup-notice-undo'), byId('profile-popup-notice-ok'), this._profileButton('link', 'discord'), this._profileButton('signout'), byId('profile-popup-back')]
-      : [this._profileButton('signin', 'steam'), this._profileButton('signin', 'discord'), byId('profile-popup-signin-back')];
+      : [this._profileButton('signin', 'steam'), this._profileButton('signin', 'house'), byId('profile-popup-signin-back')];
     // The QR's OPEN ON THIS COMPUTER sits just above CLOSE while the code is showing.
     const box = byId('profile-popup-device');
     if (box && !box.hidden) items.splice(items.length - 1, 0, byId('profile-popup-open-browser'));
@@ -4596,7 +4602,7 @@ export class Lobby {
     this._profileDevUrl = null;
     const openBtn = document.getElementById('profile-popup-open-browser');
     if (openBtn) openBtn.style.display = 'none';
-    // The QR replaces the button that asked for it (LINK DISCORD / SIGN IN WITH DISCORD).
+    // The QR replaces the button that asked for it (LINK DISCORD / SIGN IN WITH HOUSE TANDEM).
     this._setDiscordTriggersHidden(true);
     const section = this.auth.isLoggedIn()
       ? document.querySelector('.profile-popup-content')
@@ -4608,12 +4614,12 @@ export class Lobby {
     this._setProfileDeviceStatus('Getting a sign-in code…');
     let dev;
     try {
-      dev = await this.auth.startDiscordDevice({
-        onStatus: (s) => this._setProfileDeviceStatus(s === 'confirming' ? 'Type the code on your phone…' : 'Waiting for Discord…'),
+      dev = await this.auth.startDeviceSignIn({
+        onStatus: (s) => this._setProfileDeviceStatus(s === 'confirming' ? 'Type the code on your phone…' : 'Waiting for your phone…'),
         onDone: (user, info) => {
           if (user) {
             if (info && info.linked) this._justLinkedAt = Date.now();
-            if (info && info.linked) showInfoToast('🔗', 'Discord linked', info.merged ? 'Your Discord and Steam accounts are now one' : 'Discord and Steam are one House Tandem account');
+            if (info && info.linked) showInfoToast('🔗', 'Discord linked', info.merged ? 'Your Discord and Steam accounts are now one' : user.identities && user.identities.steam ? 'Discord and Steam are one House Tandem account' : 'It is on your House Tandem account');
             if (this._profileUpdateUI) this._profileUpdateUI(user);
             // Linked from the account page: the QR has done its job. The card stays open on both logins.
             if (info && info.linked) {
@@ -4638,7 +4644,7 @@ export class Lobby {
       });
     } catch (e) {
       box.hidden = true;
-      this._showProfileError(e.message || 'Discord sign-in is unavailable');
+      this._showProfileError(e.message || 'Sign-in is unavailable right now');
       return null;
     }
     const qrEl = document.getElementById('profile-popup-qr');
@@ -4653,12 +4659,12 @@ export class Lobby {
     if (steps) {
       if (!this._profileDeviceSteps) this._profileDeviceSteps = steps.innerHTML;
       steps.innerHTML = dev.linkPage
-        ? '<li>Scan with your phone&rsquo;s camera</li><li>Sign in with Steam</li><li>Choose <b>Link Discord</b></li>'
+        ? `<li>Scan with your phone&rsquo;s camera</li><li>${signInStep(dev.login)}</li><li>Choose <b>Link Discord</b></li>`
         : this._profileDeviceSteps;
     }
     const codeEl = document.getElementById('profile-popup-code');
     if (codeEl) codeEl.textContent = dev.code || '';
-    this._setProfileDeviceStatus(dev.linkPage ? 'This screen updates when Discord is linked.' : 'Waiting for Discord…');
+    this._setProfileDeviceStatus(dev.linkPage ? 'This screen updates when Discord is linked.' : 'Waiting for your phone…');
     this._profileDevUrl = dev.url;
     if (openBtn && this._hasDesktopBrowser()) openBtn.style.display = '';
     // The pad list loses the hidden trigger and gains OPEN ON THIS COMPUTER; focus lands
@@ -4697,9 +4703,9 @@ export class Lobby {
     });
   }
 
-  /** Hide (or bring back) the Discord buttons while the QR stands in for them. */
+  /** Hide (or bring back) the sign-in and Link Discord buttons while the QR stands in for them. */
   _setDiscordTriggersHidden(hide) {
-    for (const el of [this._profileButton('signin', 'discord'), this._profileButton('link', 'discord')]) {
+    for (const el of [this._profileButton('signin', 'house'), this._profileButton('link', 'discord')]) {
       if (el) el.hidden = hide;
     }
   }
@@ -4721,7 +4727,7 @@ export class Lobby {
     this._setDiscordTriggersHidden(false);
     // Closing the popup keeps the code alive: the player may be mid-sign-in on
     // their phone. It is stopped on success, logout or expiry.
-    if (stop) this.auth.cancelDiscordDevice();
+    if (stop) this.auth.cancelDeviceSignIn();
   }
 
   _buildLeaderboardTabs() {
@@ -9497,7 +9503,7 @@ export class Lobby {
     const openBrowser = (url) => { if (url && window.electronApp && window.electronApp.openSignIn) window.electronApp.openSignIn(url); };
     const p1 = () => {
       const dev = this.auth._device;
-      if (dev && !dev.stopped) return { state: 'pending', code: dev.code, url: dev.url, status: this._p1DeviceStatus || 'pending' };
+      if (dev && !dev.stopped) return { state: 'pending', code: dev.code, url: dev.url, login: dev.login, status: this._p1DeviceStatus || 'pending' };
       if (this.auth.isLoggedIn()) {
         const u = this.auth.getUser();
         return {
@@ -9537,14 +9543,14 @@ export class Lobby {
         if (n === 1) {
           this._p1DeviceError = null;
           try {
-            const dev = await this.auth.startDiscordDevice({
+            const dev = await this.auth.startDeviceSignIn({
               onStatus: (s) => { this._p1DeviceStatus = s; emit(1); },
               // (Signed in already, this is the account page's address and no code: see auth.js.)
               onDone: (user, info) => {
                 this._p1DeviceStatus = null;
                 if (user) {
                   if (info && info.linked) this._justLinkedAt = Date.now();
-                  if (info && info.linked) showInfoToast('🔗', 'Discord linked', info.merged ? 'Your Discord and Steam accounts are now one' : 'Discord and Steam are one House Tandem account');
+                  if (info && info.linked) showInfoToast('🔗', 'Discord linked', info.merged ? 'Your Discord and Steam accounts are now one' : user.identities && user.identities.steam ? 'Discord and Steam are one House Tandem account' : 'It is on your House Tandem account');
                   if (this._profileUpdateUI) this._profileUpdateUI(user);
                 } else {
                   const err = info && info.error;
@@ -9555,7 +9561,7 @@ export class Lobby {
             });
             emit(1);
             openBrowser(dev && dev.url);
-          } catch (e) { this._p1DeviceError = e.message || 'Discord sign-in is unavailable'; emit(1); }
+          } catch (e) { this._p1DeviceError = e.message || 'Sign-in is unavailable right now'; emit(1); }
           return;
         }
         if (seats.lastError && seats.lastError.n === n) seats.lastError = null;
@@ -9563,11 +9569,11 @@ export class Lobby {
           // Seats 2–4 use the QR only (Pete, 2026-11-07). This PC's browser is signed in to
           // P1's Discord, so opening it here would sign P2's seat in as P1.
           await seats.startSignIn(n);
-        } catch (e) { seats.lastError = { n, error: e.message || 'Discord sign-in is unavailable' }; emit(n); }
+        } catch (e) { seats.lastError = { n, error: e.message || 'Sign-in is unavailable right now' }; emit(n); }
       },
       signOut: (n) => { if (n > 1) seats.signOut(n); },
       cancel: (n) => {
-        if (n === 1) { this.auth.cancelDiscordDevice(); this._p1DeviceStatus = null; emit(1); return; }
+        if (n === 1) { this.auth.cancelDeviceSignIn(); this._p1DeviceStatus = null; emit(1); return; }
         seats.cancel(n);
       },
       onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
