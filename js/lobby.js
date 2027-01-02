@@ -2530,8 +2530,8 @@ export class Lobby {
       }
 
       // #611 · time warp mode: once the Time Warp reward is earned, "Warp to
-      // tomorrow" sits at the bottom of the daily column, under the Daily Launch
-      // (Pete, 2026-12-31: one button for both dailies), or under the Daily Ride
+      // tomorrow" sits at the bottom of the daily column, beside Tourist (Pete,
+      // 2027-01-01; added last, below: one button for both dailies), or under the Daily Ride
       // when there is no Daily Launch. Not in
       // an online room (the partner is on the real date) and not in the versus
       // list (no Daily Ride there).
@@ -2595,16 +2595,7 @@ export class Lobby {
           '<div class="level-card-desc"></div><div class="level-card-record"></div>';
         dl.addEventListener('click', () => pick(dl, 'daily'));
         buttons.push(dl);
-        if (this._timeWarpUnlocked()) {
-          const stack = document.createElement('div');
-          stack.className = 'level-card-stack level-card-stack-launch';
-          const warp = this._buildWarpRow();
-          stack.append(dl, warp.row);
-          container.appendChild(stack);
-          buttons.push(...warp.buttons);
-        } else {
-          container.appendChild(dl);
-        }
+        container.appendChild(dl);
         this._paintDailyLaunchCard(dl);
       }
     }
@@ -2634,7 +2625,7 @@ export class Lobby {
           '<span class="level-card-name-wrap"><span class="level-card-name">' + this._touristLabel() + '</span>' +
           '<span class="level-card-experimental">⚠️ Experimental</span></span>' +
         '</div>' +
-        '<div class="level-card-desc">Two places on the map become a ride through real streets.</div>';
+        '<div class="level-card-desc">Ride through real streets.</div>';
       if (stokerView) {
         card.style.opacity = '0.7';
         card.style.pointerEvents = 'none';
@@ -2644,6 +2635,13 @@ export class Lobby {
         container.appendChild(card);
         buttons.push(card);
       }
+    }
+    // The last row: Tourist on the left, Warp to tomorrow on the right, so the four
+    // main cards are two even pairs above it (Pete, 2027-01-01).
+    if (pairs && container.querySelector('.level-card-daily-launch') && this._timeWarpUnlocked()) {
+      const warp = this._buildWarpRow();
+      container.appendChild(warp.row);
+      buttons.push(...warp.buttons);
     }
 
     // Default selection: restore previous or pick first unlocked non-tutorial level

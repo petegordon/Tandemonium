@@ -13,28 +13,32 @@ const { check } = h;
 const maxed = JSON.stringify({ v: 1, coins: 0, earned: 0, lv: { sling: 10, wheels: 10, magnet: 8 }, rebuilds: 0 });
 const levels = (page) => page.evaluate(() => { const l = window._game.lobby; l._pendingMode = 'solo'; l._buildLevelCards(); l._showStep(l.levelStep); });
 const boxes = (page) => page.evaluate(() => {
-  const r = (id) => { const e = document.querySelector(`#level-cards .level-card[data-level-id="${id}"]`); if (!e) return null; const b = e.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), r: Math.round(b.right), b: Math.round(b.bottom), clip: [...e.querySelectorAll('*')].some((c) => c.scrollWidth > c.clientWidth + 1 && getComputedStyle(c).display !== 'inline') }; };
+  const r = (id) => { const e = document.querySelector(`#level-cards .level-card[data-level-id="${id}"]`); if (!e) return null; const b = e.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), r: Math.round(b.right), b: Math.round(b.bottom), clip: [...e.querySelectorAll('*')].some((c) => (c.scrollWidth > c.clientWidth + 1 && !['inline', 'contents'].includes(getComputedStyle(c).display)) || c.getBoundingClientRect().right > b.right - 2) }; };
   const s = document.getElementById('btn-start-ride').getBoundingClientRect();
-  return { t: r('tutorial'), m: r('tourist'), bar: Math.round((document.querySelector('uf-system-bar, #system-bar, .system-bar')?.getBoundingClientRect().top) || innerHeight), g: r('grandma'), d: r('daily'), s: r('slingshot'), l: r('daily-launch'), start: { b: Math.round(s.bottom), y: Math.round(s.y) }, w: innerWidth, h: innerHeight };
+  const we = document.getElementById('btn-warp-forward'), w = we?.getBoundingClientRect();
+  return { t: r('tutorial'), m: r('tourist'), wp: w ? { x: Math.round(w.x), y: Math.round(w.y), r: Math.round(w.right), b: Math.round(w.bottom), clip: we.scrollWidth > we.clientWidth + 1 || we.scrollHeight > we.clientHeight + 1 } : null, bar: Math.round((document.querySelector('uf-system-bar, #system-bar, .system-bar')?.getBoundingClientRect().top) || innerHeight), g: r('grandma'), d: r('daily'), s: r('slingshot'), l: r('daily-launch'), start: { b: Math.round(s.bottom), y: Math.round(s.y) }, w: innerWidth, h: innerHeight };
 });
 for (const [name, viewport] of [['tv', { width: 1920, height: 1080 }], ['laptop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844, isMobile: true, hasTouch: true }]]) {
   const page = await h.gamePage({ viewport, storage: { tandemonium_tutorial_done: 'smoke' } });
   await levels(page); await sleep(900);
   const b = await boxes(page);
   check(b.t.x === b.g.x && b.t.r === (name === 'phone' ? b.d.r : b.g.r) && b.t.b <= b.g.y && b.t.b - b.t.y < (b.g.b - b.g.y) / 2, `DL-01: ${name}: the Tutorial is a thin line above the pairs`, b.t);
-  if (name !== 'phone') {   // the fullest it gets: Map Tourist and the warp row
-    await page.evaluate(() => { const l = window._game.lobby; l._touristAvailable = () => true; l._timeWarpUnlocked = () => true; l._buildLevelCards(); });
+  for (const who of ['solo', 'local']) {   // the fullest it gets: Map Tourist and the warp button, side by side under the pairs (Pete, 2027-01-01)
+    await page.evaluate((who) => { const l = window._game.lobby; l._pendingMode = who; l._touristAvailable = () => true; l._timeWarpUnlocked = () => true; l._buildLevelCards(); }, who);
     await sleep(300);
-    const f = await boxes(page);
-    check(f.start.b <= f.bar && f.m.y >= f.s.b && f.m.x === f.g.x && f.m.r === f.d.r && f.m.b - f.m.y < (f.s.b - f.s.y) / 2 && f.g.y < f.s.y && f.l.x === f.d.x && ![f.g, f.d, f.s, f.l].some((c) => c.clip), `DL-01: ${name}: still fits with Map Tourist and Time Warp`, f);
-    await h.shot(page, 'dl01-full-' + name);
+    const f = await boxes(page), tall = (c) => c.b - c.y;
+    check((name === 'phone' || f.start.b <= f.bar) && f.m.y >= f.s.b && f.m.x === f.g.x && f.m.r === f.g.r && f.wp.x === f.d.x && f.wp.r === f.d.r && f.wp.y >= f.l.b && f.m.y === f.wp.y && f.m.b === f.wp.b && ![f.g, f.d, f.s, f.l, f.m, f.wp].some((c) => c.clip), `DL-01: ${name}, ${who}: Tourist on the left and Warp on the right, under the pairs`, f);
+    check(f.g.y === f.d.y && f.g.b === f.d.b && f.s.y === f.l.y && f.s.b === f.l.b && Math.abs(tall(f.g) - tall(f.s)) <= 3, `DL-01: ${name}, ${who}: the four main cards are the same size`, { ride: tall(f.g), daily: tall(f.d), launch: tall(f.s), dailyLaunch: tall(f.l) });
+    const px = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.level-card-tourist .level-card-experimental')).fontSize));
+    check(name !== 'tv' || px >= 24, `DL-01: ${name}, ${who}: Experimental can be read from a couch`, px);
+    await h.shot(page, `dl01-full-${name}-${who}`);
     await page.evaluate(() => window._game.lobby._warpPress(true)); await sleep(300);
     const wf = await boxes(page);
     const sameSize = Math.abs(wf.d.b - wf.d.y - (f.d.b - f.d.y)) < 3;
-    check(sameSize && wf.start.b <= wf.bar, `DL-01: ${name}: and with both dailies warped, the same size`, { start: wf.start, d: wf.d });
-    await h.shot(page, 'dl01-warped-' + name);
+    check(sameSize && (name === 'phone' || wf.start.b <= wf.bar), `DL-01: ${name}: and with both dailies warped, the same size`, { start: wf.start, d: wf.d });
+    await h.shot(page, `dl01-warped-${name}-${who}`);
     await page.evaluate(() => window._game.lobby._warpPress(false));
-    await page.evaluate(() => { const l = window._game.lobby; delete l._touristAvailable; delete l._timeWarpUnlocked; l._buildLevelCards(); });
+    await page.evaluate(() => { const l = window._game.lobby; delete l._touristAvailable; delete l._timeWarpUnlocked; l._pendingMode = 'solo'; l._buildLevelCards(); });
     await sleep(300);
   }
   const ok = b.g.y === b.d.y && b.s.y === b.l.y && b.s.y >= b.g.b && b.g.x === b.s.x && b.d.x === b.l.x && b.d.x >= b.g.r && b.l.r <= b.w && b.g.x >= 0 && ![b.g, b.d, b.s, b.l].some((c) => c.clip);
