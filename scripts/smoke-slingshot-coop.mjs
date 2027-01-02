@@ -10,7 +10,7 @@
 //   SC-05  Player 2's A launches again
 //   SC-06  Player 2's controller dropping pauses the aim
 //   SC-07  leaving through the lobby clears co-op; solo Slingshot is solo again
-//   SC-08  the demo's co-op list has no Slingshot
+//   SC-08  the demo has two-player Slingshot too, up to its stage 3, without the Daily Launch
 //   SC-09  the Daily Launch in co-op: the fixed slingshot, medals, and the pair's own best of the day
 import { startHarness, sleep, clickId, waitState } from './lib/smoke-harness.mjs';
 import { installFakeGamepads, fakePads } from './lib/fake-gamepads.mjs';
@@ -184,7 +184,21 @@ await page.close();
 }
 {
   const demo = await coopLevels('?demo=1');
-  check(!(await hasCard(demo.page)), "SC-08: the demo's co-op list has no Slingshot");
+  check(await hasCard(demo.page), "SC-08: the demo's co-op list has Slingshot");
+  check(await demo.page.evaluate(() => !document.querySelector('#level-cards .level-card-daily-launch')), 'SC-08: the Daily Launch stays in the full game');
+  await h.shot(demo.page, 'sc08-demo-list');
+  await demo.page.evaluate(() => document.querySelector('#level-cards .level-card-slingshot').click());
+  await clickId(demo.page, 'btn-start-ride');
+  await waitState(demo.page, 'slingGarage');
+  await demo.page.evaluate(() => Array.from(document.querySelectorAll('#sling-garage button, #sling-garage uf-button')).find((b) => /launch/i.test(b.textContent)).click());
+  await waitState(demo.page, 'slingAim'); await sleep(600);
+  await demo.pads.stick(0, 'LY', 1); await demo.pads.stick(demo.p2, 'LY', 1);
+  await demo.page.waitForFunction(() => window._game._slingRun.pull > 0.95, { timeout: 30000 });
+  await demo.pads.stick(0, 'LY', 0); await demo.pads.stick(demo.p2, 'LY', 0);
+  await waitState(demo.page, 'playing');
+  const d = await st(demo.page);
+  const cap = await demo.page.evaluate(() => JSON.stringify(window._game._slingLock(4)));
+  check(d.mode === 'local' && d.p2 && d.duo && d.duo.pull > 0.95 && /demo/i.test(cap), 'SC-08: two players launch one tandem in the demo', { d, cap });
   await demo.page.close();
 }
 check(h.errors.length === 0, 'no page errors', h.errors);
