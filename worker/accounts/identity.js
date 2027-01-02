@@ -373,7 +373,7 @@ export async function accountSummary(env, userId) {
 }
 
 const GAME_TITLES = Object.freeze({
-  dice: '7, 11, Doubles', coins: 'Carnival Dozer', roulette: 'Roulette', wheel: 'Carnival Wheel',
+  dice: '7, 11, Doubles', coins: 'Carnival Dozer', roulette: 'Roulette', saber: 'Carnival Saber', wheel: 'Carnival Wheel',
   timber: 'Timber Tandem', sandhands: 'SandHands',
 });
 

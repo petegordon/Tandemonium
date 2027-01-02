@@ -50,9 +50,10 @@ function seed(db, tag, at) {
   db.prepare('INSERT INTO ride_events (ride_id, event_type, created_at) VALUES (?, ?, ?)').run(rid, 'crash', at);
   db.prepare('INSERT INTO ride_seats (ride_id, seat) VALUES (?, 1)').run(rid);
   db.prepare('INSERT INTO rooms (code, captain_session_id, created_at) VALUES (?, ?, ?)').run(`TNDM-${tag}`, sid, at);
+  db.prepare("INSERT INTO carnival_visits (id, game, place, device, started_at, last_at) VALUES (?, 'dice', 'web', 'phone', ?, ?)").run(tag, at, at);
   db.prepare("INSERT INTO conversions (session_id, action, created_at) VALUES (?, 'wishlist_click', ?)").run(sid, at);
 }
-const TABLES = ['sessions', 'events', 'rides', 'ride_events', 'ride_seats', 'rooms', 'conversions'];
+const TABLES = ['sessions', 'events', 'rides', 'ride_events', 'ride_seats', 'rooms', 'conversions', 'carnival_visits'];
 const counts = (db) => Object.fromEntries(TABLES.map((t) => [t, db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n]));
 
 test('the cutoff is 24 months back', () => {

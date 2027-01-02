@@ -5,7 +5,7 @@
 // The privacy policy says so, and this is what makes it true: once a day (the Worker's cron
 // trigger, wrangler-api.toml) analytics records older than 24 months are deleted. Only the
 // analytics tables are touched: sessions, events, rides, ride_events, ride_seats, rooms and
-// conversions. Accounts, scores, achievements, daily results and consent answers are not
+// conversions, and the carnival games' visits. Accounts, scores, achievements, daily results and consent answers are not
 // analytics and are never removed here.
 //
 // Each run removes a bounded number of rows per table (the oldest first), so one run cannot
@@ -35,6 +35,7 @@ const STEPS = [
      ORDER BY r.started_at LIMIT ?2)`],
   ['events', `DELETE FROM events WHERE id IN (SELECT id FROM events WHERE created_at < ?1 ORDER BY created_at LIMIT ?2)`],
   ['conversions', `DELETE FROM conversions WHERE id IN (SELECT id FROM conversions WHERE created_at < ?1 ORDER BY created_at LIMIT ?2)`],
+  ['carnival_visits', `DELETE FROM carnival_visits WHERE id IN (SELECT id FROM carnival_visits WHERE started_at < ?1 ORDER BY started_at LIMIT ?2)`],
   ['rooms', `DELETE FROM rooms WHERE code IN (SELECT code FROM rooms WHERE created_at < ?1 ORDER BY created_at LIMIT ?2)`],
   ['sessions', `DELETE FROM sessions WHERE id IN (
      SELECT s.id FROM sessions s WHERE s.started_at < ?1

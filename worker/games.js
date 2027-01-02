@@ -121,7 +121,7 @@ export function cleanClientDelta(delta) {
 // the same minute twice, and a junk number can't add hours.
 
 /** The games that may report time in game. */
-export const PLAYTIME_GAMES = Object.freeze(['tandemonium', 'dice', 'coins', 'roulette', 'wheel', 'timber', 'sandhands']);
+export const PLAYTIME_GAMES = Object.freeze(['tandemonium', 'dice', 'coins', 'roulette', 'saber', 'wheel', 'timber', 'sandhands']);
 export const MAX_PLAY_REPORT_S = 600;   // one report covers at most 10 minutes (a retry after being offline)
 export const PLAY_SLACK_S = 5;          // clocks and network jitter
 export const MIN_PLAY_GAP_S = 20;       // games report once a minute: an account's reports closer than this add nothing (and write nothing)
