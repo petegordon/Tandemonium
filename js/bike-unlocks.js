@@ -187,7 +187,7 @@ export function earnedLine(key) {
   if (COUNT_BIKES[key]) return `${COUNT_BIKES[key]} achievements`;
   if (HOLIDAY_BIKES[key]) return 'Finished Grandma\'s on ' + HOLIDAY_BIKES[key].requires.map(k => BIKE_NAMES[k]).join(', ');
   if (key === 'solo_flight') return 'Any 80 of the 81 solo achievements. Player bots are yours too';
-  if (key === 'time_warp') return "Any 90 of the 95 achievements that don't need real days";
+  if (key === 'time_warp') return "Any 90 of the 95 achievements that don't need real days. Warp to tomorrow is yours too";
   if (key === 'gold_standard') return 'All 100 achievements';
   if (key === 'bike_magenta' || key === 'bike_red') return 'Comes with the full game';
   return '';

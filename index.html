@@ -1726,6 +1726,11 @@
   }
   .daily-warp-btn[hidden] { display: none; }
   .daily-warp-btn.is-disabled { opacity: 0.55; cursor: default; border-color: rgba(255,255,255,0.25); background: rgba(255,255,255,0.06); }
+  /* locked until the Time Warp bike: quiet, and the whole row when there's no Tourist beside it */
+  .daily-warp-row.is-locked .daily-warp-btn { border-color: rgba(255,255,255,0.22); background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.72); }
+  .daily-warp-row.is-locked small { font-size: 0.9em; font-weight: 500; color: rgba(255,255,255,0.6); }
+  .level-cards-pairs > .daily-warp-row.is-locked { grid-column: 1 / -1; }
+  .level-cards-pairs > .level-card-tourist + .daily-warp-row.is-locked { grid-column: 2; }
   .daily-warp-back { border-color: rgba(255,255,255,0.35); background: rgba(255,255,255,0.08); }
   /* B-3 · "Best 2:41 · 🥈 · 🥇 at 2:20" under the level description. */
   .level-card-record {

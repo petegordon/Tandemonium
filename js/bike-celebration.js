@@ -338,6 +338,59 @@ export class BikeCelebration {
     return true;
   }
 
+  /**
+   * What the locked "Warp to tomorrow" button opens: the Time Warp bike turning, what it lets you do, and
+   * how it's earned (the demo: that it's in the full game).
+   * @param {{ isDemo: boolean, focus?: object | null, onWishlist?: (() => void) | null }} args
+   * @returns {boolean} shown
+   */
+  showTimeWarp({ isDemo, focus = null, onWishlist = null }) {
+    if (this.isOpen) return false;
+    const key = 'time_warp';
+    const sheet = this._ensureSheet();
+    sheet.removeAttribute('data-hero');
+    sheet.removeAttribute('data-waiting');
+    sheet.heading = 'Warp to tomorrow';
+    const body = sheet.body;
+    body.replaceChildren();
+    sheet.querySelectorAll('.nb-actions').forEach((el) => el.remove());
+    const el = (tag, cls, text) => { const d = document.createElement(tag); d.className = cls; if (text) d.textContent = text; return d; };
+    body.appendChild(el('p', 'nb-welcome', "Play tomorrow's Daily Ride and Daily Launch today. It comes with the Time Warp bike."));
+    const cards = el('div', 'nb-cards few one');
+    const card = el('div', 'nb-card');
+    card.dataset.bike = key;
+    card.style.setProperty('--nb-colour', lookFor(key)[0]);
+    const pic = /** @type {HTMLCanvasElement} */ (el('canvas', 'nb-bike'));
+    pic.dataset.bike = key;
+    card.append(pic, el('div', 'nb-name', '🔒 ' + BIKE_NAMES[key]),
+      el('div', 'nb-how', isDemo ? 'In the full game' : "Earn any 90 of the 95 achievements that don't need real days"));
+    cards.appendChild(card);
+    body.appendChild(cards);
+    const actions = el('div', 'nb-actions');
+    actions.setAttribute('slot', 'actions');
+    const button = (id, text, variant, fn) => {
+      const b = document.createElement('uf-button');
+      b.id = id; b.textContent = text;
+      if (variant) b.setAttribute('variant', variant);
+      b.addEventListener('click', fn);
+      actions.appendChild(b);
+    };
+    if (onWishlist) button('warp-wishlist', '♥ WISHLIST ON STEAM', 'accent', onWishlist);
+    button('warp-close', 'OK', onWishlist ? '' : 'accent', () => sheet.close());
+    sheet.appendChild(actions);
+    if (this._makeShowcase) {
+      try {
+        this._showcase = this._showcase || this._makeShowcase();
+        this._showcase.show([{ key, canvas: pic, outfit: null }]);
+      } catch (e) { console.warn('Bike pictures unavailable:', e); }
+    }
+    const closed = () => { sheet.removeEventListener('uf-sheet:close', closed); if (this._showcase) this._showcase.stop(); };
+    sheet.addEventListener('uf-sheet:close', closed);
+    if (focus) sheet.attachFocus(focus);
+    sheet.show();
+    return true;
+  }
+
   /** Close it (a ride is starting some other way). */
   close() { if (this.isOpen) this._sheet.close(); }
 }
