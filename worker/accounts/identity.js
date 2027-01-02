@@ -116,7 +116,7 @@ export async function listIdentities(env, userId) {
     // Two of one provider (two Steam accounts merged into one): keep the latest login.
     const prev = out[r.provider];
     if (prev && (prev._at || '') > (r.last_login_at || r.linked_at || '')) continue;
-    out[r.provider] = { name: r.display_name, avatar: r.avatar_url, _at: r.last_login_at || r.linked_at || '' };
+    out[r.provider] = { name: r.display_name, avatar: r.avatar_url || (r.provider === 'itch' ? ITCH_DEFAULT_AVATAR : null), _at: r.last_login_at || r.linked_at || '' };
   }
   for (const k of Object.keys(out)) delete out[k]._at;
   return out;
@@ -1307,6 +1307,8 @@ export async function handleSteamWebCallback(request, env, url, deps) {
 const ITCH_AUTHORIZE = 'https://itch.io/user/oauth';
 const ITCH_TOKEN = 'https://api.itch.io/oauth/token';
 const ITCH_PROFILE = 'https://api.itch.io/profile';
+/** itch.io's own picture for someone who hasn't set one (its API then sends none). */
+const ITCH_DEFAULT_AVATAR = 'https://static.itch.io/images/frog.png';
 const itchExpired = () => page('This sign-in link has expired', '<p>Go back and choose <b>Sign in with itch.io</b> again.</p>', 410);
 const itchCallbackUrl = (url) => `${url.origin}/auth/itch/callback`;
 
@@ -1350,7 +1352,7 @@ async function fetchItchUser(env, url, code, verifier, fetchImpl) {
   // The id is what the account is joined by: a positive whole number, or nothing.
   if (!user || !Number.isSafeInteger(user.id) || user.id <= 0) throw new Error('no account returned: ' + me.status);
   const text = (v) => (typeof v === 'string' ? v.trim().slice(0, 64) : '');
-  const cover = typeof user.cover_url === 'string' && /^https:\/\/([a-z0-9-]+\.)*itch\.(zone|io)\//.test(user.cover_url) ? user.cover_url : null;
+  const cover = typeof user.cover_url === 'string' && /^https:\/\/([a-z0-9-]+\.)*itch\.(zone|io)\//.test(user.cover_url) ? user.cover_url : ITCH_DEFAULT_AVATAR;
   return { provider: 'itch', providerId: String(user.id), name: text(user.display_name) || text(user.username) || 'itch.io Player', avatar: cover };
 }
 

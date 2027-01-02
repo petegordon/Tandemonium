@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import worker from '../../worker/leaderboard.js';
+import { listIdentities } from '../../worker/accounts/identity.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SITE = 'https://housetandem.com';
@@ -185,12 +186,26 @@ test('no to itch.io goes back with nothing changed; an answer without a real acc
   } finally { itch.restore(); console.error = error; }
 });
 
+const FROG = 'https://static.itch.io/images/frog.png';
+
+test('someone with no itch.io picture gets itch.io\'s default, also when the login was saved without one', async () => {
+  const db = freshDb(); const env = envFor(db); const itch = mockItch();
+  try {
+    itch.user = ROSA;
+    const first = (await signIn(env, itch)).user;
+    assert.equal(first.identities.itch.avatar, FROG);
+    assert.equal(first.avatar, FROG);
+    db.exec("UPDATE user_logins SET avatar_url = NULL WHERE provider = 'itch'");
+    assert.equal((await listIdentities(env, first.id)).itch.avatar, FROG);
+  } finally { itch.restore(); }
+});
+
 test('a picture from anywhere but itch.io is not kept', async () => {
   const db = freshDb(); const env = envFor(db); const itch = mockItch();
   try {
     for (const cover_url of ['https://evil.example/x.png', 'https://itch.zone.evil.example/x.png', 'http://img.itch.zone/x.png', 'javascript:alert(1)']) {
       itch.user = { ...AMOS, cover_url };
-      assert.equal((await signIn(env, itch)).user.identities.itch.avatar, null, cover_url);
+      assert.equal((await signIn(env, itch)).user.identities.itch.avatar, FROG, cover_url);
     }
   } finally { itch.restore(); }
 });
