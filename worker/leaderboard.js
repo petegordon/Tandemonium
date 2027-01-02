@@ -19,7 +19,7 @@ import { monthCost, GOOGLE_DAILY_CAPS } from '../js/tourist-costs.js';
 import {
   upsertIdentity, listIdentities,
   handleDiscordBegin, handleDiscordGo, handleDiscordCallback, handleDiscordConfirm, handleAuthPoll,
-  handleSteamWebBegin, handleSteamWebGo, handleSteamWebCallback, handleDiscordMembership,
+  handleSteamWebBegin, handleSteamWebGo, handleSteamWebCallback, handleItchBegin, handleItchGo, handleItchCallback, handleDiscordMembership,
   handleHandoffCreate, handleHandoffRedeem, discordAvatarUrl, cleanDeviceId, claimGuestPairs,
   handleLinkComplete, handleLinkCombine, handleNotices, handleNoticeSeen, handleNoticeUndo,
   resolveSession, firstLogin, ensureDeviceLogin, signInErrorPage,
@@ -228,6 +228,16 @@ export default {
       }
       if (path === '/auth/steam/callback' && request.method === 'GET') {
         return handleSteamWebCallback(request, env, url, identityDeps());
+      }
+      // itch.io on the web
+      if (path === '/auth/itch/begin' && request.method === 'POST') {
+        return handleItchBegin(request, env, url, corsOrigin, identityDeps());
+      }
+      if (path === '/auth/itch/go' && request.method === 'GET') {
+        return handleItchGo(request, env, url);
+      }
+      if (path === '/auth/itch/callback' && request.method === 'GET') {
+        return handleItchCallback(request, env, url, identityDeps());
       }
       if (path === '/auth/poll' && request.method === 'POST') {
         return handleAuthPoll(request, env, corsOrigin, identityDeps());
@@ -1508,12 +1518,12 @@ async function verifyGoogleIdToken(token, expectedAud) {
 export const PLAYER_LIMIT = 30;
 export const IP_LIMIT = 300;
 const SIGNIN_PATHS = new Set(['/auth/google', '/auth/steam', '/auth/discord/begin', '/auth/discord/callback',
-  '/auth/discord/confirm', '/auth/steam/begin', '/auth/steam/callback', '/auth/handoff', '/auth/handoff/redeem', '/me/delete',
+  '/auth/discord/confirm', '/auth/steam/begin', '/auth/steam/callback', '/auth/itch/begin', '/auth/itch/callback', '/auth/handoff', '/auth/handoff/redeem', '/me/delete',
   '/auth/link/complete', '/auth/link/combine', '/me/notices/undo', '/auth/exchange', '/me/signout-all',
   '/erase/start', '/erase/signin', '/erase/attach', '/erase/confirm']);
 // The sign-in routes a browser is sent to (not called by a script): a failure shows a page.
 const SIGNIN_PAGES = new Set(['/auth/discord/go', '/auth/discord/callback', '/auth/discord/confirm',
-  '/auth/steam/go', '/auth/steam/callback']);
+  '/auth/steam/go', '/auth/steam/callback', '/auth/itch/go', '/auth/itch/callback']);
 
 /** Which per-player bucket a request writes to, or null (reads: the IP ceiling only). */
 export async function playerBucket(request, env, path, clientIP) {
