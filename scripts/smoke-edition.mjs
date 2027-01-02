@@ -185,7 +185,7 @@ console.log('demo boundary:', JSON.stringify(boundary));
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const checks = {
-  demoSolo: same(dl.solo, ['tutorial', 'grandma', 'daily', 'slingshot']),
+  demoSolo: same(dl.solo, ['tutorial', 'grandma', 'daily', 'slingshot', 'daily-launch']),
   demoCoop: same(dl.coop, ['tutorial', 'grandma', 'daily']),
   demoVersus: same(dl.versus, ['grandma']),
   demoRoadNamed: dl.roadName === 'Daily Ride',

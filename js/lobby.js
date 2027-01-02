@@ -2582,22 +2582,20 @@ export class Lobby {
       buttons.push(card);
 
       // Pete, 2026-12-31: the Daily Launch beside it, as the Daily Ride is beside
-      // Grandma's. START RIDE goes straight to the slingshot. Full game; solo or a couch pair.
-      if (!rules.isDemo) {
-        const dl = document.createElement('button');
-        dl.className = 'level-card level-card-slingshot level-card-daily-launch';
-        dl.dataset.levelId = 'daily-launch';
-        dl.innerHTML =
-          '<div class="level-card-top">' +
-            '<span class="level-card-icon">&#127749;</span>' +
-            '<span class="level-card-name">Daily Launch</span>' +
-          '</div>' +
-          '<div class="level-card-desc"></div><div class="level-card-record"></div>';
-        dl.addEventListener('click', () => pick(dl, 'daily'));
-        buttons.push(dl);
-        container.appendChild(dl);
-        this._paintDailyLaunchCard(dl);
-      }
+      // Grandma's. START RIDE goes straight to the slingshot. Solo or a couch pair; the demo has it too (2027-01-01).
+      const dl = document.createElement('button');
+      dl.className = 'level-card level-card-slingshot level-card-daily-launch';
+      dl.dataset.levelId = 'daily-launch';
+      dl.innerHTML =
+        '<div class="level-card-top">' +
+          '<span class="level-card-icon">&#127749;</span>' +
+          '<span class="level-card-name">Daily Launch</span>' +
+        '</div>' +
+        '<div class="level-card-desc"></div><div class="level-card-record"></div>';
+      dl.addEventListener('click', () => pick(dl, 'daily'));
+      buttons.push(dl);
+      container.appendChild(dl);
+      this._paintDailyLaunchCard(dl);
     }
     // Two columns: the classic on the left, its new-every-day twin on the right.
     container.classList.toggle('level-cards-pairs', pairs);
@@ -2638,7 +2636,7 @@ export class Lobby {
     }
     // The last row: Tourist on the left, Warp to tomorrow on the right, so the four
     // main cards are two even pairs above it (Pete, 2027-01-01).
-    if (pairs && container.querySelector('.level-card-daily-launch') && this._timeWarpUnlocked()) {
+    if (pairs && !rules.isDemo && container.querySelector('.level-card-daily-launch') && this._timeWarpUnlocked()) {
       const warp = this._buildWarpRow();
       container.appendChild(warp.row);
       buttons.push(...warp.buttons);

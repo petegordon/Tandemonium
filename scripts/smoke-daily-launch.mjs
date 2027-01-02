@@ -5,7 +5,7 @@
 //   DL-03  START RIDE goes straight to the slingshot; a full garage flies no farther than an empty one
 //   DL-04  the results show the medal and the next one, no garage; the card remembers the day's best
 //   DL-05  Time Warp moves the Daily Launch a day and back without changing the pick
-//   DL-06  not in the demo, where Slingshot takes the whole row (couch co-op: smoke:slingshot-coop)
+//   DL-06  the demo has it too, solo and couch, beside Slingshot, without the warp; it flies, and gives a medal
 import { startHarness, sleep, clickId, waitState } from './lib/smoke-harness.mjs';
 import { installFakeGamepads, fakePads } from './lib/fake-gamepads.mjs';
 const h = await startHarness({ port: 8988, outDir: 'tandemonium-daily-launch' });
@@ -116,10 +116,23 @@ for (const [name, viewport] of [['tv', { width: 1920, height: 1080 }], ['laptop'
 }
 {
   const page = await h.gamePage({ query: '?demo=1', storage: { tandemonium_tutorial_done: 'smoke' } });
-  await levels(page); await sleep(600);
-  const d = await page.evaluate(() => { const q = (id) => document.querySelector(`#level-cards [data-level-id="${id}"]`); return { daily: !!q('daily-launch'), sling: q('slingshot').getBoundingClientRect().right, tut: q('daily').getBoundingClientRect().right }; });
-  check(!d.daily && Math.abs(d.sling - d.tut) < 2, 'DL-06: the demo has no Daily Launch, Slingshot fills its row', d);
-  await h.shot(page, 'dl06-demo');
+  for (const who of ['local', 'solo']) {
+    await page.evaluate((who) => { const l = window._game.lobby; l._pendingMode = who; l._timeWarpUnlocked = () => true; l._buildLevelCards(); l._showStep(l.levelStep); }, who);
+    await sleep(600);
+    const b = await boxes(page);
+    check(b.l && b.s.y === b.l.y && b.d.x === b.l.x && b.g.x === b.s.x && !b.wp && !b.m && !b.l.clip, `DL-06: the demo has the Daily Launch beside Slingshot, no warp (${who})`, b);
+    await h.shot(page, 'dl06-demo-' + who);
+  }
+  await page.evaluate(() => document.querySelector('.level-card-daily-launch').click());
+  await clickId(page, 'btn-start-ride');
+  await waitState(page, 'slingAim');
+  await page.evaluate(() => { const g = window._game; g._slingRun.pull = 1; g._slingGo(); });
+  await waitState(page, 'playing');
+  await page.evaluate(() => { const g = window._game; g.bike.distanceTraveled = 5.2 + 700; g._endSlingRun('stall'); });
+  await waitState(page, 'slingResults'); await sleep(500);
+  const r = await page.evaluate(() => ({ daily: !!window._game._slingDaily, text: document.getElementById('sling-results').textContent }));
+  check(r.daily && /SILVER/.test(r.text) && /900 m/.test(r.text), 'DL-06: it flies in the demo and gives a medal', r);
+  await h.shot(page, 'dl06-demo-results');
   await page.close();
 }
 check(h.errors.length === 0, 'no page errors', h.errors);

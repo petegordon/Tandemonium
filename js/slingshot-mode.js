@@ -85,11 +85,6 @@ class SlingshotMode {
     return sling.stageLock(stage, progress, { maxStage: getEditionRules().slingshot.maxStage });
   }
 
-  /** Today's Launch (D11b) is full-game only. */
-  _dailyLaunchOn() {
-    return !getEditionRules().isDemo;
-  }
-
   /** Where the Daily Launch keeps its day: a pair has its own, so neither overwrites the other. */
   _slingDailySave() {
     return this._slingDuo() ? duo.loadPair(this._slingStore()) : this._slingSave;
@@ -228,7 +223,6 @@ class SlingshotMode {
     const save = this._slingSave;
     // A stage that needs a medal (or is past the demo) goes back to the garage, which says why.
     if (!daily && this._slingLock(this._slingPlayStage())) { this._openSlingGarage(); return; }
-    if (daily && !this._dailyLaunchOn()) return;   // (its card isn't offered then)
     this._clearOverlayButtons();
     slingUI.hideGarage();
     slingUI.hideResults();
