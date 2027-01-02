@@ -113,6 +113,11 @@ export const RoomProtocol = {
     if (extra && extra.toAnchor && Number.isFinite(extra.toAnchor.height)) m.toAnchor = { height: extra.toAnchor.height, anchored: !!extra.toAnchor.anchored };
     if (extra && (extra.kind === 'scenic' || extra.kind === 'yours')) m.kind = extra.kind;
     if (extra && typeof extra.title === 'string') m.title = extra.title.slice(0, 80);
+    // #913 · the Illustrated style, and which baked city: the stoker builds the same one
+    if (extra && extra.style === 'illustrated' && typeof extra.city === 'string' && /^[a-z0-9-]{1,32}$/.test(extra.city)) {
+      m.style = 'illustrated';
+      m.city = extra.city;
+    }
     return m;
   },
 

@@ -14,20 +14,24 @@
 // ============================================================
 
 import * as THREE from 'three';
-import { TilesRenderer } from '3d-tiles-renderer';
-import {
-  GoogleCloudAuthPlugin,
-  GLTFExtensionsPlugin,
-  TileCompressionPlugin,
-  TilesFadePlugin,
-  ReorientationPlugin,
-} from '3d-tiles-renderer/plugins';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { dracoDecoderPath } from './draco-path.js';
 import { ANCHOR_MARGIN, getTouristOrigin, TOURIST_TUNE, TOURIST_MAX_RADIUS_M } from './tourist-config.js';
 import { TouristGround } from './tourist-ground.js';
 import { TilesSessionPlugin, watchTileRefusals } from './tourist-tiles-session.js';
 import { isMobile } from './config.js';
+import { IllustratedCity } from './tourist-illustrated.js';
+import { GROUND_Y } from './stylized-city.js';
+
+// The tiles library is loaded only for a photo ride (#913: an Illustrated ride never needs it, so it
+// does not wait on the CDN for it). loadTilesLibrary() before constructing a photo TouristWorld.
+let TilesRenderer, GoogleCloudAuthPlugin, GLTFExtensionsPlugin, TileCompressionPlugin, TilesFadePlugin, ReorientationPlugin;
+export async function loadTilesLibrary() {
+  if (TilesRenderer) return;
+  const [core, plugins] = await Promise.all([import('3d-tiles-renderer'), import('3d-tiles-renderer/plugins')]);
+  ({ GoogleCloudAuthPlugin, GLTFExtensionsPlugin, TileCompressionPlugin, TilesFadePlugin, ReorientationPlugin } = plugins);
+  TilesRenderer = core.TilesRenderer;
+}
 
 const DEG2RAD = Math.PI / 180;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -37,7 +41,9 @@ export class TouristWorld {
    * @param {THREE.Scene} scene
    * @param {THREE.PerspectiveCamera} camera
    * @param {THREE.WebGLRenderer} renderer
-   * @param {{apiKey: string}} options
+   * @param {{apiKey?: string, origin?: object, style?: 'photo'|'illustrated', city?: object, hour?: number, timelapse?: number, quality?: string}} options
+   *   style 'illustrated' (#913): the city is built from map features (options.city, decoded by
+   *   loadIllustratedCity) in the game's own look, and no Google tiles are asked for.
    */
   constructor(scene, camera, renderer, options = {}) {
     this.scene = scene;
@@ -46,6 +52,7 @@ export class TouristWorld {
     this._bike = null;
 
     this._mobile = isMobile;
+    this.illustrated = options.style === 'illustrated' && !!options.city;
 
     // Roads/hills are real and can run far — open up the view distance and
     // soften fog so streamed terrain isn't culled or washed out. Mobile pulls
@@ -62,6 +69,8 @@ export class TouristWorld {
     this._sun = new THREE.DirectionalLight(0xfff4e0, 1.4);
     this._sun.position.set(120, 200, 80);
     this.scene.add(this._sun);
+
+    if (this.illustrated) { this._initIllustrated(scene, camera, options); return; }
 
     // Google Photorealistic Tiles ship Draco-compressed glTF; the decoder is
     // required or tiles fail to parse. Local on desktop, CDN on web (#353).
@@ -172,6 +181,53 @@ export class TouristWorld {
     this._noticeEl = null;
   }
 
+  /**
+   * #913 · the Illustrated style: the city is built here, at once, from map features. It answers the
+   * same raycast the tiles do, so the ground follower, the wall bump, the crash spot and the arrival
+   * camera below are the tiles world's own. The ground is known (flat, at GROUND_Y), so the bike lands
+   * on the first frame.
+   */
+  _initIllustrated(scene, camera, options) {
+    const origin = options.origin || getTouristOrigin();
+    this._origin = origin;
+    camera.far = 4200;
+    camera.updateProjectionMatrix();
+    scene.fog = new THREE.FogExp2(0xdbe5ec, 0.00042);
+    const q = new URLSearchParams(window.location.search);
+    // phase 2 puts the time of day in the ride's UI; until then ?ttime=19.5 and ?ttimelapse=0.5 (hours a second)
+    const hour = Number.isFinite(options.hour) ? options.hour : (q.has('ttime') ? Number(q.get('ttime')) : undefined);
+    const lapse = Number.isFinite(options.timelapse) ? options.timelapse : Number(q.get('ttimelapse')) || 0;
+    this.tiles = new IllustratedCity(scene, camera, options.city, {
+      hemi: this._hemi, sun: this._sun, hour, timelapse: lapse,
+      quality: options.quality || (this._mobile ? 'low' : 'high'),
+    });
+    scene.add(this.tiles.group);
+    console.log(`[Tourist] illustrated ${options.city.name}: ${this.tiles.stats.buildings} buildings, ${this.tiles.stats.triangles} triangles, ` +
+      `${this.tiles.stats.trees} trees, ${this.tiles.stats.chunks} chunks, built in ${this.tiles.stats.buildMs} ms`);
+    this._tilesStarted = true;
+    this._tileGateElapsed = 0;
+    this._probeUp = TOURIST_TUNE.spawnProbeHeight;
+    this._probeRay = TOURIST_TUNE.rayLength;
+    this.roadPath = new TouristRoadPath(this);
+    this._ground = new TouristGround({ tiles: this.tiles, probeUp: this._probeUp, probeRay: this._probeRay, tune: TOURIST_TUNE });
+    this._ground.expectY = GROUND_Y + TOURIST_TUNE.wheelOffset;
+    this._dbg = q.has('ttdebug');
+    this._groundY = 0;
+    this._landing = true;
+    this._descended = false;
+    this._tiltQ = new THREE.Quaternion();
+    this._smoothNormal = new THREE.Vector3(0, 1, 0);
+    this._tmpUpQ = new THREE.Quaternion();
+    this._creditsEl = document.getElementById('tourist-credits');
+    this._creditTimer = 0;
+    this._noticeEl = null;
+  }
+
+  /** #913 · the Illustrated city's clock (null in the photo style). */
+  get hour() { return this.illustrated ? this.tiles.hour : null; }
+  setHour(h) { if (this.illustrated) this.tiles.setHour(h); }
+  setTimelapse(hoursPerSecond) { if (this.illustrated) this.tiles.setTimelapse(hoursPerSecond); }
+
   /** Give the world the bike so it can place/pitch it on the streamed ground. */
   /**
    * E-5/E-6 · how far this ride is allowed to roam. A planned route sets its
@@ -200,7 +256,7 @@ export class TouristWorld {
     }
     if (!this._atEdge) {
       this._atEdge = true;
-      this._setEdgeMessage('You have reached the edge of the streamed area — turning around.');
+      this._setEdgeMessage(this.illustrated ? 'You have reached the edge of the map — turning around.' : 'You have reached the edge of the streamed area — turning around.');
     }
     // Point the bike back at the anchor and nudge it inside the boundary, so it
     // cannot sit on the edge requesting new tiles every frame.
@@ -252,6 +308,7 @@ export class TouristWorld {
    * @param {{lat: number, lon: number, height: number, anchored?: boolean, custom?: boolean, name?: string}} origin
    */
   reanchor(origin) {
+    if (this.illustrated) return;     // #913: one baked city, nothing to move to (its rides are open rides)
     this._origin = origin;
     const r = this._reorient;
     r.lat = origin.lat * DEG2RAD;
@@ -338,7 +395,7 @@ export class TouristWorld {
 
   /** The line under the picture: who the imagery is from (Google's attribution, as on screen). */
   get attribution() {
-    return (this._creditsEl && this._creditsEl.textContent) || 'Google';
+    return (this._creditsEl && this._creditsEl.textContent) || (this.illustrated ? 'Map data © OpenStreetMap contributors' : 'Google');
   }
 
   /**
@@ -608,7 +665,8 @@ export class TouristWorld {
       }
     }
 
-    if (this._tilesStarted) {
+    if (this.illustrated) this.tiles.tick(dt);
+    else if (this._tilesStarted) {
       // Camera moves every frame; keep tile LOD selection in sync.
       this.tiles.setResolutionFromRenderer(this.camera, this.renderer);
       this.tiles.setCamera(this.camera);
@@ -704,7 +762,7 @@ export class TouristWorld {
       // still streaming, so only the SUSTAINED case with no hit at all means
       // "nothing here to ride". (Gated on _tilesStarted inside step() too, so
       // the mobile tile-gate wait never counts.)
-      if (ground.noHitElapsed > TOURIST_TUNE.noCoverageAfter) this._setCoverageNotice(true);
+      if (ground.noHitElapsed > TOURIST_TUNE.noCoverageAfter && !this.illustrated) this._setCoverageNotice(true);
     }
 
     // #402 option 5 · the bike was pulled back to its last good ground point

@@ -52,6 +52,8 @@ export const SCENIC_PLACES = Object.freeze([
   { id: 'sydney', icon: '🎭', name: 'Sydney Opera House', where: 'Sydney', from: { lat: -33.859, lon: 151.2138, label: 'Sydney Opera House' }, height: 185 },
   { id: 'tokyo', icon: '🏙️', name: 'Shibuya Crossing', where: 'Tokyo', from: { lat: 35.6595, lon: 139.7005, label: 'Shibuya Crossing, Tokyo' }, height: 202 },
   { id: 'columbus', icon: '🌳', name: 'Scioto Mile', where: 'Columbus, Ohio', from: { lat: 39.9575, lon: -83.004, label: 'Scioto Mile, Columbus' }, height: 333 },
+  // #913 · the same place, Illustrated: built from map data in the game's own look (no Google tiles)
+  { id: 'columbus-illustrated', icon: '🍂', name: 'Scioto Mile · Illustrated', where: 'Columbus, Ohio', from: { lat: 39.9575, lon: -83.004, label: 'Scioto Mile, Columbus' }, height: 333, style: 'illustrated', city: 'columbus' },
   { id: 'chicago', icon: '🫘', name: 'Cloud Gate', where: 'Chicago', from: { lat: 41.88235, lon: -87.6233, label: 'Cloud Gate, Chicago' }, height: 303 },
   { id: 'everest', icon: '🏔️', name: 'Mount Everest', where: 'The Himalaya', from: { lat: 27.9881, lon: 86.925, label: 'Mount Everest summit' }, height: 8857 },
 ]);
@@ -83,6 +85,8 @@ export function planForPlace(place, kind = 'scenic') {
   // where the arrival's camera ends, for a place whose usual view is a poor one (js/tourist-arrival.js)
   if (place.to && place.view) plan.view = place.view;
   plan.kind = kind;
+  // #913 · an Illustrated place rides the city baked for it (assets/tourist/<city>.json)
+  if (place.style === 'illustrated' && place.city) { plan.style = 'illustrated'; plan.city = place.city; }
   if (kind === 'scenic') {
     plan.title = place.name;
     plan.headline = place.to ? `${place.name} · ${formatDistance(plan.route.ridableM)}` : place.name;
