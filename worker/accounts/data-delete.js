@@ -11,8 +11,9 @@
 //   3. The page attaches that confirmation (POST /erase/attach) and shows what we hold:
 //      the House Tandem account that sign-in belongs to, and the game sessions recorded
 //      with that Steam ID (with or without an account).
-//   4. When the account has both a Steam and a Discord sign-in, BOTH must be confirmed
-//      (every Steam and Discord sign-in on it). Until then nothing can be deleted.
+//   4. When the account has more than one sign-in, EVERY Steam, Discord and itch.io sign-in
+//      on it must be confirmed. Until then nothing can be deleted. (itch.io works as Discord
+//      does throughout: it proves the account, and no game sessions carry its id.)
 //   5. The player confirms (typed DELETE + "I understand") and everything goes at once
 //      (POST /erase/confirm). The scope is worked out again at that moment.
 //
@@ -23,9 +24,9 @@ import { beginEraseSignIn, takeEraseSignIn, accountSummary, loginRow } from './i
 
 export const FLOW_TTL_S = 900;
 const MAX_CONFIRMED = 4;
-const PROVIDERS = new Set(['steam', 'discord']);
+const PROVIDERS = new Set(['steam', 'discord', 'itch']);
 // The sign-ins a delete must confirm. Google is a retired sign-in with no web button.
-const MUST_CONFIRM = ['steam', 'discord'];
+const MUST_CONFIRM = ['steam', 'discord', 'itch'];
 
 const nowS = () => Math.floor(Date.now() / 1000);
 function b64url(bytes) {
@@ -167,7 +168,8 @@ export async function handleEraseSignIn(request, env, url, corsOrigin, deps) {
   const body = await readJson(request);
   const flow = await liveFlow(env, body);
   if (!flow) return gone(deps, corsOrigin);
-  if (!PROVIDERS.has(body.provider)) return deps.jsonResponse({ error: 'Choose Steam or Discord' }, 400, corsOrigin);
+  if (!PROVIDERS.has(body.provider)) return deps.jsonResponse({ error: 'Choose Steam, Discord or itch.io' }, 400, corsOrigin);
+  if (body.provider === 'itch' && !env.ITCH_CLIENT_ID) return deps.jsonResponse({ error: 'itch.io sign-in is not set up yet' }, 503, corsOrigin);
   if (body.provider === 'steam' && !env.STEAM_WEB_API_KEY) return deps.jsonResponse({ error: 'Steam sign-in is not set up yet' }, 503, corsOrigin);
   if (body.provider === 'discord' && !(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET)) {
     return deps.jsonResponse({ error: 'Discord sign-in is not set up yet' }, 503, corsOrigin);

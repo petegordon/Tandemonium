@@ -3,8 +3,8 @@
 // ============================================================
 //
 // A House Tandem account (a `users` row) can have several sign-ins linked to
-// it in `user_logins`: Discord, Steam, and the legacy Google. They are
-// joined by provider id, never by email.
+// it in `user_logins`: Discord, Steam, itch.io, and the legacy Google. They
+// are joined by provider id, never by email.
 //
 // #783 · a session is a LOGIN (the token's `lid`), and its account is whatever
 // account that login belongs to now (resolveSession). Every record a game writes
@@ -263,7 +263,7 @@ const HANDOFF_FRESH_S = 3600;
 // However a session is passed on, it ends this long after the real sign-in behind it.
 const SESSION_MAX_S = 30 * 86400;
 const UNDO_DAYS = 7;
-const PROVIDER_NAMES = { discord: 'Discord', steam: 'Steam', google: 'Google' };
+const PROVIDER_NAMES = { discord: 'Discord', steam: 'Steam', itch: 'itch.io', google: 'Google' };
 
 /** The session's claims, or null. */
 async function sessionClaims(request, env, deps) {
@@ -1164,6 +1164,11 @@ function steamCallbackUrl(url, id) {
  */
 export async function handleSteamWebBegin(request, env, url, corsOrigin, deps) {
   if (!env.STEAM_WEB_API_KEY) return deps.jsonResponse({ error: 'Steam sign-in is not set up yet' }, 503, corsOrigin);
+  return beginWebSignIn('steam', {}, request, env, url, corsOrigin, deps);
+}
+
+/** The begin call of a redirect-only sign-in (Steam on the web, itch.io). `info` is kept on the request's row. */
+async function beginWebSignIn(provider, info, request, env, url, corsOrigin, deps) {
   let body = {};
   try { body = await request.json(); } catch {}
   const returnTo = allowedReturnTo(body.return_to, env.CORS_ORIGIN, deps.pickCorsOrigin);
@@ -1174,7 +1179,6 @@ export async function handleSteamWebBegin(request, env, url, corsOrigin, deps) {
   const nonceHash = cleanNonceHash(body.nonce_hash);
   if (!linkUserId && !nonceHash) return updateRequired(deps, corsOrigin);
   const deviceId = cleanDeviceId(body.device_id);
-  const info = {};
   if (deviceId) info.deviceId = deviceId;
   if (nonceHash) info.nonceHash = nonceHash;
   const id = randomId(12);
@@ -1182,12 +1186,12 @@ export async function handleSteamWebBegin(request, env, url, corsOrigin, deps) {
   await env.DB.prepare('DELETE FROM auth_requests WHERE created_at < ?').bind(nowS() - 3600).run();
   await env.DB.prepare(
     `INSERT INTO auth_requests (id, secret_hash, provider, mode, user_code, link_user_id, link_login_id, return_to, status, profile_json, created_at)
-     VALUES (?, ?, 'steam', 'redirect', NULL, ?, ?, ?, 'pending', ?, ?)`
-  ).bind(id, await sha256(secret), linkUserId || null, linkUserId ? (claims.lid ?? null) : null, returnTo,
+     VALUES (?, ?, ?, 'redirect', NULL, ?, ?, ?, 'pending', ?, ?)`
+  ).bind(id, await sha256(secret), provider, linkUserId || null, linkUserId ? (claims.lid ?? null) : null, returnTo,
          Object.keys(info).length ? JSON.stringify(info) : null, nowS()).run();
   return deps.jsonResponse({
     id, secret, expires_in: REQUEST_TTL_S,
-    url: `${url.origin}/auth/steam/go?r=${encodeURIComponent(id)}`,
+    url: `${url.origin}/auth/${provider}/go?r=${encodeURIComponent(id)}`,
   }, 200, corsOrigin);
 }
 
@@ -1286,10 +1290,95 @@ export async function handleSteamWebCallback(request, env, url, deps) {
 }
 
 // ------------------------------------------------------------
+// itch.io on the web (https://itch.io/docs/api/oauth)
+// ------------------------------------------------------------
+//
+// Authorization code + PKCE. itch.io has no client secret: what proves the answer is for us is
+// the verifier, which stays on the request's row and never reaches the browser. The one scope,
+// profile:me, gives the public profile (id, name, picture) and no email. The token is used once
+// to read that profile and is not kept. Redirect only, like Steam on the web.
+
+const ITCH_AUTHORIZE = 'https://itch.io/user/oauth';
+const ITCH_TOKEN = 'https://api.itch.io/oauth/token';
+const ITCH_PROFILE = 'https://api.itch.io/profile';
+const itchExpired = () => page('This sign-in link has expired', '<p>Go back and choose <b>Sign in with itch.io</b> again.</p>', 410);
+const itchCallbackUrl = (url) => `${url.origin}/auth/itch/callback`;
+
+/** POST /auth/itch/begin { return_to, nonce_hash, device_id? }: as Steam's. → { id, secret, url, expires_in } */
+export async function handleItchBegin(request, env, url, corsOrigin, deps) {
+  if (!env.ITCH_CLIENT_ID) return deps.jsonResponse({ error: 'itch.io sign-in is not set up yet' }, 503, corsOrigin);
+  return beginWebSignIn('itch', { verifier: randomId(32) }, request, env, url, corsOrigin, deps);
+}
+
+/** GET /auth/itch/go?r=<id> → itch.io's permission page. */
+export async function handleItchGo(request, env, url) {
+  const row = await liveRequest(env, url.searchParams.get('r'));
+  const verifier = row && beginInfo(row).verifier;
+  if (!row || row.provider !== 'itch' || row.status !== 'pending' || !verifier) return itchExpired();
+  const auth = new URL(ITCH_AUTHORIZE);
+  auth.searchParams.set('client_id', env.ITCH_CLIENT_ID);
+  auth.searchParams.set('scope', 'profile:me');
+  auth.searchParams.set('response_type', 'code');
+  auth.searchParams.set('redirect_uri', itchCallbackUrl(url));
+  auth.searchParams.set('state', row.id);
+  auth.searchParams.set('code_challenge', await sha256(verifier));
+  auth.searchParams.set('code_challenge_method', 'S256');
+  return Response.redirect(auth.toString(), 302);
+}
+
+/** itch.io's code → the account's profile, or throws. */
+async function fetchItchUser(env, url, code, verifier, fetchImpl) {
+  const res = await fetchImpl(ITCH_TOKEN, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code', code, code_verifier: verifier,
+      redirect_uri: itchCallbackUrl(url), client_id: env.ITCH_CLIENT_ID,
+    }).toString(),
+    signal: AbortSignal.timeout(8000),
+  });
+  const token = res.ok ? (await res.json()).access_token : null;
+  if (!token) throw new Error('token exchange failed: ' + res.status);
+  const me = await fetchImpl(ITCH_PROFILE, { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(8000) });
+  const user = me.ok ? (await me.json()).user : null;
+  // The id is what the account is joined by: a positive whole number, or nothing.
+  if (!user || !Number.isSafeInteger(user.id) || user.id <= 0) throw new Error('no account returned: ' + me.status);
+  const text = (v) => (typeof v === 'string' ? v.trim().slice(0, 64) : '');
+  const cover = typeof user.cover_url === 'string' && /^https:\/\/([a-z0-9-]+\.)*itch\.(zone|io)\//.test(user.cover_url) ? user.cover_url : null;
+  return { provider: 'itch', providerId: String(user.id), name: text(user.display_name) || text(user.username) || 'itch.io Player', avatar: cover };
+}
+
+/** GET /auth/itch/callback?code&state: itch.io sends the browser back here. */
+export async function handleItchCallback(request, env, url, deps) {
+  const row = await liveRequest(env, url.searchParams.get('state'));
+  if (!row || row.provider !== 'itch' || row.status !== 'pending') return itchExpired();
+  // Single use, whatever happens next: only the request that changes the row goes on.
+  const taken = await env.DB.prepare("UPDATE auth_requests SET status = 'used' WHERE id = ? AND status = 'pending' RETURNING id").bind(row.id).all();
+  if (!(taken.results && taken.results.length)) return itchExpired();
+  const drop = () => env.DB.prepare('DELETE FROM auth_requests WHERE id = ?').bind(row.id).run();
+  if (url.searchParams.get('error') === 'access_denied') { await drop(); return Response.redirect(row.return_to, 302); }
+  const { verifier, nonceHash } = beginInfo(row);
+  let profile;
+  try {
+    const code = url.searchParams.get('code');
+    if (!code || !verifier) throw new Error('no code');
+    profile = await fetchItchUser(env, url, code, verifier, deps.fetchImpl || fetch);
+  } catch (e) {
+    await drop();
+    console.error('itch.io sign-in failed', (e && e.message) || e);
+    return page('itch.io sign-in failed', '<p>itch.io did not confirm this sign-in.</p><p>Go back and try again.</p>', 401);
+  }
+  if (row.mode === 'erase') return Response.redirect(await holdErase(env, row, profile), 302);
+  if (row.link_user_id) return Response.redirect(await holdLink(env, row, profile, null), 302);
+  if (!nonceHash) { await drop(); return itchExpired(); }
+  return Response.redirect(await holdSignIn(env, row, profile), 302);
+}
+
+// ------------------------------------------------------------
 // Delete confirmations (housetandem.com/account-delete, worker/accounts/data-delete.js)
 // ------------------------------------------------------------
 //
-// A sign-in that only proves who someone is: Steam or Discord confirms the account, and the
+// A sign-in that only proves who someone is: Steam, Discord or itch.io confirms the account, and the
 // answer goes back to the delete page that asked. It never makes, links or signs in to an
 // account. The answer is a one-time code in the address of the browser that signed in, and
 // only the delete page that began it (it holds the delete's secret) can use it. So a sign-in
@@ -1302,12 +1391,13 @@ export async function beginEraseSignIn(env, url, flowId, provider, returnTo) {
   await env.DB.prepare(
     `INSERT INTO auth_requests (id, secret_hash, provider, mode, user_code, link_user_id, return_to, status, profile_json, created_at)
      VALUES (?, ?, ?, 'erase', NULL, NULL, ?, 'pending', ?, ?)`
-  ).bind(id, await sha256(randomId(24)), provider, returnTo, JSON.stringify({ flow: flowId }), nowS()).run();
+  ).bind(id, await sha256(randomId(24)), provider, returnTo,
+         JSON.stringify(provider === 'itch' ? { flow: flowId, verifier: randomId(32) } : { flow: flowId }), nowS()).run();
   if (provider === 'discord') {
     // identify only: whatever the website's sign-in switches say, a delete asks for nothing else.
     return discordAuthorizeUrl(env, url, { id, profile_json: '{}' });
   }
-  return `${url.origin}/auth/steam/go?r=${encodeURIComponent(id)}`;
+  return `${url.origin}/auth/${provider}/go?r=${encodeURIComponent(id)}`;
 }
 
 /** Hold the confirmed account on the request and send the browser back with a one-time code. */
