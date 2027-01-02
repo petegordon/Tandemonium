@@ -7,6 +7,7 @@
 // exists in the Workers runtime, and the unit tests import leaderboard.js.
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import worker, { houseTandemGames } from './leaderboard.js';
+import { discordCounts } from './discord-counts.js';
 
 export default worker;
 
@@ -26,4 +27,6 @@ export class HouseTandemGames extends WorkerEntrypoint {
   recordGame(userId, game, delta, earned, loginId) { return houseTandemGames.recordGame(this.env, userId, game, delta, earned, loginId); }
   /** Active seconds played since the last report (a delta; capped to real time). → { seconds, sessions, firstPlayed, lastPlayed, added } */
   recordPlay(userId, game, seconds, loginId) { return houseTandemGames.recordPlay(this.env, userId, game, seconds, loginId); }
+  /** How big the House Tandem Discord is. → { members, online } | null */
+  discordCounts() { return discordCounts(this.env); }
 }
