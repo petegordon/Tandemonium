@@ -2552,11 +2552,11 @@ export class Lobby {
     // selects it like a level (it has no difficulty, so that row greys out)
     // and START RIDE opens its garage. #400: the edition decides (the demo
     // keeps it, with a stage cap).
-    // #931: couch co-op has it too (two players, one slingshot), but not in the
-    // demo until Pete has signed the design off.
+    // #931: couch co-op has it too (two players, one slingshot), in the demo as
+    // well (Pete, 2027-01-01).
     const slingCoop = this._pendingMode === 'local';
     this._soloListFor = mode !== 'solo' ? null : this._pendingMode === 'local' ? 'local' : 'solo';
-    if (mode === 'solo' && isClickable && rules.slingshot.enabled && !(slingCoop && rules.isDemo) && !vsBots) {
+    if (mode === 'solo' && isClickable && rules.slingshot.enabled && !vsBots) {
       const card = document.createElement('button');
       card.className = 'level-card level-card-slingshot';
       card.dataset.levelId = 'slingshot';
