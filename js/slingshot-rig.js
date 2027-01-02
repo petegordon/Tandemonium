@@ -19,7 +19,7 @@ const REAR_OFFSET = 2.3;       // bike centre → just behind its rear wheel
 const WOOD = 0x8a5a2b;
 const BAND = 0xc0392b;
 const LEATHER = 0x5a3a1e;
-const GRIP_APART = 0.32;       // #937 · two players' handles sit this far either side of where they pull to
+const GRIP_APART = 0.32;       // #937 · two players' handles move this far apart when they would overlap
 
 const _up = new THREE.Vector3(0, 1, 0);
 const _dir = new THREE.Vector3();
@@ -177,10 +177,14 @@ export class SlingshotRig {
    */
   holdDuo(aims, released = [false, false]) {
     if (!this.duo) return;
+    this.duo.forEach((b, i) => this._gripAt(aims[i], b.at));
+    // Only handles that would overlap are moved apart. (Always moving them gave each player a longer reach
+    // to their own side than to the other.)
+    const near = Math.max(0, 1 - this.duo[0].at.distanceTo(this.duo[1].at) / (2 * GRIP_APART));
     this.duo.forEach((b, i) => {
-      this._gripAt(aims[i], b.at);
+      b.apart = b.off * near;
       b.at.y += BAND_Y + b.rise;
-      b.at.addScaledVector(this._ridersRight, b.off);
+      b.at.addScaledVector(this._ridersRight, b.apart);
       b.mat.emissiveIntensity = released[i] ? 0.9 : 0.25;
       this._placeDuo(b);
     });
